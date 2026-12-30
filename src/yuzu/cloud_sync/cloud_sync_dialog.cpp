@@ -205,7 +205,7 @@ void HistoryDialog::LoadVersions() {
     service.ResumeQuestions();
     if (status != CloudStatus::Success) {
         QMessageBox::warning(this, windowTitle(),
-                             tr("%1\nOnly local versions are displayed.")
+                             tr("%1\nThe most recent cloud versions may be missing from the list.")
                                  .arg(canceled && status == CloudStatus::Unavailable
                                           ? tr("The cloud check was skipped.")
                                           : Text::Describe(status)));
@@ -278,12 +278,14 @@ void HistoryDialog::Restore() {
                              tr("The save was not replaced.\n%1").arg(Text::Describe(recorded)));
         return;
     }
-    // Otherwise the most recent versions would compete with the one chosen.
-    std::vector<VersionInfo> known;
     if (recorded != Status::EmptySave) {
         // Even unchanged: it may have been recorded since the list was loaded.
-        known = versions;
         LoadVersions();
+        if (const auto it = std::ranges::find(versions, chosen, &VersionInfo::id);
+            it != versions.end()) {
+            list->setCurrentItem(
+                list->topLevelItem(static_cast<int>(std::distance(versions.begin(), it))));
+        }
     }
     QMessageBox question{
         QMessageBox::Question, windowTitle(),
@@ -312,16 +314,10 @@ void HistoryDialog::Restore() {
         }
         break;
     }
+    // Otherwise the most recent versions would compete with the one chosen.
     std::vector<Hash> replaced;
     for (const auto& other : versions) {
         if (other.latest && other.id != chosen) {
-            replaced.push_back(other.id);
-        }
-    }
-    // Those the cloud showed before are still there, even if it no longer answers.
-    for (const auto& other : known) {
-        if (other.latest && other.id != chosen &&
-            !std::ranges::contains(versions, other.id, &VersionInfo::id)) {
             replaced.push_back(other.id);
         }
     }

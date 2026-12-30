@@ -380,6 +380,10 @@ Status SyncManager::RecordSave(std::string_view save_key, const std::filesystem:
 CloudStatus SyncManager::FetchHistory(VersionStore& view, std::string_view save_key,
                                       CloudTransfer::RemoteState* out_state) {
     const auto status = CloudTransfer{view, questions}.FetchHistory(save_key, out_state);
+    if (status == CloudStatus::Success) {
+        std::scoped_lock lock{state_mutex};
+        seen_versions.insert_or_assign(std::string{save_key}, out_state->versions);
+    }
     if (status != CloudStatus::Success || (!out_state->missing && !out_state->damaged)) {
         return status;
     }
@@ -650,6 +654,13 @@ CloudStatus SyncManager::GetHistory(std::string_view save_key,
     if (out_damaged) {
         *out_damaged = remote.damaged;
     }
+    if (result != CloudStatus::Success) {
+        // Forgetting them would make them compete with what the user chooses now.
+        std::scoped_lock lock{state_mutex};
+        if (const auto it = seen_versions.find(save_key); it != seen_versions.end()) {
+            remote.versions = it->second;
+        }
+    }
     const auto local = view.ListVersions(save_key);
     const std::set<Hash> complete{local.begin(), local.end()};
     std::set<Hash> all{complete};
@@ -657,6 +668,10 @@ CloudStatus SyncManager::GetHistory(std::string_view save_key,
     std::optional<Hash> head;
     if (!directory.empty()) {
         static_cast<void>(view.GetHead(save_key, directory, &head));
+    }
+    if (head) {
+        // It may come from another computer, with files that were already here.
+        all.insert(*head);
     }
 
     out_versions->clear();

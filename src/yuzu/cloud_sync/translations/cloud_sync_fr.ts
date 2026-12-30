@@ -537,6 +537,12 @@ Seules les versions locales sont affichées.</translation>
         <translation>Chargement de l'historique...</translation>
     </message>
     <message>
+        <source>%1
+The most recent cloud versions may be missing from the list.</source>
+        <translation>%1
+Les versions les plus récentes du cloud peuvent être absentes de la liste.</translation>
+    </message>
+    <message>
         <source>Some cloud versions cannot be read and are not displayed.</source>
         <translation>Certaines versions du cloud sont illisibles et ne sont pas affichées.</translation>
     </message>

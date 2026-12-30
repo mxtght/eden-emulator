@@ -15,3 +15,4 @@
 - **Méthode** : les corrections se font désormais dans le worktree de la session, plus dans ceux des autres tâches.
 - **Doutes** : `OtherDisk` et les fenêtres n'ont pas de test automatique. Un programme quelconque peut encore échapper au hook.
 - **Suite** : compilation complète, essai des fenêtres, validation, quatrième relecture.
+- **Complément, 09:07** : compilation complète, 167 tests Eden et 72 tests d'outils réussis. Fenêtres rejouées avec de fausses sauvegardes : lancement et arrêt normaux, avertissement hors ligne avec bouton « Annuler ». La fenêtre d'attente pendant une très grosse relecture n'a pas été vue. Vraies données d'Eden inchangées.

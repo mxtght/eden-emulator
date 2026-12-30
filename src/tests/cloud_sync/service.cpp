@@ -222,6 +222,74 @@ TEST_CASE("CloudSync: a new profile takes the place of a deleted one",
     REQUIRE(service->GetCloudProfile(ProfileB) == ProfileA);
 }
 
+TEST_CASE("CloudSync: the save of a new profile does not replace the previous progress",
+          "[cloud_sync][cloud_perte]") {
+    const bool reconnect = GENERATE(false, true);
+    INFO("Disconnected in between: " << reconnect);
+    TemporarySave old_profile;
+    TemporarySave new_profile;
+    FakeBackblaze cloud;
+    const auto connection = Connect(cloud, false, false);
+    const auto service = MakeService(old_profile, cloud);
+    REQUIRE(service->Enable(connection) == ServiceStatus::Running);
+    service->SetLocalProfiles({ProfileA});
+    REQUIRE(service->PublishProfile(ProfileA, "Player") == CloudStatus::Success);
+    const auto key = *service->GetSaveKey({Title, ProfileA});
+    Play(old_profile, *service, key, "50 hours");
+
+    // The new profile plays before it is linked.
+    new_profile.Write("a.bin", "5 minutes");
+    service->SetLocalProfiles({ProfileB});
+    if (reconnect) {
+        REQUIRE(service->Disable() == ServiceStatus::Disabled);
+        REQUIRE(service->Enable(connection) == ServiceStatus::Running);
+    }
+    REQUIRE(service->LinkProfile(ProfileB, ProfileA) == Status::Success);
+    REQUIRE(service->GetSaveKey({Title, ProfileB}) == key);
+
+    const auto manager = service->GetManager();
+    REQUIRE(manager->RecordSave(key, new_profile.Save()) == Status::Success);
+    REQUIRE(manager->WaitForUploads(10s));
+    const auto plan = manager->PrepareLaunch(key, new_profile.Save());
+    REQUIRE(plan.action == LaunchAction::Conflict);
+    REQUIRE(plan.versions.size() == 2);
+    const auto other =
+        plan.versions.front() == *plan.local ? plan.versions.back() : plan.versions.front();
+    REQUIRE(manager->Choose(key, new_profile.Save(), other, plan.versions).local ==
+            Status::Success);
+    REQUIRE(new_profile.Read("a.bin") == "50 hours");
+    REQUIRE(manager->PrepareLaunch(key, new_profile.Save()).action == LaunchAction::Play);
+}
+
+TEST_CASE("CloudSync: connecting again with the same profile asks nothing", "[cloud_sync]") {
+    // Also when the profile was created again and its save copied by hand.
+    const bool copied = GENERATE(false, true);
+    INFO("Copied to another profile: " << copied);
+    TemporarySave computer;
+    FakeBackblaze cloud;
+    const auto connection = Connect(cloud, false, false);
+    const auto service = MakeService(computer, cloud);
+    REQUIRE(service->Enable(connection) == ServiceStatus::Running);
+    service->SetLocalProfiles({ProfileA});
+    REQUIRE(service->PublishProfile(ProfileA, "Player") == CloudStatus::Success);
+    const auto key = *service->GetSaveKey({Title, ProfileA});
+    Play(computer, *service, key, "one");
+    Play(computer, *service, key, "two");
+
+    REQUIRE(service->Disable() == ServiceStatus::Disabled);
+    if (!copied) {
+        computer.Write("a.bin", "three");
+    }
+    REQUIRE(service->Enable(connection) == ServiceStatus::Running);
+    const auto& profile = copied ? ProfileB : ProfileA;
+    service->SetLocalProfiles({profile});
+    REQUIRE(service->LinkProfile(profile, ProfileA) == Status::Success);
+    const auto manager = service->GetManager();
+    REQUIRE(manager->PrepareLaunch(key, computer.Save()).action == LaunchAction::Play);
+    REQUIRE(manager->WaitForUploads(10s));
+    REQUIRE(manager->PrepareLaunch(key, computer.Save()).action == LaunchAction::Play);
+}
+
 TEST_CASE("CloudSync: a token that cannot be stored is reported", "[cloud_sync]") {
     TemporarySave computer;
     FakeOneDrive cloud;
@@ -240,7 +308,10 @@ TEST_CASE("CloudSync: a token that cannot be stored is reported", "[cloud_sync]"
     std::vector<CloudProfile> found;
     REQUIRE(service->ListCloudProfiles(&found) == CloudStatus::Success);
     REQUIRE_FALSE(service->HasSavedCredentials());
+    service->RetryCredentials();
+    REQUIRE_FALSE(service->HasSavedCredentials());
     fs::remove_all(file);
+    service->RetryCredentials();
     REQUIRE(service->HasSavedCredentials());
     service->Stop();
     const auto next = MakeService(computer, cloud);

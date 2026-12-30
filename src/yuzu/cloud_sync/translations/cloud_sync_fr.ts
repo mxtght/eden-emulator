@@ -384,6 +384,10 @@ Their saves will be synchronized together.</source>
 Leurs sauvegardes seront synchronisées ensemble.</translation>
     </message>
     <message>
+        <source>Linking the profile to the cloud...</source>
+        <translation>Liaison du profil au cloud...</translation>
+    </message>
+    <message>
         <source>The profile "%1" could not be linked to the cloud.</source>
         <translation>Le profil « %1 » n'a pas pu être relié au cloud.</translation>
     </message>

@@ -67,12 +67,22 @@ REFUS = [
     (PRINCIPAL, P, 'Remove-Item -Path "build","Artefact" -Recurse'),
     (PRINCIPAL, P, f"Remove-Item {BK},build -Recurse"), (PRINCIPAL, P, "Remove-Item build\\*,* -Recurse"),
     (PRINCIPAL, P, "Remove-Item .\\Artefact,.\\build -Recurse"), (PRINCIPAL, P, "Move-Item Artefact,build D:\\x"),
-    (PRINCIPAL, P, "Remove-Item @('build', 'Artefact') -Recurse"),
+    (PRINCIPAL, P, "Remove-Item @('build', 'Artefact') -Recurse"), (PRINCIPAL, P, "Remove-Item ,Artefact -Recurse"),
     (PRINCIPAL, P, "Remove-Item (Join-Path $PWD 'Artefact') -Recurse"),
     (PRINCIPAL, P, f"Copy-Item vide\\* {BK},build"), (PRINCIPAL, P, f"Set-Content build\\a, {BK}\\a 'x'"),
     (PRINCIPAL, P, f"Set-Content -Path build\\a,{BK}\\a -Value 'x'"),
     (WORKTREE, P, "Remove-Item ..\\..\\..\\Artefact,build -Recurse -Force"),
     (PRINCIPAL, P, "Remove-Item .claude/hooks,build -Recurse"),
+    # Programme derrière une affectation, ou donné par un chemin contenant une variable.
+    (PRINCIPAL, P, "$null = Remove-Item Artefact -Recurse -Force"),
+    (PRINCIPAL, P, f"$r = Remove-Item -LiteralPath '{BK}' -Recurse -Force -PassThru"),
+    (PRINCIPAL, P, f"[string]$r = robocopy vide {BK} /MIR"), (PRINCIPAL, P, "$r += cmd /c rd /s /q Artefact"),
+    (PRINCIPAL, P, '& "$env:ProgramFiles\\Git\\usr\\bin\\rm.exe" -rf clean Artefact'),
+    (PRINCIPAL, B, '"$BIN/rm" -rf merge Artefact'), (PRINCIPAL, B, f'"$X/usr/bin/mv" config {BK}/a'),
+    # Arguments rangés dans une variable.
+    (PRINCIPAL, P, "$p = @{Path='Artefact'; Recurse=$true}; Remove-Item @p"),
+    (WORKTREE, P, "$p = @{Path='..\\..\\..\\Artefact'; Recurse=$true}; Remove-Item @p"),
+    (WORKTREE, P, "Get-ChildItem $env:X | % { $_.Delete($true) }"),
     # Suppression récursive de cible inconnue.
     (WORKTREE, P, "Get-ChildItem $env:DOSSIER | Remove-Item -Recurse -Force"),
     (WORKTREE, B, 'find "$DOSSIER" -mindepth 1 | xargs rm -rf'), (WORKTREE, B, 'find "$DOSSIER" -delete'),
@@ -108,6 +118,8 @@ REFUS = [
     (PRINCIPAL, P, "gci Artefact -Recurse -File | % Delete"),
 ]
 ACCEPTE = [
+    (WORKTREE, B, "grep -rn rm src"), (WORKTREE, P, "$v = Get-Content a.txt"),
+    (WORKTREE, P, "$r = Remove-Item build -Recurse"),
     (PRINCIPAL, P, "Remove-Item build,dist -Recurse -Force; Get-Content a, Artefact\\b"),
     (PRINCIPAL, P, f"Copy-Item {BK} -Destination D:\\cle -Include '*.dat','*.bin'"),
     (PRINCIPAL, P, "Set-Content build\\a 'x, Artefact'"), (PRINCIPAL, B, "git mv src/a.cpp src/b.cpp"),

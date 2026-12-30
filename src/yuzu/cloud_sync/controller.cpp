@@ -121,6 +121,7 @@ void Controller::Retranslate() {
 Controller::~Controller() {
     SetGlobalService(nullptr);
     StopScan();
+    credentials_retry.waitForFinished();
     service->Stop();
 }
 
@@ -297,6 +298,13 @@ void Controller::Update() {
     const bool enabled = IsEnabled();
     if (enabled) {
         TellLocalProfiles(*service);
+        const auto now = std::chrono::steady_clock::now();
+        if (!service->HasSavedCredentials() && now >= next_credentials_retry &&
+            !credentials_retry.isRunning()) {
+            next_credentials_retry = now + 30s;
+            credentials_retry =
+                QtConcurrent::run([retried = service] { retried->RetryCredentials(); });
+        }
     }
     label->setVisible(enabled);
     if (enabled != timer.isActive()) {
@@ -468,7 +476,10 @@ bool Controller::LinkProfiles(bool* out_linked) {
             }
         }
         if (chosen) {
-            if (service->LinkProfile(profile.id, *chosen) != Status::Success) {
+            const auto status = RunTask(
+                window, tr("Linking the profile to the cloud..."), {}, [] {},
+                [&] { return service->LinkProfile(profile.id, *chosen); });
+            if (status != Status::Success) {
                 return AskToPlayAnyway(
                     tr("The profile \"%1\" could not be linked to the cloud.").arg(profile.name));
             }

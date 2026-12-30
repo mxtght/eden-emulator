@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -98,6 +99,9 @@ private:
     /// The cloud did not answer during this launch: one warning is enough.
     bool cloud_skipped{};
     QFuture<void> scan;
+    /// Stores the access to OneDrive again, without holding back the interface.
+    QFuture<void> credentials_retry;
+    std::chrono::steady_clock::time_point next_credentials_retry{};
     /// Saves have to be read again once no game runs.
     bool scan_needed{};
     /// The service started during a game, which opened its saves without it.

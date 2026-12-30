@@ -93,8 +93,10 @@ public:
     [[nodiscard]] std::optional<Connection> GetConnection() const;
 
     /// OneDrive replaces its token at each use. False if the last one could not be stored: Eden
-    /// may have to connect again once closed. Tries again each time.
+    /// may have to connect again once closed.
     [[nodiscard]] bool HasSavedCredentials() const;
+    /// Tries to store it again. May wait for the disk.
+    void RetryCredentials();
 
     /// How this computer signs its versions.
     [[nodiscard]] std::string GetDevice() const;
@@ -111,6 +113,7 @@ public:
     void SetLocalProfiles(std::vector<std::string> ids);
     [[nodiscard]] CloudStatus ListCloudProfiles(std::vector<CloudProfile>* out);
     [[nodiscard]] std::optional<std::string> GetCloudProfile(std::string_view local_profile) const;
+    /// May wait for a save that is being recorded.
     [[nodiscard]] Status LinkProfile(std::string_view local_profile,
                                      std::string_view cloud_profile);
     /// Makes a local profile available to other computers, and links it.
@@ -139,6 +142,11 @@ private:
                                        std::unique_ptr<FileLock> file_lock = nullptr);
     [[nodiscard]] Status SaveSettings(const Connection& connection, bool enabled) const;
     [[nodiscard]] Status SaveCredentials(const Connection& connection) const;
+    /// credentials_mutex must be held, but not the other ones.
+    void StoreCredentials(Running& target) const;
+    /// The mutex must be held.
+    [[nodiscard]] bool IsUsedByAnother(std::string_view local_profile,
+                                       std::string_view cloud_profile) const;
     /// The mutex must be held.
     [[nodiscard]] bool IsLocalProfile(std::string_view id) const;
     [[nodiscard]] std::filesystem::path RememberedPath(std::uint64_t title) const;
@@ -147,6 +155,8 @@ private:
     const std::filesystem::path work_root;
     const TransportFactory transports;
 
+    /// Taken before mutex. Whoever holds it may wait for the disk, but not for the network.
+    std::mutex credentials_mutex;
     mutable std::mutex mutex;
     ServiceStatus status{ServiceStatus::Disabled};
     std::shared_ptr<Running> running;

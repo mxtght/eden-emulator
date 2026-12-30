@@ -87,6 +87,8 @@ public:
     /// Empty when the save was never tracked. An unreadable head is reported as Corrupted.
     [[nodiscard]] Status GetHead(std::string_view save_key, std::optional<Hash>* out_head) const;
     [[nodiscard]] Status SetHead(std::string_view save_key, const Hash& id);
+    /// The save directory is now another one: what it holds does not descend from the head.
+    [[nodiscard]] Status ForgetHead(std::string_view save_key);
 
 private:
     std::filesystem::path BlobPath(const Hash& hash) const;

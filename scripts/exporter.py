@@ -135,6 +135,10 @@ def main():
             raise Erreur(f"{racine / interne} est absent : le remettre en place avant d'exporter.")
     for fichier in oublies_dans_les_worktrees(racine):
         print(f"ATTENTION : présent seulement dans un worktree, non exporté : {fichier}")
+    for element in [*(racine / ".claude").iterdir(), racine / "CLAUDE.local.md"]:
+        nom = element.relative_to(racine).as_posix()
+        if element.exists() and nom not in (*INTERNES, ".claude/worktrees", ".claude/settings.local.json"):
+            print(f"ATTENTION : ignoré par Git et non exporté : {nom}. L'ajouter à INTERNES dans scripts/commun.py.")
     for fichier in internes_differents(racine):
         print(f"ATTENTION : différent du dossier principal, version du worktree non exportée : {fichier}")
     cible, nombre = exporter(racine, lire_mot_de_passe(choix.mot_de_passe_stdin, confirmer=True))

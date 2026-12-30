@@ -106,6 +106,16 @@ def lire_rapport(principal, sha, cible):
 
 # --- Règles -------------------------------------------------------------------------------------------------------
 
+def empreinte_controles(principal):
+    """Contrôles de session du dossier principal, absents de Git : une modification se voit d'un rapport à l'autre."""
+    somme = hashlib.sha256()
+    for fichier in sorted([principal / ".claude" / "settings.json", *(principal / ".claude" / "hooks").glob("*.py")]):
+        if fichier.is_file():
+            contenu = fichier.read_bytes().replace(b"\r\n", b"\n")
+            somme.update(f"{fichier.name} {len(contenu)}\n".encode() + contenu)
+    return somme.hexdigest()[:16]
+
+
 def problemes_tests(rapport):
     """Compilation et tests. Les écarts justifiés doivent l'être par le relecteur."""
     problemes = []

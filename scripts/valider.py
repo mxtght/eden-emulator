@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from validation import (
-    DEV, ESSAIS_MAIN, MAIN, REFERENCE, TEST, Refus, dossier_principal, ecrire_rapport, git, lire_rapport,
+    DEV, ESSAIS_MAIN, MAIN, REFERENCE, TEST, Refus, dossier_principal, ecrire_rapport, empreinte_controles, git, lire_rapport,
     problemes_dev, problemes_pr,
 )
 
@@ -70,6 +70,7 @@ def tests(cible):
     rapport = {
         "sha": sha, "cible": cible, "date": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "compilation": resultats["compilation"], "tests": totaux(resultats),
+        "controles": empreinte_controles(dossier_principal(RACINE)),
     }
     rapport["baisse"] = baisse(rapport["tests"]["suites"])
     if cible == MAIN:
@@ -111,6 +112,7 @@ def resume(rapport, problemes):
         f"Commit : `{rapport['sha']}`", f"Cible : `{rapport['cible']}`", "",
         f"- Compilation : {rapport['compilation']}",
         f"- Tests : {t['reussis']} réussis, {t['echecs']} échoués, {t['ignores']} ignorés",
+        f"- Contrôles de session : empreinte `{rapport.get('controles', 'absente')}`",
     ]
     for essai in ESSAIS_MAIN if rapport["cible"] == MAIN else ():
         e = (rapport.get("essais") or {}).get(essai, {})

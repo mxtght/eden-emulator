@@ -1,6 +1,6 @@
 # Référence : Eden sans modification
 
-Base : commit `b0af491727` de `master`, Windows 11, clang-cl 23.1.7, Visual Studio Build Tools 2026.
+Base : commit `b0af491727` de `eden-main` (alors nommée `master`), Windows 11, clang-cl 23.1.7, Visual Studio Build Tools 2026.
 
 | Élément | Résultat |
 | --- | --- |

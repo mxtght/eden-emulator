@@ -69,7 +69,7 @@ vulkansdk*.exe
 externals/generated
 
 # --- Fork : environnement de travail ---
-# Espaces de travail, réglages et règles des sessions : transportés par scripts/exporter.py
+# Espaces de travail, réglages et règles des sessions. scripts/exporter.py transporte ceux de sa liste INTERNES.
 /.claude/
 /CLAUDE.md
 /CLAUDE.local.md

@@ -1,6 +1,6 @@
 # Documentation du projet
 
-Point d'entrée du projet. Les règles de travail sont dans [`CLAUDE.md`](../CLAUDE.md), l'historique détaillé dans [`journal/`](journal/), les plans dans `plans/` (créé au premier plan).
+Point d'entrée du projet. Les règles de travail sont dans `CLAUDE.md` (sur le poste seulement), l'historique détaillé dans [`journal/`](journal/), les plans dans `plans/` (créé au premier plan).
 
 ## État actuel
 
@@ -84,8 +84,10 @@ Vérifié sur Windows 11 seulement. macOS et Linux sont prévus mais non testés
 2. Cloner le dépôt distant, ou le bundle :
 
    ```
-   git clone <adresse-ou-depot.bundle> <dossier>
+   git clone --branch cloud-sync-dev <adresse-ou-depot.bundle> <dossier>
    ```
+
+   `cloud-sync-dev` contient les scripts les plus récents. Ceux de `main` peuvent refuser une archive créée par une version plus récente.
 
 3. Configurer l'identité Git (`user.name` et `user.email`).
 4. Depuis le dossier cloné, restaurer l'archive :

@@ -75,6 +75,9 @@ enum class Relation {
     Unknown,
 };
 
+/// A version with more parents is refused.
+constexpr std::size_t MaxParents = 64;
+
 /// The versions a list holds, each after its parents.
 using ParentsOf = std::unordered_map<Hash, std::vector<Hash>>;
 [[nodiscard]] std::vector<Hash> SortByAncestry(const ParentsOf& parents);

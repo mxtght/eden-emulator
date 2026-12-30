@@ -60,6 +60,11 @@ def noms_du_poste(dossier=None):
     return noms | termes
 
 
+def motif(nom, separateur=r"[\W_]+"):
+    """Les mots d'un terme peuvent être séparés par un point, un tiret, plusieurs espaces…"""
+    return separateur.join(re.escape(mot) for mot in nom.split())
+
+
 def donnee_personnelle(ligne, noms):
     for trouve in CHEMIN.finditer(ligne):
         if trouve.group("nom").lower() not in NOMS_GENERIQUES:
@@ -68,7 +73,7 @@ def donnee_personnelle(ligne, noms):
         if trouve.group(0) not in UTILISATEURS_SSH and not DOMAINES_PERMIS.search(trouve.group("domaine")):
             return "adresse e-mail"
     simple = simplifier(ligne)
-    if any(re.search(rf"(?<![a-z0-9]){re.escape(nom)}(?![a-z0-9])", simple) for nom in noms):
+    if any(re.search(rf"(?<![a-z0-9]){motif(nom)}(?![a-z0-9])", simple) for nom in noms):
         return "nom ou terme personnel"
     return None
 
@@ -77,11 +82,26 @@ def binaire(contenu):
     return b"\0" in contenu[:8000]
 
 
+def table_simple(codage):
+    """Octet → lettre minuscule sans accent, pour les anciens codages de Windows."""
+    return bytes(ord(c) if len(c) == 1 and c.isascii() else 0
+                 for c in (simplifier(bytes([o]).decode(codage, "replace")) for o in range(256)))
+
+
+ANCIENS_CODAGES = [table_simple(codage) for codage in ("cp1252", "cp850")]
+
+
 def binaire_personnel(contenu, noms):
-    """Termes personnels dans un fichier binaire (image, programme), en UTF-8 ou UTF-16."""
+    """Termes personnels dans un fichier binaire (image, programme), quel que soit le codage du texte."""
+    if contenu[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        for ligne in contenu.decode("utf-16", "replace").splitlines():
+            if trouve := donnee_personnelle(ligne, noms):
+                return trouve
     contenu = contenu.lower()
     # Les termes sont sans accents : ceux du fichier sont retirés aussi, dans chaque codage.
     versions = [contenu]
+    if not contenu.isascii():
+        versions += [contenu.translate(table) for table in ANCIENS_CODAGES]
     for codage in ("utf-8", "utf-16-le"):
         for debut in range(1 if codage == "utf-8" else 2):
             # Seuls les mots latins comptent : le reste devient un séparateur.
@@ -91,7 +111,9 @@ def binaire_personnel(contenu, noms):
     contenu = b"\0\0".join(versions)
     for nom in noms:
         for codage, zero in (("utf-8", b""), ("utf-16-le", b"\0")):
-            mot = re.escape(nom.encode(codage))
+            # Pas d'octet nul entre deux mots en UTF-8 : ce serait la fin d'un texte.
+            entre = b"[^a-z0-9\\0]{1,4}" if not zero else b"(?:[^a-z0-9]\0){1,4}"
+            mot = entre.join(re.escape(m.encode(codage)) for m in nom.split())
             if re.search(b"(?<![a-z0-9]" + zero + b")" + mot + b"(?![a-z0-9]" + zero + b")", contenu):
                 return "nom ou terme personnel dans un fichier binaire"
     return None

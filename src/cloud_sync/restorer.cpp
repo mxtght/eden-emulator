@@ -92,6 +92,12 @@ Status Restorer::Restore(const RestoreRequest& given) {
     std::error_code link_error;
     const auto target = fs::canonical(LongPath(given.save_directory), link_error);
     request.save_directory = LongPath(link_error ? given.save_directory : target);
+    // Nothing can be exchanged at once between two disks.
+    const auto here = fs::weakly_canonical(work_root, link_error);
+    if (!link_error && here.has_root_name() && target.has_root_name() &&
+        here.root_name() != target.root_name()) {
+        return Status::OtherDisk;
+    }
     const auto interrupted = [this](int step) { return before_step && !before_step(step); };
 
     const auto version = store.LoadVersion(request.save_key, request.version);

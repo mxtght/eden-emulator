@@ -17,7 +17,6 @@ namespace CloudSync {
 namespace {
 
 constexpr std::string_view Header = "eden-save-version 1";
-constexpr std::size_t MaxParents = 64;
 /// Files are held in memory while they travel.
 constexpr std::uint64_t MaxFileSize = 2ULL * 1024 * 1024 * 1024;
 

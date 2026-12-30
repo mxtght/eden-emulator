@@ -24,7 +24,8 @@ class Migration(DepotJetable):
         self.ecrire("Artefact/captures/image.bin").write_bytes(bytes(range(256)) * 9000)
         self.ecrire("Artefact/exports/ancien.gpg", "ancien\n")
         # Recréé par scripts/outils.py : trop lourd pour l'archive.
-        self.ecrire("Artefact/outils/outil.exe", "outil\n")
+        self.ecrire("Artefact/outils/venv/outil.exe", "outil\n")
+        self.ecrire("Artefact/outils/autre/outil.exe", "outil gardé\n")
         (self.depot / "Artefact" / "logs").mkdir()
 
     def script(self, nom, *args, depuis, mot=MOT):
@@ -56,7 +57,7 @@ class Migration(DepotJetable):
         return {
             f.relative_to(racine).as_posix(): f.read_bytes()
             for nom in ("Secrets", "Artefact") for f in (racine / nom).rglob("*")
-            if f.is_file() and "exports" not in f.parts and "outils" not in f.parts and "copie" not in f.parts and f.name not in ("README.md", ".env.example")
+            if f.is_file() and "exports" not in f.parts and "venv" not in f.parts and "copie" not in f.parts and f.name not in ("README.md", ".env.example")
         }
 
     def test_export_clone_installation(self):
@@ -76,7 +77,7 @@ class Migration(DepotJetable):
         self.assertEqual(self.contenu(clone), self.contenu(self.depot))
         self.assertTrue((clone / "Artefact/logs").is_dir())
         self.assertFalse((clone / "Artefact/exports").exists())
-        self.assertFalse((clone / "Artefact/outils").exists())
+        self.assertFalse((clone / "Artefact/outils/venv").exists())
         self.assertEqual((clone / "Artefact/copie/clé.pem").read_text(encoding="utf-8"), "fausse clé\n")
         self.assertEqual(self.git("config", "core.hooksPath", cwd=clone).stdout.strip(), ".githooks")
         self.assertEqual(self.git("status", "--porcelain", cwd=clone).stdout, "")

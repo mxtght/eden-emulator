@@ -322,6 +322,9 @@ TEST_CASE("CloudSync: decisions before a game starts", "[cloud_sync][cloud_perte
         REQUIRE(second.Read("a.bin") == chosen_data);
         REQUIRE(two.PrepareLaunch(SaveKey, second.Save()).action == LaunchAction::Play);
         REQUIRE(two.WaitForUploads(Timeout));
+        std::vector<VersionInfo> versions;
+        REQUIRE(two.GetHistory(SaveKey, &versions) == CloudStatus::Success);
+        REQUIRE(versions.front().origin == Origin::Merge);
         // The first computer just sees a newer version, and both saves are still in the cloud.
         plan = one.PrepareLaunch(SaveKey, first.Save());
         if (chosen_data == "2") {
@@ -346,6 +349,9 @@ TEST_CASE("CloudSync: decisions before a game starts", "[cloud_sync][cloud_perte
         play(second, two, "bad");
         second.Write("a.bin", "worse");
         REQUIRE(two.Choose(SaveKey, second.Save(), old, {}).local == Status::Success);
+        std::vector<VersionInfo> versions;
+        static_cast<void>(two.GetHistory(SaveKey, &versions));
+        REQUIRE(versions.front().origin == Origin::Restore);
         REQUIRE(second.Read("a.bin") == "1");
         REQUIRE(two.WaitForUploads(Timeout));
         REQUIRE(two.PrepareLaunch(SaveKey, second.Save()).action == LaunchAction::Play);
@@ -794,3 +800,46 @@ TEST_CASE("CloudSync: a long history stays quick to show", "[cloud_sync]") {
         REQUIRE(versions[static_cast<std::size_t>(i)].created == 100000 - (Count - 1 - i));
     }
 }
+
+TEST_CASE("CloudSync: a conflict between many versions can be settled", "[cloud_sync]") {
+    TemporarySave save;
+    FakeCloud cloud;
+    auto options = Options(save);
+    std::vector<Hash> versions;
+    {
+        TemporarySave source;
+        source.Write("a.bin", "same");
+        VersionStore store{options.root / "store", "cloud"};
+        versions.push_back(source.Snapshot(store));
+        const auto model = store.LoadVersion(SaveKey, versions.front());
+        REQUIRE(model);
+        for (int i = 0; i < 150; ++i) {
+            auto version = *model;
+            version.created = i;
+            version.contents.directories = {std::format("d{}", i)};
+            Hash id;
+            REQUIRE(store.AddVersion(version, &id) == Status::Success);
+            versions.push_back(id);
+        }
+    }
+    SyncManager manager{options, cloud, cloud};
+    REQUIRE(manager.Choose(SaveKey, save.Save(), versions[43], versions).local == Status::Success);
+    REQUIRE(fs::is_directory(save.Save() / "d42"));
+    REQUIRE(manager.WaitForUploads(Timeout));
+    REQUIRE(manager.PrepareLaunch(SaveKey, save.Save()).action == LaunchAction::Play);
+    std::vector<VersionInfo> history;
+    REQUIRE(manager.GetHistory(SaveKey, &history) == CloudStatus::Success);
+    REQUIRE(std::ranges::count_if(history, &VersionInfo::latest) == 1);
+}
+
+#ifdef _WIN32
+TEST_CASE("CloudSync: a file name that is not text is reported", "[cloud_sync]") {
+    TemporarySave save;
+    save.Write("a.bin", "progress");
+    std::ofstream{save.Save() / std::wstring{0xD800, L'x'}} << "x";
+    FakeCloud cloud;
+    SyncManager manager{Options(save), cloud, cloud};
+    REQUIRE(manager.RecordSave(SaveKey, save.Save()) == Status::UnsafePath);
+    REQUIRE(manager.GetState().local == Status::UnsafePath);
+}
+#endif

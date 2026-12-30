@@ -203,6 +203,16 @@ std::optional<FileDigest> HashFile(const fs::path& path) {
 }
 
 std::string PathToUtf8(const fs::path& path) {
+#ifdef _WIN32
+    // Windows accepts names that are not text. The standard conversion would throw.
+    const auto& wide = path.native();
+    if (!wide.empty() &&
+        WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide.data(),
+                            static_cast<int>(wide.size()), nullptr, 0, nullptr, nullptr) == 0) {
+        // Never a safe path.
+        return "\xFF";
+    }
+#endif
     const auto text = path.generic_u8string();
     return {text.begin(), text.end()};
 }

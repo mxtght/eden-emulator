@@ -36,6 +36,9 @@ QString Text::Describe(Status status) {
     case Status::IoError:
         return tr("A file could not be read or written. Check the free space on the disk, and that "
                   "no other program uses the save.");
+    case Status::OtherDisk:
+        return tr("This save is a link to another disk: Eden cannot replace it safely. Nothing was "
+                  "changed.");
     case Status::Corrupted:
         return tr("The data is damaged, and was not used.");
     case Status::NotFound:
@@ -149,6 +152,7 @@ QMessageBox::StandardButton Text::Ask(QWidget* parent, const QString& title,
     // Names may come from the cloud.
     box.setTextFormat(Qt::PlainText);
     NameButtons(box.findChild<QDialogButtonBox*>());
+    box.setDefaultButton(QMessageBox::No);
     return static_cast<QMessageBox::StandardButton>(box.exec());
 }
 

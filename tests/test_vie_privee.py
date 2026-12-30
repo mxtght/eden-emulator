@@ -26,10 +26,24 @@ class Fonctions(unittest.TestCase):
 
     def test_binaire_accents(self):
         for mot in ("zôrglüb", "ZÔRGLÜB", "Zo\u0302rglub"):
-            for codage in ("utf-8", "utf-16-le"):
+            for codage in ("utf-8", "utf-16-le", "cp1252", "cp850"):
+                if "\u0302" in mot and codage.startswith("cp"):
+                    continue
                 for debut in (b"\0", b"\0\0"):
                     with self.subTest(mot=mot, codage=codage, debut=debut):
                         self.assertTrue(binaire_personnel(debut + mot.encode(codage) + b"\0\0", {"zorglub"}))
+
+    def test_termes_composes_et_utf16(self):
+        noms = {"jean zorglub"}
+        for texte in ("Jean.Zorglub", "jean  zorglub", "JEAN-ZORGLUB"):
+            with self.subTest(texte=texte):
+                self.assertTrue(donnee_personnelle(texte, noms))
+                for codage in ("utf-8", "utf-16-le"):
+                    self.assertTrue(binaire_personnel(b"\0\0" + texte.encode(codage) + b"\0\0", noms))
+        self.assertFalse(binaire_personnel(b"\0jean\0zorglub\0", noms))
+        adresse = "quelqu.un" + "@" + "fournisseur.fr"
+        self.assertTrue(binaire_personnel(adresse.encode("utf-16"), noms))
+        self.assertFalse(binaire_personnel("rien à signaler".encode("utf-16"), noms))
 
     def test_depot_reel(self):
         """Audit de tout ce que nous avons ajouté à Eden : contenu, binaires et noms de fichiers."""

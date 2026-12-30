@@ -31,6 +31,7 @@ public:
 
     /// Eden does not ship the translation of the standard buttons.
     static void NameButtons(QDialogButtonBox* box);
+    /// The Enter key never means yes when there is a No.
     static QMessageBox::StandardButton Ask(QWidget* parent, const QString& title,
                                            const QString& question,
                                            QMessageBox::StandardButtons buttons);

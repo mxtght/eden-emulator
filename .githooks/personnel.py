@@ -6,5 +6,5 @@ from pathlib import Path
 sys.path.append(str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from vie_privee import (  # noqa: E402, F401
-    NOREPLY, ListeAbsente, binaire, binaire_personnel, donnee_personnelle, noms_du_poste,
+    NOREPLY, ListeAbsente, contenu_personnel, donnee_personnelle, noms_du_poste,
 )

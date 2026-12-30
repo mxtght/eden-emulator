@@ -51,7 +51,7 @@ ACCEPTEES = (
     ("Bash", 'git commit -m "docs: expliquer --no-verify et -n"'),
     ("Bash", "git commit -m --no-verify"),
     ("Bash", "git commit -am 'non' -uno"),
-    ("Bash", "git log -n 5 && git push -n && git merge -n essai"),
+    ("Bash", "git log -n 5 && git push -n origin essai && git merge -n essai"),
     ("Bash", "git config core.hooksPath .githooks"),
     ("Bash", "git config --get core.hooksPath"),
     ("Bash", "git config core.hooksPath"),
@@ -99,8 +99,11 @@ class HooksClaude(DepotJetable):
     def test_contournements_refuses_3(self):
         self.verifier_lot(REFUSEES[2::3], 2)
 
-    def test_commandes_acceptees(self):
-        self.verifier_lot(ACCEPTEES, 0)
+    def test_commandes_acceptees_1(self):
+        self.verifier_lot(ACCEPTEES[::2], 0)
+
+    def test_commandes_acceptees_2(self):
+        self.verifier_lot(ACCEPTEES[1::2], 0)
 
     def test_pre_tool_use_depuis_worktree(self):
         for projet in (self.depot, self.worktree):

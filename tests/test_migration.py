@@ -43,11 +43,11 @@ class Migration(DepotJetable):
         clone = self.temporaire / "nouveau poste"
         self.git("clone", "-q", str(self.depot), str(clone))
         self.git("config", "user.name", "Testeur", cwd=clone)
-        self.git("config", "user.email", "testeur@exemple.invalid", cwd=clone)
+        self.git("config", "user.email", "1+testeur@users.noreply.github.com", cwd=clone)
         return clone
 
     def installer(self, dossier, archive=None, mot=MOT):
-        args = ["--archive", str(archive), "--mot-de-passe-stdin"] if archive else []
+        args = ["--sans-github"] + (["--archive", str(archive), "--mot-de-passe-stdin"] if archive else [])
         return self.script("installer.py", *args, depuis=dossier, mot=mot)
 
     def contenu(self, racine):

@@ -5,6 +5,7 @@ Usage : python scripts/installer.py [--archive chemin/export_....tar.gz.gpg]
 import argparse
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -14,6 +15,8 @@ from commun import (
     preparer_sorties, trouver_gpg, verifier_membre, worktrees,
 )
 
+FORK = "https://github.com/mxtght/eden-emulator.git"
+EDEN = "https://github.com/eden-emulator/mirror.git"
 GIT_MINIMAL = (2, 30)  # Première version de « git worktree repair <chemin> ».
 
 
@@ -45,10 +48,46 @@ def verifier_prerequis(bilan):
 
 def verifier_identite(racine, bilan):
     for cle in ("user.name", "user.email"):
-        if git(racine, "config", "--get", cle)[1]:
+        valeur = git(racine, "config", "--get", cle)[1]
+        if cle == "user.email" and valeur and not valeur.endswith("@users.noreply.github.com"):
+            bilan.probleme("user.email n'est pas l'adresse noreply GitHub : git config user.email \"<id>+<compte>@users.noreply.github.com\"")
+        elif valeur:
             bilan.ok(f"{cle} configuré")
         else:
             bilan.probleme(f"Identité Git absente : git config --global {cle} \"...\"")
+
+
+def trouver_gh():
+    candidat = Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "GitHub CLI" / "gh.exe"
+    return shutil.which("gh") or (str(candidat) if candidat.is_file() else None)
+
+
+def configurer_github(racine, bilan):
+    """Remotes, et connexion de gh utilisée par Git dans ce dépôt et ses worktrees. Le jeton n'est jamais lu."""
+    for nom, url in (("origin", FORK), ("upstream", EDEN)):
+        actuelle = git(racine, "config", "--get", f"remote.{nom}.url")[1]
+        if not actuelle:
+            git(racine, "remote", "add", nom, url)
+        elif actuelle != url and nom == "origin" and not actuelle.startswith("https://github.com/"):
+            git(racine, "remote", "set-url", nom, url)  # Clone d'un bundle ou d'une copie locale.
+        elif actuelle != url:
+            bilan.probleme(f"Remote {nom} inattendu : {actuelle} (attendu : {url})")
+            continue
+        bilan.ok(f"Remote {nom} : {url}")
+    git(racine, "remote", "set-url", "--push", "upstream", "DESACTIVE")
+    git(racine, "config", "remote.upstream.tagOpt", "--no-tags")
+
+    gh = trouver_gh()
+    if not gh:
+        bilan.probleme("gh (GitHub CLI) introuvable : l'installer, puis lancer gh auth login.")
+        return
+    cle = "credential.https://github.com.helper"
+    git(racine, "config", "--local", "--replace-all", cle, "")
+    git(racine, "config", "--local", "--add", cle, f"!'{Path(gh).as_posix()}' auth git-credential")
+    if subprocess.run([gh, "auth", "status", "--hostname", "github.com"], capture_output=True).returncode:
+        bilan.probleme("Connexion GitHub absente : lancer gh auth login (compte propriétaire du fork).")
+    else:
+        bilan.ok("Connexion GitHub active, utilisée par Git dans ce dépôt")
 
 
 def retablir_hooks(racine, bilan):
@@ -173,6 +212,7 @@ def main():
     options = argparse.ArgumentParser(description="Remet le projet en état sur ce poste.")
     options.add_argument("--archive", type=Path, help="archive créée par scripts/exporter.py")
     options.add_argument("--mot-de-passe-stdin", action="store_true", help="lire le mot de passe sur l'entrée standard")
+    options.add_argument("--sans-github", action="store_true", help="ne pas configurer les remotes ni la connexion")
     choix = options.parse_args()
 
     bilan = Bilan()
@@ -181,6 +221,8 @@ def main():
     print(f"Dossier principal : {racine}")
     verifier_identite(racine, bilan)
     retablir_hooks(racine, bilan)
+    if not choix.sans_github:
+        configurer_github(racine, bilan)
     if choix.archive:
         if not choix.archive.is_file():
             raise Erreur(f"Archive introuvable : {choix.archive}")

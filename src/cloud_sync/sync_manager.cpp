@@ -393,6 +393,8 @@ LaunchPlan SyncManager::PrepareLaunch(std::string_view save_key,
         plan.error = status;
         return plan;
     }
+    // An older failure is over.
+    ReportLocal(Status::Success, save_key);
 
     CloudTransfer::RemoteState remote;
     if (FetchHistory(store, save_key, &remote) != CloudStatus::Success) {

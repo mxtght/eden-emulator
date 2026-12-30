@@ -71,6 +71,14 @@ std::vector<LocalProfile> ListLocalProfiles() {
     return profiles;
 }
 
+void TellLocalProfiles(CloudSync::Service& service) {
+    std::vector<std::string> ids;
+    for (auto& profile : ListLocalProfiles()) {
+        ids.push_back(std::move(profile.id));
+    }
+    service.SetLocalProfiles(std::move(ids));
+}
+
 /// Follows the language of the interface, chosen by Eden or by the system.
 void LoadTranslation() {
     static QTranslator translator;
@@ -235,6 +243,11 @@ QString Controller::StateText(bool* out_needs_attention) const {
                         ? tr("A save could not be read to be sent. Eden will try again: %1")
                         : tr("A save could not be recorded: %1"))
                        .arg(Text::Describe(state.local));
+        } else if (!service->HasSavedCredentials()) {
+            attention = true;
+            text = tr("Eden could not store its new access to OneDrive on this computer, and tries "
+                      "again. Check the free space of the disk before you close Eden: otherwise, "
+                      "you may have to connect again.");
         } else if (unfollowed) {
             attention = true;
             text =
@@ -282,6 +295,9 @@ void Controller::Update() {
         }
     }
     const bool enabled = IsEnabled();
+    if (enabled) {
+        TellLocalProfiles(*service);
+    }
     label->setVisible(enabled);
     if (enabled != timer.isActive()) {
         enabled ? timer.start() : timer.stop();
@@ -382,6 +398,7 @@ bool Controller::AskToPlayAnyway(const QString& text) {
 }
 
 bool Controller::LinkProfiles(bool* out_linked) {
+    TellLocalProfiles(*service);
     auto missing = ListLocalProfiles();
     std::erase_if(missing, [this](const LocalProfile& profile) {
         return service->GetCloudProfile(profile.id).has_value();

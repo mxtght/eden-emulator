@@ -24,7 +24,7 @@ IMultiCommitManager::~IMultiCommitManager() = default;
 Result IMultiCommitManager::Add(std::shared_ptr<IFileSystem> filesystem) {
     LOG_WARNING(Service_FS, "(STUBBED) called");
 
-    if (filesystem) {
+    if (filesystem && filesystem->IsSynced()) {
         filesystems.push_back(std::move(filesystem));
     }
 

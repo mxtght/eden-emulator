@@ -92,6 +92,10 @@ public:
     /// Without the secrets.
     [[nodiscard]] std::optional<Connection> GetConnection() const;
 
+    /// OneDrive replaces its token at each use. False if the last one could not be stored: Eden
+    /// may have to connect again once closed. Tries again each time.
+    [[nodiscard]] bool HasSavedCredentials() const;
+
     /// How this computer signs its versions.
     [[nodiscard]] std::string GetDevice() const;
 
@@ -102,6 +106,9 @@ public:
 
     // Profiles are created at random on each computer: the user has to tell which ones match.
 
+    /// Which ones exist on this computer. The links of the others are kept in case they come back,
+    /// but no longer count. Until this is called, they all do.
+    void SetLocalProfiles(std::vector<std::string> ids);
     [[nodiscard]] CloudStatus ListCloudProfiles(std::vector<CloudProfile>* out);
     [[nodiscard]] std::optional<std::string> GetCloudProfile(std::string_view local_profile) const;
     [[nodiscard]] Status LinkProfile(std::string_view local_profile,
@@ -132,6 +139,8 @@ private:
                                        std::unique_ptr<FileLock> file_lock = nullptr);
     [[nodiscard]] Status SaveSettings(const Connection& connection, bool enabled) const;
     [[nodiscard]] Status SaveCredentials(const Connection& connection) const;
+    /// The mutex must be held.
+    [[nodiscard]] bool IsLocalProfile(std::string_view id) const;
     [[nodiscard]] std::filesystem::path RememberedPath(std::uint64_t title) const;
 
     const std::filesystem::path root;
@@ -144,6 +153,7 @@ private:
     std::string device;
     /// Local to cloud.
     std::map<std::string, std::string, std::less<>> profiles;
+    std::optional<std::vector<std::string>> local_profiles;
     std::vector<std::string> unlinked;
 };
 

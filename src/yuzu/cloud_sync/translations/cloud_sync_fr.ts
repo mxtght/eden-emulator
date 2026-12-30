@@ -274,6 +274,10 @@ L'utiliser quand même ?</translation>
         <translation>Une sauvegarde n'a pas pu être enregistrée : %1</translation>
     </message>
     <message>
+        <source>Eden could not store its new access to OneDrive on this computer, and tries again. Check the free space of the disk before you close Eden: otherwise, you may have to connect again.</source>
+        <translation>Eden n'a pas pu enregistrer son nouvel accès à OneDrive sur cet ordinateur, et réessaie. Vérifie l'espace libre du disque avant de fermer Eden : sinon, tu devras peut-être te reconnecter.</translation>
+    </message>
+    <message>
         <source>The game that runs was started without the synchronization. Its progress will be sent once you stop it: keep Eden open until then.</source>
         <translation>Le jeu en cours a été lancé sans la synchronisation. Ta progression sera envoyée quand tu l'arrêteras : garde Eden ouvert d'ici là.</translation>
     </message>

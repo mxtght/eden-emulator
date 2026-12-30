@@ -42,7 +42,7 @@ Une sauvegarde est une suite de **versions immuables**, comme des commits Git.
 | `CloudProvider` | Interface : `Put`, `Get`, `List`. Un service = une classe. |
 | `SyncManager` | Coordonne, et expose l'état à l'interface graphique. |
 
-Le code va dans `src/cloud_sync/`, bibliothèque séparée qui dépend de `common`. Les fichiers d'Eden ne reçoivent que de courts appels.
+Le code va dans `src/cloud_sync/`, bibliothèque séparée qui ne dépend d'aucune partie d'Eden. Les fichiers d'Eden ne reçoivent que de courts appels.
 
 ### Rangement dans le cloud
 

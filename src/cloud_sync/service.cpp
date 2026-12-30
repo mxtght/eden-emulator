@@ -53,6 +53,7 @@ struct Service::Running {
     /// Changes when OneDrive renews the token, on any thread.
     std::mutex connection_mutex;
     Connection connection;
+    bool credentials_saved{true};
     std::shared_ptr<OneDriveAccount> account;
     Link uploads;
     Link questions;
@@ -217,7 +218,7 @@ ServiceStatus Service::Launch(Connection connection, std::unique_ptr<FileLock> f
             next->connection.refresh_token, [this, target = next.get()](const std::string& token) {
                 std::scoped_lock connection_lock{target->connection_mutex};
                 target->connection.refresh_token = token;
-                static_cast<void>(SaveCredentials(target->connection));
+                target->credentials_saved = SaveCredentials(target->connection) == Status::Success;
             });
     }
     for (auto* link : {&next->uploads, &next->questions}) {
@@ -309,6 +310,18 @@ std::optional<Connection> Service::GetConnection() const {
     return shown;
 }
 
+bool Service::HasSavedCredentials() const {
+    std::scoped_lock lock{mutex};
+    if (!running) {
+        return true;
+    }
+    std::scoped_lock connection_lock{running->connection_mutex};
+    if (!running->credentials_saved) {
+        running->credentials_saved = SaveCredentials(running->connection) == Status::Success;
+    }
+    return running->credentials_saved;
+}
+
 std::string Service::GetDevice() const {
     std::scoped_lock lock{mutex};
     return device;
@@ -326,6 +339,15 @@ void Service::ResumeQuestions() {
     if (running) {
         running->questions.transport->Resume();
     }
+}
+
+void Service::SetLocalProfiles(std::vector<std::string> ids) {
+    std::scoped_lock lock{mutex};
+    local_profiles = std::move(ids);
+}
+
+bool Service::IsLocalProfile(std::string_view id) const {
+    return !local_profiles || std::ranges::contains(*local_profiles, id);
 }
 
 CloudStatus Service::ListCloudProfiles(std::vector<CloudProfile>* out) {
@@ -369,13 +391,18 @@ Status Service::LinkProfile(std::string_view local_profile, std::string_view clo
     if (!running || !IsProfileId(local_profile) || !IsProfileId(cloud_profile)) {
         return Status::NotFound;
     }
-    for (const auto& [local, cloud] : profiles) {
-        if (cloud == cloud_profile && local != local_profile) {
-            // Two local saves would fight for the same history.
-            return Status::Unchanged;
-        }
+    const auto uses_it = [&](const auto& link) {
+        return link.second == cloud_profile && link.first != local_profile;
+    };
+    if (std::ranges::any_of(profiles, [&](const auto& link) {
+            return uses_it(link) && IsLocalProfile(link.first);
+        })) {
+        // Two local saves would fight for the same history.
+        return Status::Unchanged;
     }
     auto previous = profiles;
+    // Deleted since then, or lost: the user says who takes its place.
+    std::erase_if(profiles, uses_it);
     profiles.insert_or_assign(std::string{local_profile}, std::string{cloud_profile});
     std::scoped_lock connection_lock{running->connection_mutex};
     const auto saved = SaveSettings(running->connection, true);
@@ -394,13 +421,23 @@ CloudStatus Service::PublishProfile(std::string_view local_profile, std::string_
     if (!current || !IsProfileId(local_profile) || name.size() > MaxNameSize) {
         return CloudStatus::Rejected;
     }
-    if (const auto result =
-            current->questions.Get().Put(std::format("profiles/{}", local_profile), name);
+    std::string id{local_profile};
+    {
+        std::scoped_lock lock{mutex};
+        if (std::ranges::any_of(profiles, [&](const auto& link) { return link.second == id; })) {
+            // Another profile took its place while it was gone.
+            id = ToHex(RandomBytes(16));
+        }
+    }
+    if (!IsProfileId(id)) {
+        return CloudStatus::Rejected;
+    }
+    if (const auto result = current->questions.Get().Put(std::format("profiles/{}", id), name);
         result != CloudStatus::Success) {
         return result;
     }
-    return LinkProfile(local_profile, local_profile) == Status::Success ? CloudStatus::Success
-                                                                        : CloudStatus::Rejected;
+    return LinkProfile(local_profile, id) == Status::Success ? CloudStatus::Success
+                                                             : CloudStatus::Rejected;
 }
 
 void Service::ReportUnlinkedProfile(std::string_view local_profile) {
@@ -440,8 +477,9 @@ std::optional<SaveId> Service::ReadSaveKey(std::string_view save_key) const {
         return id;
     }
     std::scoped_lock lock{mutex};
-    const auto it = std::ranges::find_if(
-        profiles, [owner](const auto& profile) { return profile.second == owner; });
+    const auto it = std::ranges::find_if(profiles, [this, owner](const auto& link) {
+        return link.second == owner && IsLocalProfile(link.first);
+    });
     if (it == profiles.end()) {
         return std::nullopt;
     }

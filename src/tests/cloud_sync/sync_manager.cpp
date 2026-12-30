@@ -592,6 +592,21 @@ TEST_CASE("CloudSync: an error is not hidden by the success of another save", "[
     REQUIRE(manager.GetState().local == Status::Success);
 }
 
+TEST_CASE("CloudSync: an error is over once the save is read at launch", "[cloud_sync]") {
+    TemporarySave computer;
+    FakeCloud cloud;
+    SyncManager manager{Options(computer), cloud, cloud};
+    fs::remove_all(computer.Save());
+    std::ofstream{computer.Save()} << "not a directory";
+    REQUIRE(manager.RecordSave(SaveKey, computer.Save()) == Status::IoError);
+    REQUIRE(manager.GetState().local == Status::IoError);
+    fs::remove_all(computer.Save());
+    computer.Write("a.bin", "fine");
+    REQUIRE(manager.PrepareLaunch(SaveKey, computer.Save()).action == LaunchAction::Play);
+    REQUIRE(manager.WaitForUploads(Timeout));
+    REQUIRE(manager.GetState().local == Status::Success);
+}
+
 namespace {
 
 /// Answers when told to.

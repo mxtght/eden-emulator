@@ -12,6 +12,7 @@ Aucun dépôt distant n'est configuré : l'historique Git n'existe que sur ce po
 
 - `.githooks/` : contrôles exécutés par Git à chaque commit. Fonctionnent quel que soit l'outil utilisé.
 - `.claude/settings.json` et `.claude/hooks/` : réglages et contrôles des sessions de travail.
+- `.claude/skills/` : skills copiés de dépôts tiers. Origine, licences et modifications : [`skills-tiers.md`](skills-tiers.md).
 - `scripts/lancer-python.sh` : trouve Python 3.9+ pour tous les hooks ; bloque s'il est absent.
 - `scripts/exporter.py`, `scripts/installer.py` : migration.
 - `tests/` : tests automatisés, dans des dépôts jetables créés sous `Artefact/tests/` puis supprimés.

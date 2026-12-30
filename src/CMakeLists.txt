@@ -343,6 +343,7 @@ if (YUZU_STATIC_ROOM)
     return()
 endif()
 
+add_subdirectory(cloud_sync)
 add_subdirectory(core)
 add_subdirectory(audio_core)
 add_subdirectory(video_core)

@@ -1,0 +1,135 @@
+// SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include <algorithm>
+#include <system_error>
+#include <utility>
+
+#include "cloud_sync/snapshot.h"
+
+namespace CloudSync {
+
+namespace fs = std::filesystem;
+
+namespace {
+
+/// Written by the emulator itself, see FileSys::GetSaveDataSizeFileName. Not progress.
+constexpr std::string_view SaveSizeFileName = ".yuzu_save_size";
+
+} // Anonymous namespace
+
+Status ReadContents(const fs::path& given, Contents* out_contents) {
+    const auto directory = LongPath(given);
+    std::error_code ec;
+    if (!fs::exists(directory, ec)) {
+        return ec ? Status::IoError : Status::EmptySave;
+    }
+    Contents contents;
+    for (fs::recursive_directory_iterator it{directory, ec}, end; !ec && it != end;
+         it.increment(ec)) {
+        auto path = PathToUtf8(it->path().lexically_relative(directory));
+        if (!IsSafeRelativePath(path)) {
+            return Status::UnsafePath;
+        }
+        std::error_code type_error;
+        const auto type = it->symlink_status(type_error).type();
+        if (type_error) {
+            // The entry was removed while listing.
+            return Status::ChangedDuringCopy;
+        }
+        if (type == fs::file_type::directory) {
+            contents.directories.push_back(std::move(path));
+        } else if (type == fs::file_type::regular) {
+            auto digest = HashFile(it->path());
+            if (!digest) {
+                return Status::IoError;
+            }
+            contents.files.push_back({std::move(path), std::move(*digest)});
+        } else {
+            // A link could lead outside of the save.
+            return Status::UnsafePath;
+        }
+    }
+    if (ec) {
+        return Status::IoError;
+    }
+    if (std::ranges::all_of(contents.files,
+                            [](const FileEntry& file) { return file.path == SaveSizeFileName; })) {
+        return Status::EmptySave;
+    }
+    std::ranges::sort(contents.files, {}, &FileEntry::path);
+    std::ranges::sort(contents.directories);
+    *out_contents = std::move(contents);
+    return Status::Success;
+}
+
+Status TakeSnapshot(VersionStore& store, const fs::path& given, const SnapshotRequest& request,
+                    Hash* out_id) {
+    const auto directory = LongPath(given);
+    Version version{
+        .save_key = request.save_key,
+        .device = request.device,
+        .created = request.created,
+        .origin = request.origin,
+    };
+    std::optional<Hash> head;
+    if (const auto status = store.GetHead(request.save_key, &head);
+        status != Status::Success && status != Status::Corrupted) {
+        return status;
+    }
+    const auto unchanged = [&request] {
+        return !request.still_unchanged || request.still_unchanged();
+    };
+    // A file that disappears while it is read looks like an error, but is only bad timing.
+    const auto failure = [&unchanged](Status status) {
+        return unchanged() ? status : Status::ChangedDuringCopy;
+    };
+    if (const auto status = ReadContents(directory, &version.contents); status != Status::Success) {
+        return failure(status);
+    }
+    if (head) {
+        const auto previous = store.LoadVersion(request.save_key, *head);
+        if (previous && previous->contents == version.contents &&
+            store.VerifyVersion(request.save_key, *head) == Status::Success) {
+            *out_id = *head;
+            return unchanged() ? Status::Unchanged : Status::ChangedDuringCopy;
+        }
+        // Kept as parent even when damaged: its descendants must still be seen as newer.
+        version.parents.push_back(*head);
+    }
+    for (const auto& file : version.contents.files) {
+        const auto status = store.AddBlob(directory / Utf8ToPath(file.path), file.digest);
+        if (status != Status::Success) {
+            return failure(status);
+        }
+    }
+    if (!unchanged()) {
+        return Status::ChangedDuringCopy;
+    }
+    Hash id;
+    if (const auto status = store.AddVersion(version, &id); status != Status::Success) {
+        return status;
+    }
+    if (const auto status = store.SetHead(request.save_key, id); status != Status::Success) {
+        return status;
+    }
+    *out_id = std::move(id);
+    return Status::Success;
+}
+
+Status DeriveVersion(VersionStore& store, const SnapshotRequest& request, const Hash& source,
+                     std::vector<Hash> parents, Hash* out_id) {
+    auto chosen = store.LoadVersion(request.save_key, source);
+    if (!chosen) {
+        return Status::NotFound;
+    }
+    return store.AddVersion({.save_key = request.save_key,
+                             .parents = std::move(parents),
+                             .device = request.device,
+                             .created = request.created,
+                             .origin = request.origin,
+                             .contents = std::move(chosen->contents)},
+                            out_id);
+}
+
+} // namespace CloudSync

@@ -1,0 +1,630 @@
+// SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include <algorithm>
+#include <chrono>
+#include <cstring>
+#include <filesystem>
+#include <utility>
+#include <vector>
+
+#include <QAction>
+#include <QApplication>
+#include <QEventLoop>
+#include <QInputDialog>
+#include <QLocale>
+#include <QMenu>
+#include <QMessageBox>
+#include <QProgressDialog>
+#include <QPushButton>
+#include <QRegularExpression>
+#include <QStatusBar>
+#include <QTranslator>
+
+#include "core/core.h"
+#include "core/file_sys/vfs/vfs.h"
+#include "core/hle/service/acc/profile_manager.h"
+#include "core/hle/service/filesystem/save_sync.h"
+#include "qt_common/config/uisettings.h"
+#include "qt_common/qt_common.h"
+#include "yuzu/cloud_sync/cloud_sync_dialog.h"
+#include "yuzu/cloud_sync/connect_dialog.h"
+#include "yuzu/cloud_sync/controller.h"
+#include "yuzu/cloud_sync/launch_dialog.h"
+#include "yuzu/cloud_sync/task.h"
+#include "yuzu/cloud_sync/text.h"
+#include "yuzu/util/clickable_label.h"
+
+import common;
+import common.fs;
+
+namespace CloudSyncUi {
+
+using namespace CloudSync;
+using namespace std::chrono_literals;
+
+namespace {
+
+/// Below are the programs of the console itself.
+constexpr std::uint64_t FirstGameTitle = 0x0100000000010000;
+
+struct LocalProfile {
+    std::string id;
+    QString name;
+};
+
+std::vector<LocalProfile> ListLocalProfiles() {
+    std::vector<LocalProfile> profiles;
+    const auto& manager = QtCommon::system->GetProfileManager();
+    for (const auto& uuid : manager.GetAllUsers()) {
+        ::Service::Account::ProfileBase profile{};
+        if (uuid.IsInvalid() || !manager.GetProfileBase(uuid, profile)) {
+            continue;
+        }
+        profiles.push_back(
+            {uuid.RawString(), QString::fromStdString(Common::StringFromFixedZeroTerminatedBuffer(
+                                   reinterpret_cast<const char*>(profile.username.data()),
+                                   profile.username.size()))});
+    }
+    return profiles;
+}
+
+/// Follows the language of the interface, chosen by Eden or by the system.
+void LoadTranslation() {
+    static QTranslator translator;
+    qApp->removeTranslator(&translator);
+    const auto chosen = QString::fromStdString(UISettings::values.language.GetValue());
+    // Not the language of the locale: dates may follow another country than the interface.
+    const auto language = chosen.isEmpty() ? QLocale().uiLanguages().value(0) : chosen;
+    if (translator.load(QStringLiteral("cloud_sync_") +
+                            language.section(QRegularExpression{QStringLiteral("[-_]")}, 0, 0),
+                        QStringLiteral(":/cloud_sync/"))) {
+        qApp->installTranslator(&translator);
+    }
+}
+
+} // Anonymous namespace
+
+Controller::Controller(QWidget* window_, QMenu* menu, QStatusBar* status_bar,
+                       std::function<bool()> is_game_running_)
+    : QObject(window_), window{window_}, is_game_running{std::move(is_game_running_)},
+      menu_action{(menu->addSeparator(), menu->addAction(QString{}))}, label{new ClickableLabel} {
+    StartService();
+
+    connect(menu_action, &QAction::triggered, this, &Controller::OpenDialog);
+    label->setContentsMargins(4, 0, 4, 0);
+    label->setCursor(Qt::PointingHandCursor);
+    label->hide();
+    status_bar->addPermanentWidget(label);
+    connect(label, &ClickableLabel::clicked, this, &Controller::OpenDialog);
+    connect(&timer, &QTimer::timeout, this, &Controller::Update);
+    timer.setInterval(1000);
+    Retranslate();
+}
+
+void Controller::Retranslate() {
+    LoadTranslation();
+    menu_action->setText(tr("Cloud Save S&ync..."));
+    Update();
+}
+
+Controller::~Controller() {
+    SetGlobalService(nullptr);
+    service->Stop();
+}
+
+void Controller::StartService() {
+    const auto root = Common::FS::GetEdenPath(Common::FS::EdenPath::SaveDir);
+    if (service && save_root == root) {
+        if (service->GetStatus() == ServiceStatus::AlreadyRunning) {
+            // The other window may be closed by now.
+            service->Start();
+        }
+        return;
+    }
+    if (service) {
+        service->Stop();
+    }
+    save_root = root;
+    // Replacements are prepared next to the saves: moving them must not cross a disk.
+    service = std::make_shared<CloudSync::Service>(
+        Common::FS::GetEdenPath(Common::FS::EdenPath::EdenDir) / "cloud_sync",
+        root / "cloud_sync_work");
+    service->Start();
+    SetGlobalService(service);
+}
+
+int Controller::RecordAllSaves() {
+    const auto manager = service->GetManager();
+    if (!manager) {
+        return 0;
+    }
+    std::vector<std::string> profiles{{}};
+    for (const auto& profile : ListLocalProfiles()) {
+        profiles.push_back(profile.id);
+    }
+    return RunTask(
+        window, tr("Reading the saves of this computer..."), {}, [] {},
+        [&] {
+            int failures = 0;
+            for (const auto& id : ::Service::FileSystem::ListSavesToSync(profiles)) {
+                const auto key = service->GetSaveKey(id);
+                if (!key) {
+                    continue;
+                }
+                const auto status = manager->RecordSave(
+                    *key, ::Service::FileSystem::GetSyncedSavePath(*QtCommon::vfs, id));
+                failures += status != Status::Success && status != Status::Unchanged &&
+                            status != Status::EmptySave;
+            }
+            return failures;
+        });
+}
+
+bool Controller::IsEnabled() const {
+    return service->GetStatus() != ServiceStatus::Disabled;
+}
+
+QString Controller::StateText(bool* out_needs_attention) const {
+    bool attention = false;
+    QString text;
+    const auto manager = service->GetManager();
+    if (!manager) {
+        attention = IsEnabled();
+        text = Text::Describe(service->GetStatus());
+    } else {
+        const auto state = manager->GetState();
+        const auto waiting = static_cast<int>(state.pending);
+        QStringList unlinked;
+        for (const auto& profile : ListLocalProfiles()) {
+            if (!service->GetCloudProfile(profile.id)) {
+                unlinked << profile.name;
+            }
+        }
+        if (state.local != Status::Success) {
+            attention = true;
+            text = tr("A save could not be recorded: %1").arg(Text::Describe(state.local));
+        } else if (state.cloud == CloudStatus::Rejected || state.cloud == CloudStatus::NotFound) {
+            attention = true;
+            text = Text::Describe(state.cloud);
+        } else if (!unlinked.isEmpty()) {
+            attention = true;
+            text =
+                tr("These profiles are not linked to the cloud, and their saves are not sent: %1. "
+                   "Use \"Send Now\" to link them.")
+                    .arg(unlinked.join(QStringLiteral(", ")));
+        } else if (state.cloud == CloudStatus::Unavailable) {
+            text = tr("Offline. Versions waiting to be sent: %1").arg(waiting);
+        } else if (waiting != 0) {
+            text = tr("Sending. Versions left: %1").arg(waiting);
+        } else {
+            text = tr("Everything is in the cloud.");
+        }
+    }
+    if (out_needs_attention) {
+        *out_needs_attention = attention;
+    }
+    return text;
+}
+
+void Controller::Update() {
+    if (service->GetStatus() == ServiceStatus::AlreadyRunning) {
+        service->Start();
+    }
+    const bool enabled = IsEnabled();
+    label->setVisible(enabled);
+    if (enabled != timer.isActive()) {
+        enabled ? timer.start() : timer.stop();
+    }
+    if (enabled) {
+        bool attention = false;
+        const auto text = StateText(&attention);
+        const auto manager = service->GetManager();
+        const auto state = manager ? manager->GetState() : SyncState{};
+        label->setText(attention ? tr("Cloud: action needed")
+                       : state.cloud == CloudStatus::Unavailable
+                           ? tr("Cloud: offline (%1 waiting)").arg(state.pending)
+                       : state.pending != 0 ? tr("Cloud: sending (%1)").arg(state.pending)
+                                            : tr("Cloud: up to date"));
+        label->setToolTip(text);
+        label->setStyleSheet(attention ? QStringLiteral("color: #d04040; font-weight: bold;")
+                                       : QString{});
+    }
+    emit Changed();
+}
+
+void Controller::OpenDialog() {
+    CloudSyncDialog dialog{window, *this};
+    dialog.exec();
+}
+
+void Controller::Connect() {
+    ConnectDialog dialog{window};
+    if (dialog.exec() != QDialog::Accepted || !dialog.Result()) {
+        return;
+    }
+    const auto status = service->Enable(*dialog.Result());
+    Update();
+    if (status != ServiceStatus::Running) {
+        QMessageBox::warning(window, tr("Cloud Save Sync"), Text::Describe(status));
+        return;
+    }
+    static_cast<void>(LinkProfiles());
+    const int failures = RecordAllSaves();
+    Update();
+    if (failures != 0) {
+        QMessageBox::warning(window, tr("Cloud Save Sync"),
+                             tr("You are connected, but some saves of this computer could not be "
+                                "read: %1.\n%2")
+                                 .arg(failures)
+                                 .arg(Text::Describe(Status::IoError)));
+        return;
+    }
+    bool attention = false;
+    if (const auto text = StateText(&attention); attention) {
+        QMessageBox::warning(window, tr("Cloud Save Sync"), tr("You are connected.\n%1").arg(text));
+        return;
+    }
+    QMessageBox::information(
+        window, tr("Cloud Save Sync"),
+        tr("You are connected. The saves of this computer are being sent.\n\nFrom now on, each "
+           "save "
+           "is compared with the cloud when you start its game, then sent whenever the game "
+           "saves."));
+}
+
+void Controller::SendEverything() {
+    const auto manager = service->GetManager();
+    if (!manager) {
+        return;
+    }
+    if (!is_game_running()) {
+        static_cast<void>(LinkProfiles());
+        static_cast<void>(RecordAllSaves());
+    }
+    manager->RetryUploads();
+    Update();
+}
+
+void Controller::Disconnect() {
+    const auto status = service->Disable();
+    Update();
+    if (status != ServiceStatus::Disabled) {
+        QMessageBox::warning(window, tr("Cloud Save Sync"), Text::Describe(status));
+    }
+}
+
+bool Controller::AskToPlayAnyway(const QString& text) {
+    QMessageBox box{QMessageBox::Warning, tr("Cloud Save Sync"), text, QMessageBox::NoButton,
+                    window};
+    auto* play = box.addButton(tr("Play Anyway"), QMessageBox::AcceptRole);
+    box.addButton(QMessageBox::Cancel);
+    Text::NameButtons(box.findChild<QDialogButtonBox*>());
+    box.setDefaultButton(play);
+    box.exec();
+    return box.clickedButton() == play;
+}
+
+bool Controller::LinkProfiles(bool* out_linked) {
+    auto missing = ListLocalProfiles();
+    std::erase_if(missing, [this](const LocalProfile& profile) {
+        return service->GetCloudProfile(profile.id).has_value();
+    });
+    if (missing.empty()) {
+        return true;
+    }
+    struct Listing {
+        CloudStatus status{};
+        std::vector<CloudProfile> profiles;
+    };
+    const auto cancel = [this] { service->CancelQuestions(); };
+    auto listing =
+        RunTask(window, tr("Reading the profiles in the cloud..."), tr("Skip"), cancel, [this] {
+            Listing found;
+            found.status = service->ListCloudProfiles(&found.profiles);
+            return found;
+        });
+    service->ResumeQuestions();
+    if (listing.status != CloudStatus::Success) {
+        cloud_skipped = true;
+        return AskToPlayAnyway(
+            tr("%1\n\nNew profiles cannot be linked to the cloud for now: their saves will stay on "
+               "this computer until the next time you start the game with a connection.")
+                .arg(Text::Describe(listing.status)));
+    }
+    // Those already used by another profile of this computer cannot be chosen.
+    for (const auto& profile : ListLocalProfiles()) {
+        if (const auto used = service->GetCloudProfile(profile.id)) {
+            std::erase_if(listing.profiles,
+                          [&](const CloudProfile& cloud) { return cloud.id == *used; });
+        }
+    }
+    for (const auto& profile : missing) {
+        const auto same = std::ranges::find(listing.profiles, profile.id, &CloudProfile::id);
+        std::optional<std::string> chosen;
+        if (same != listing.profiles.end()) {
+            chosen = same->id;
+        } else if (!listing.profiles.empty()) {
+            QStringList choices;
+            int suggested = 0;
+            for (const auto& cloud : listing.profiles) {
+                const auto name = QString::fromStdString(cloud.name);
+                if (name == profile.name) {
+                    suggested = static_cast<int>(choices.size());
+                }
+                // The start of the identifier tells apart profiles with the same name.
+                choices << tr("%1 (from another computer, %2)")
+                               .arg(name, QString::fromStdString(cloud.id.substr(0, 4)));
+            }
+            choices << tr("None: \"%1\" is a new profile").arg(profile.name);
+            QInputDialog question{window};
+            question.setWindowTitle(tr("Cloud Save Sync"));
+            question.setCancelButtonText(tr("Skip"));
+            question.setComboBoxItems(choices);
+            question.setTextValue(choices[suggested]);
+            question.setLabelText(
+                tr("Which profile of the cloud matches \"%1\", on this computer?\n"
+                   "Their saves will be synchronized together.")
+                    .arg(profile.name));
+            if (question.exec() != QDialog::Accepted) {
+                continue;
+            }
+            const auto index = choices.indexOf(question.textValue());
+            if (index >= 0 && index < static_cast<qsizetype>(listing.profiles.size())) {
+                chosen = listing.profiles[static_cast<std::size_t>(index)].id;
+            }
+        }
+        if (chosen) {
+            if (service->LinkProfile(profile.id, *chosen) != Status::Success) {
+                return AskToPlayAnyway(
+                    tr("The profile \"%1\" could not be linked to the cloud.").arg(profile.name));
+            }
+            std::erase_if(listing.profiles,
+                          [&](const CloudProfile& cloud) { return cloud.id == *chosen; });
+            if (out_linked) {
+                *out_linked = true;
+            }
+            continue;
+        }
+        const auto published =
+            RunTask(window, tr("Adding the profile to the cloud..."), tr("Skip"), cancel, [&] {
+                return service->PublishProfile(profile.id, profile.name.toStdString());
+            });
+        service->ResumeQuestions();
+        if (published == CloudStatus::Success) {
+            if (out_linked) {
+                *out_linked = true;
+            }
+        } else if (!AskToPlayAnyway(tr("The profile \"%1\" could not be added to the cloud.\n%2")
+                                        .arg(profile.name, Text::Describe(published)))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool Controller::PrepareLaunch(std::uint64_t title) {
+    if (preparing) {
+        return false;
+    }
+    preparing = true;
+    struct Done {
+        bool& preparing;
+        ~Done() {
+            preparing = false;
+        }
+    } done{preparing};
+    StartService();
+    if (!IsEnabled() || title < FirstGameTitle) {
+        return true;
+    }
+    const auto manager = service->GetManager();
+    if (!manager) {
+        return AskToPlayAnyway(tr("%1\n\nYour progress will stay on this computer for now.")
+                                   .arg(Text::Describe(service->GetStatus())));
+    }
+    cloud_skipped = false;
+    bool linked = false;
+    if (!LinkProfiles(&linked)) {
+        return false;
+    }
+    if (linked) {
+        // Not only those of this game: the others would wait to be played.
+        static_cast<void>(RecordAllSaves());
+    }
+
+    std::vector<std::string> keys;
+    const auto add = [&keys](std::string key) {
+        if (!std::ranges::contains(keys, key)) {
+            keys.push_back(std::move(key));
+        }
+    };
+    for (const auto& profile : ListLocalProfiles()) {
+        if (auto key = service->GetSaveKey({title, profile.id})) {
+            add(std::move(*key));
+        }
+    }
+    add(*service->GetSaveKey({title, {}}));
+    for (auto& key : service->GetRememberedSaves(title)) {
+        add(std::move(key));
+    }
+    for (const auto& key : keys) {
+        Decision decision;
+        do {
+            decision = CheckSave(key);
+        } while (decision == Decision::Retry);
+        if (decision == Decision::Cancel) {
+            return false;
+        }
+    }
+    launched_saves = std::move(keys);
+    Update();
+    return true;
+}
+
+Controller::Decision Controller::CheckSave(const std::string& save_key) {
+    const auto id = service->ReadSaveKey(save_key);
+    const auto manager = service->GetManager();
+    if (!id || !manager) {
+        return Decision::Continue;
+    }
+    const auto directory = ::Service::FileSystem::GetSyncedSavePath(*QtCommon::vfs, *id);
+    struct Check {
+        LaunchPlan plan;
+        std::vector<VersionInfo> history;
+    };
+    if (cloud_skipped) {
+        service->CancelQuestions();
+    }
+    const auto check = RunTask(
+        window, tr("Comparing your save with the cloud..."), tr("Skip"),
+        [this] { service->CancelQuestions(); },
+        [&] {
+            Check found;
+            found.plan = manager->PrepareLaunch(save_key, directory);
+            if (!found.plan.versions.empty()) {
+                static_cast<void>(manager->GetHistory(save_key, &found.history));
+            }
+            return found;
+        });
+    service->ResumeQuestions();
+
+    const auto continue_or_cancel = [](bool go_on) {
+        return go_on ? Decision::Continue : Decision::Cancel;
+    };
+    const auto name = Text::Save(*service, save_key);
+    if (check.plan.damaged && damage_shown.insert(save_key).second &&
+        !AskToPlayAnyway(
+            tr("Some versions of the save of %1 cannot be read in the cloud, and were "
+               "ignored. A more recent save may be missing.\n\nIf you play, your progress "
+               "will be sent as usual.")
+                .arg(name))) {
+        damage_shown.erase(save_key);
+        return Decision::Cancel;
+    }
+    switch (check.plan.action) {
+    case LaunchAction::Play:
+        return Decision::Continue;
+    case LaunchAction::CloudUnavailable:
+        if (std::exchange(cloud_skipped, true)) {
+            return Decision::Continue;
+        }
+        return continue_or_cancel(AskToPlayAnyway(
+            tr("The cloud could not be checked: it may hold a more recent save.\n\nYou can play. "
+               "Your progress will be sent when the connection is back. If another computer also "
+               "made progress, both saves will be kept and you will choose.")));
+    case LaunchAction::LocalError:
+        return continue_or_cancel(
+            AskToPlayAnyway(tr("The save of %1 could not be checked.\n%2")
+                                .arg(name, Text::Describe(check.plan.error))));
+    default:
+        break;
+    }
+
+    LaunchDialog dialog{window, *service, *manager, save_key, name, check.plan, check.history};
+    if (dialog.exec() != QDialog::Accepted) {
+        return Decision::Cancel;
+    }
+    const auto choice = dialog.GetChoice();
+    if (!choice) {
+        return Decision::Continue;
+    }
+    const auto result = RunTask(
+        window, tr("Putting your save in place..."), tr("Cancel"),
+        [this] { service->CancelQuestions(); },
+        [&] {
+            return choice->replaced.empty()
+                       ? manager->Update(save_key, directory, choice->version)
+                       : manager->Choose(save_key, directory, choice->version, choice->replaced);
+        });
+    service->ResumeQuestions();
+    if (Succeeded(result)) {
+        return Decision::Continue;
+    }
+    if (result.local == Status::ChangedDuringCopy) {
+        return Decision::Retry;
+    }
+    return continue_or_cancel(AskToPlayAnyway(
+        tr("The save of %1 was not replaced.\n%2").arg(name, Text::Describe(result))));
+}
+
+void Controller::RecordLaunchedSaves() {
+    const auto keys = std::exchange(launched_saves, {});
+    const auto manager = service->GetManager();
+    if (!manager || keys.empty()) {
+        return;
+    }
+    RunTask(
+        window, tr("Reading the saves of this computer..."), {}, [] {},
+        [&] {
+            for (const auto& key : keys) {
+                if (const auto id = service->ReadSaveKey(key)) {
+                    // Failures are part of the state.
+                    static_cast<void>(manager->RecordSave(
+                        key, ::Service::FileSystem::GetSyncedSavePath(*QtCommon::vfs, *id)));
+                }
+            }
+            return true;
+        });
+}
+
+void Controller::OnGameStopped() {
+    if (!IsEnabled()) {
+        return;
+    }
+    RecordLaunchedSaves();
+    Update();
+    const auto unlinked = service->TakeUnlinkedProfiles();
+    if (!unlinked.empty()) {
+        QMessageBox::warning(
+            window, tr("Cloud Save Sync"),
+            tr("The game used a profile that is not linked to the cloud. This "
+               "progress is only on this computer for now: it will be sent the next "
+               "time you start the game."));
+    }
+    const auto manager = service->GetManager();
+    const auto state = manager ? manager->GetState() : SyncState{};
+    if (state.local != Status::Success) {
+        QMessageBox::warning(window, tr("Cloud Save Sync"), StateText());
+    }
+}
+
+void Controller::WaitBeforeClosing() {
+    const auto manager = service->GetManager();
+    if (!manager || manager->WaitForUploads(0ms)) {
+        return;
+    }
+    // Waiting longer is useless when the cloud cannot be reached.
+    static constexpr auto Patience = 8s;
+    QProgressDialog progress{
+        tr("Your last progress is being sent to the cloud.\nIf you close now, it will be sent the "
+           "next time you open Eden."),
+        tr("Close Now"), 0, 0, window};
+    progress.setWindowTitle(tr("Cloud Save Sync"));
+    progress.setWindowModality(Qt::ApplicationModal);
+    progress.setMinimumDuration(0);
+    progress.show();
+    QEventLoop loop;
+    QTimer poll;
+    connect(&progress, &QProgressDialog::canceled, &loop, &QEventLoop::quit);
+    std::optional<std::chrono::steady_clock::time_point> stuck_since;
+    connect(&poll, &QTimer::timeout, &loop, [&] {
+        const auto state = manager->GetState();
+        if (manager->WaitForUploads(0ms)) {
+            loop.quit();
+        } else if (state.cloud == CloudStatus::Success && state.local == Status::Success) {
+            stuck_since.reset();
+        } else if (const auto now = std::chrono::steady_clock::now(); !stuck_since) {
+            stuck_since = now;
+            progress.setLabelText(tr(
+                "Your last progress is only on this computer: it could not be sent.\nEden will try "
+                "again the next time you open it."));
+        } else if (now - *stuck_since > Patience) {
+            loop.quit();
+        }
+    });
+    poll.start(100);
+    loop.exec();
+}
+
+} // namespace CloudSyncUi

@@ -5,6 +5,18 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 add_executable(tests
+    cloud_sync/cloud_folder.cpp
+    cloud_sync/cloud_transfer.cpp
+    cloud_sync/fake_cloud.h
+    cloud_sync/fake_services.h
+    cloud_sync/platform.cpp
+    cloud_sync/restorer.cpp
+    cloud_sync/service.cpp
+    cloud_sync/services.cpp
+    cloud_sync/sync_manager.cpp
+    cloud_sync/temporary_save.h
+    cloud_sync/version.cpp
+    cloud_sync/version_store.cpp
     common/bit_field.cpp
     common/cityhash.cpp
     common/container_hash.cpp
@@ -16,6 +28,7 @@ add_executable(tests
     common/scratch_buffer.cpp
     common/undefined_fix.cpp
     common/unique_function.cpp
+    core/cloud_save.cpp
     core/amiibo_crypto.cpp
     core/core_timing.cpp
     core/file_sys/nca_metadata.cpp
@@ -29,7 +42,7 @@ add_executable(tests
 
 create_target_directory_groups(tests)
 
-target_link_libraries(tests PRIVATE common core input_common video_core)
+target_link_libraries(tests PRIVATE cloud_sync common core input_common video_core)
 target_link_libraries(tests PRIVATE ${PLATFORM_LIBRARIES} Catch2::Catch2WithMain
     Threads::Threads OpenSSL::SSL OpenSSL::Crypto)
 

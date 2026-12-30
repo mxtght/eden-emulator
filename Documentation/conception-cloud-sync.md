@@ -1,8 +1,6 @@
 # Conception de Cloud Sync
 
-Statut : **proposition, en attente de validation par le propriétaire**. Aucun développement ne reprend avant son accord.
-
-Un prototype du stockage local et du coordinateur a été écrit avant cette consigne. Il reste sur la branche locale `agent/stockage-local`, ni fusionné ni publié. Il sera adapté ou jeté selon les décisions.
+Statut : **validée par le propriétaire le 30 décembre 2026**. Le tableau « Décisions du propriétaire » prime sur le reste.
 
 ## Ce que fait Eden aujourd'hui
 
@@ -46,6 +44,24 @@ Une sauvegarde est une suite de **versions immuables**, comme des commits Git.
 
 Le code va dans `src/cloud_sync/`, bibliothèque séparée qui dépend de `common`. Les fichiers d'Eden ne reçoivent que de courts appels.
 
+### Rangement dans le cloud
+
+| Chemin dans le dossier Eden | Contenu |
+| --- | --- |
+| `eden-cloud-sync.txt` | Identifiant du dossier, format, clé chiffrée si le chiffrement est choisi |
+| `blobs/<empreinte>` | Contenu d'un fichier de sauvegarde |
+| `saves/<sauvegarde>/<empreinte>` | Une version |
+| `keys/<sauvegarde>` | Liste des sauvegardes. Nécessaire car les noms chiffrés de `saves/` ne se déchiffrent pas |
+| `profiles/<identifiant>` | Nom d'un profil, pour le relier au profil local d'un autre PC |
+
+Une sauvegarde se nomme `<profil du cloud>-<jeu>`, ou `device-<jeu>` si elle est commune à tous les profils.
+
+### Interface
+
+`src/yuzu/cloud_sync/` : menu « Outils », état dans la barre du bas, fenêtres de connexion, de choix au lancement et d'historique. Traduction française à part (`translations/`), car `dist/languages` est généré par Eden.
+
+À la première connexion, toutes les sauvegardes du PC sont enregistrées et envoyées, sans attendre que chaque jeu soit lancé.
+
 ## Cycle de vie
 
 **Pendant le jeu**
@@ -76,7 +92,7 @@ Le code va dans `src/cloud_sync/`, bibliothèque séparée qui dépend de `commo
 
 ## Sécurité
 
-- Chiffrement sur le PC avant envoi : AES-256-GCM, clé dérivée d'une phrase de passe. Le service ne voit ni contenu, ni nom de jeu, ni nom de fichier.
+- Chiffrement facultatif sur le PC avant envoi : AES-256-GCM, clé dérivée d'une phrase de passe (scrypt). Le service ne voit ni contenu, ni nom de jeu, ni nom de fichier. Il voit le nombre et la taille des objets.
 - **Contrepartie : sans la phrase de passe, les sauvegardes du cloud sont perdues.** Eden demande de la noter à l'activation et vérifie la saisie.
 - Transport en HTTPS, certificat vérifié. Identifiants dans le coffre du système (DPAPI sous Windows), jamais dans le fichier de configuration ni les logs.
 - Toute donnée reçue est non fiable : tailles bornées, chemins relatifs vérifiés, empreinte contrôlée avant usage.
@@ -87,10 +103,10 @@ But : un seul fichier à télécharger et à ouvrir, sans rien compiler ni confi
 
 | Sujet | Constat dans Eden | Proposition |
 | --- | --- | --- |
-| PC visés | Windows 10 et 11, 64 bits Intel ou AMD. Windows ARM est « très expérimental ». Il n'existe pas de version 32 bits. | Windows 10 et 11, x64. Pas d'ARM au départ. |
-| Processeur | Le code exige SSE4.1. Un réglage permet d'optimiser pour un seul modèle de processeur. | Compilation `generic`, jamais `native`. |
-| Installateur | Script NSIS présent (`dist/installer.nsi`), installation par utilisateur, sans droits d'administrateur. | Le reprendre dans un script à nous. |
-| Bibliothèques Microsoft | Visual C++ Redistributable à installer à la main. | L'installateur les fournit. |
+| PC visés | Windows 10 et 11, 64 bits Intel ou AMD. Windows ARM est « très expérimental ». Il n'existe pas de version 32 bits. | Windows 11, x64, selon la décision du propriétaire. |
+| Processeur | Le code exige SSE4.1. Un réglage permet d'optimiser pour un seul modèle de processeur. | Aucun modèle visé (`custom` sans option, équivalent à `generic`), jamais `native`. |
+| Installateur | Script NSIS présent (`dist/installer.nsi`), installation par utilisateur, sans droits d'administrateur. | `scripts/creer_installateur.py` et `scripts/installateur.nsi`. |
+| Bibliothèques Microsoft | Visual C++ Redistributable à installer à la main. | Placées à côté d'`eden.exe` : aucun droit d'administrateur demandé. |
 | Cohabitation | Même nom, même dossier et mêmes clés de registre que l'Eden officiel : l'un remplacerait l'autre. | Nom et dossier de programme distincts. |
 | Données | Tous les Eden utilisent le même dossier de données. | Décision du propriétaire, voir plus bas. |
 | Mises à jour | La vérification pointe vers les versions officielles, qui n'ont pas Cloud Sync. Elle est coupée par défaut. | La laisser coupée. Mise à jour en relançant le nouvel installateur. |
@@ -132,12 +148,12 @@ Eden documente déjà [Syncthing](../docs/user/SyncthingGuide.md). Il est gratui
 
 - Ce qui n'est pas encore envoyé quand le PC meurt est perdu. L'interface affiche les envois en attente et le délai mesuré.
 - Un jeu qui enregistre une progression déjà corrompue crée une version corrompue. Les versions précédentes restent disponibles.
-- Un jeu lancé depuis un autre jeu ou depuis le menu de la console passe par un autre chemin : à étudier avant de le couvrir.
+- Un jeu lancé depuis le menu de la console n'est pas comparé au cloud avant l'ouverture. Sa progression est envoyée ; une divergence devient un conflit au lancement suivant.
 - Première cible : l'application de bureau sous Windows. Ailleurs, la fonction reste désactivée.
 
 ## Décisions du propriétaire
 
-Réponses du 30 décembre 2026. La reformulation attend sa confirmation ; aucun développement avant. En cas d'écart avec les parties plus haut, ce tableau prime.
+Réponses du 30 décembre 2026, confirmées. En cas d'écart avec les parties plus haut, ce tableau prime.
 
 | Sujet | Décision |
 | --- | --- |
@@ -153,7 +169,7 @@ Réponses du 30 décembre 2026. La reformulation attend sa confirmation ; aucun 
 | Mises à jour d'Eden | `master` suit Eden, puis est fusionnée dans `cloud-sync-dev` ; la fonction doit continuer de marcher |
 | Diffusion | Le propriétaire pendant le développement, puis tous les PC Windows 11 pris en charge par Eden |
 
-### OneDrive : points à trancher
+### OneDrive
 
 - **Droits : décidé.** Emplacement libre, donc accès à tous les fichiers du OneDrive (`Files.ReadWrite`), annoncé clairement à la connexion. Le droit limité (`Files.ReadWrite.AppFolder`) impose un dossier dans « Applications » et ne vaut que pour les comptes personnels.
 - **Inscription.** Eden doit être inscrit une fois auprès de Microsoft, dans un annuaire Entra. L'obtention d'un annuaire peut demander une carte bancaire (témoignages, non confirmé). Les utilisateurs n'ont rien à inscrire.

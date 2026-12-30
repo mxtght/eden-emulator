@@ -16,6 +16,7 @@ Dépôt distant : [`mxtght/eden-emulator`](https://github.com/mxtght/eden-emulat
 - `scripts/lancer-python.sh` : trouve Python 3.9+ pour tous les hooks ; bloque s'il est absent.
 - `scripts/exporter.py`, `scripts/installer.py` : migration.
 - `scripts/outils.py`, `scripts/compiler.py` : outils de compilation, compilation et tests d'Eden.
+- `scripts/creer_installateur.py`, `scripts/installateur.nsi` : installateur Windows.
 - `scripts/vie_privee.py` : contrôle des données personnelles, commun aux hooks et à la compilation.
 - `scripts/valider.py`, `scripts/validation.py` : verrou de validation.
 - `src/cloud_sync/`, `src/tests/cloud_sync/` : la fonction et ses tests. Le reste vient d'Eden.
@@ -29,7 +30,7 @@ Dépôt distant : [`mxtght/eden-emulator`](https://github.com/mxtght/eden-emulat
 | Python | 3.9 | 3.12.10 | Bibliothèque standard seulement |
 | GnuPG | 2.2 | 2.4.9 | macOS : `brew install gnupg` ; Linux : paquet `gnupg` |
 | GitHub CLI (`gh`) | non établi | 2.108.0 | Connexion à refaire sur chaque poste : `gh auth login` |
-| Visual Studio Build Tools | 2026 | à installer | Charge « Desktop development with C++ ». La version 2022 (MSVC 14.44) compile tout sauf `eden.exe` |
+| Visual Studio Build Tools | 2026 | 2026 (MSVC 14.52) | Charge « Desktop development with C++ ». La version 2022 (MSVC 14.44) compile tout sauf `eden.exe` |
 | LLVM | 23 | 23.1.7 | `clang-cl` et `clangd`, dans `C:\Program Files\LLVM` ou le PATH |
 | CMake, Ninja, glslang | — | figées dans `scripts/outils.py` | Installés dans `Artefact/outils/` par ce script |
 | Claude Code | 2.1.295 | 2.1.358 | Minimum pour `onFailure` dans les hooks |

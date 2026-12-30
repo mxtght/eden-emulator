@@ -6,6 +6,9 @@
 
 #pragma once
 
+#include <memory>
+#include <vector>
+
 #include "core/file_sys/vfs/vfs.h"
 #include "core/hle/service/service.h"
 
@@ -21,6 +24,7 @@ private:
     Result Commit();
 
     FileSys::VirtualFile backend;
+    std::vector<std::shared_ptr<IFileSystem>> filesystems;
 };
 
 } // namespace Service::FileSystem

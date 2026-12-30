@@ -32,6 +32,7 @@
 #include "core/hle/service/am/process_creation.h"
 #include "core/hle/service/apm/apm_controller.h"
 #include "core/hle/service/filesystem/filesystem.h"
+#include "core/hle/service/filesystem/save_sync.h"
 #include "core/hle/service/glue/glue_manager.h"
 #include "core/hle/service/services.h"
 #include "core/internal_network/network.h"
@@ -315,6 +316,7 @@ struct System::Impl {
         services.reset();
         service_manager.reset();
         fs_controller.Reset();
+        Service::FileSystem::CloseSyncedSaves();
         core_timing.ClearPendingEvents();
         app_loader.reset();
         audio_core.reset();

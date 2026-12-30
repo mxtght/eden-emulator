@@ -1,0 +1,251 @@
+// SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#ifdef _WIN32
+
+#include <chrono>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+
+#include "cloud_sync/service.h"
+#include "tests/cloud_sync/fake_services.h"
+#include "tests/cloud_sync/temporary_save.h"
+
+using namespace CloudSync;
+using namespace std::chrono_literals;
+using CloudSync::Test::FakeBackblaze;
+using CloudSync::Test::FakeOneDrive;
+using CloudSync::Test::FakeService;
+using CloudSync::Test::TemporarySave;
+
+namespace fs = std::filesystem;
+
+namespace {
+
+constexpr std::uint64_t Title = 0x0100000000001000;
+const std::string ProfileA(32, 'a');
+const std::string ProfileB(32, 'b');
+
+/// Several connections to the same fake service, each cancelled on its own.
+class Forwarder final : public HttpTransport {
+public:
+    explicit Forwarder(FakeService& service_) : service{service_} {}
+
+    std::optional<HttpResponse> Send(const HttpRequest& request) override {
+        return cancelled ? std::nullopt : service.Send(request);
+    }
+    void Cancel() override {
+        cancelled = true;
+    }
+    void Resume() override {
+        cancelled = false;
+    }
+
+private:
+    FakeService& service;
+    std::atomic<bool> cancelled{};
+};
+
+std::unique_ptr<Service> MakeService(const TemporarySave& computer, FakeService& cloud) {
+    return std::make_unique<Service>(computer.root / "sync", computer.Work(), [&cloud] {
+        return std::make_unique<Forwarder>(cloud);
+    });
+}
+
+Connection Connect(FakeService& cloud, bool onedrive, bool encrypt) {
+    Connection connection{.kind = onedrive ? ServiceKind::OneDrive : ServiceKind::Backblaze,
+                          .key = {"key", "secret"},
+                          .refresh_token = "r1",
+                          .directory = onedrive ? "id-Eden" : "b1/mine/Eden/",
+                          .directory_label = "Eden"};
+    const auto password = encrypt ? std::optional<std::string>{"password"} : std::nullopt;
+    if (onedrive) {
+        auto account = std::make_shared<OneDriveAccount>(
+            connection.refresh_token,
+            [&connection](const std::string& token) { connection.refresh_token = token; });
+        OneDriveProvider provider{cloud, account, connection.directory};
+        REQUIRE(CreateFolder(provider, password, &connection.folder, {.log2_n = 14}) ==
+                FolderStatus::Success);
+    } else {
+        BackblazeProvider provider{cloud, connection.key, connection.directory};
+        REQUIRE(CreateFolder(provider, password, &connection.folder, {.log2_n = 14}) ==
+                FolderStatus::Success);
+    }
+    return connection;
+}
+
+void Play(const TemporarySave& computer, Service& service, const std::string& key,
+          std::string_view data) {
+    const auto manager = service.GetManager();
+    REQUIRE(manager);
+    const auto session = manager->OpenSave(key, computer.Save());
+    {
+        SaveSession::Modification modification{session.get()};
+        computer.Write("a.bin", data);
+    }
+    manager->Commit(*session);
+    REQUIRE(manager->CloseSaves() == Status::Success);
+    REQUIRE(manager->WaitForUploads(10s));
+}
+
+} // Anonymous namespace
+
+TEST_CASE("CloudSync: nothing exists while disabled", "[cloud_sync]") {
+    TemporarySave computer;
+    FakeBackblaze cloud;
+    const auto service = MakeService(computer, cloud);
+    REQUIRE(service->Start() == ServiceStatus::Disabled);
+    REQUIRE_FALSE(service->GetManager());
+    REQUIRE_FALSE(service->GetConnection());
+    service->Stop();
+    REQUIRE_FALSE(fs::exists(computer.root / "sync"));
+    REQUIRE_FALSE(fs::exists(computer.Work()));
+    REQUIRE(cloud.requests.empty());
+}
+
+TEST_CASE("CloudSync: from one computer to another", "[cloud_sync][cloud_restauration]") {
+    const bool onedrive = GENERATE(false, true);
+    const bool encrypt = GENERATE(false, true);
+    INFO("OneDrive: " << onedrive << ", encrypted: " << encrypt);
+    std::unique_ptr<FakeService> cloud;
+    if (onedrive) {
+        cloud = std::make_unique<FakeOneDrive>();
+    } else {
+        cloud = std::make_unique<FakeBackblaze>();
+    }
+    TemporarySave first;
+    auto connection = Connect(*cloud, onedrive, encrypt);
+    {
+        const auto service = MakeService(first, *cloud);
+        REQUIRE(service->Enable(connection) == ServiceStatus::Running);
+        REQUIRE_FALSE(service->GetSaveKey({Title, ProfileA}));
+        REQUIRE(service->GetSaveKey({Title, ""}) == "device-0100000000001000");
+        REQUIRE(service->PublishProfile(ProfileA, "Zoé") == CloudStatus::Success);
+        Play(first, *service, *service->GetSaveKey({Title, ProfileA}), "progress");
+        // Another emulator must not touch the same data.
+        REQUIRE(MakeService(first, *cloud)->Start() == ServiceStatus::AlreadyRunning);
+        const auto shown = service->GetConnection();
+        REQUIRE(shown);
+        REQUIRE(shown->key.secret.empty());
+        REQUIRE(shown->refresh_token.empty());
+        REQUIRE(shown->folder.master_key.has_value() == encrypt);
+        REQUIRE(shown->folder.master_key.value_or("").empty());
+    }
+    {
+        // Started again, from what is on the disk only.
+        const auto service = MakeService(first, *cloud);
+        REQUIRE(service->Start() == ServiceStatus::Running);
+        Play(first, *service, *service->GetSaveKey({Title, ProfileA}), "more progress");
+    }
+    // No secret in clear on the disk.
+    for (const auto& entry : fs::recursive_directory_iterator{first.root / "sync"}) {
+        if (entry.is_regular_file()) {
+            const auto text = TemporarySave::ReadFrom(entry.path());
+            REQUIRE(text.find("secret") == std::string::npos);
+            REQUIRE(text.find("refresh_token") == std::string::npos);
+        }
+    }
+
+    if (onedrive) {
+        // Each computer signs in by itself.
+        connection.refresh_token = std::format("r{}", static_cast<FakeOneDrive&>(*cloud).refresh);
+    }
+    TemporarySave second;
+    const auto service = MakeService(second, *cloud);
+    REQUIRE(service->Enable(connection) == ServiceStatus::Running);
+    std::vector<CloudProfile> found;
+    REQUIRE(service->ListCloudProfiles(&found) == CloudStatus::Success);
+    REQUIRE(found.size() == 1);
+    REQUIRE(found[0].id == ProfileA);
+    REQUIRE(found[0].name == "Zoé");
+    REQUIRE(service->LinkProfile(ProfileB, found[0].id) == Status::Success);
+    // Only one local profile may use it.
+    REQUIRE(service->LinkProfile(std::string(32, 'c'), found[0].id) != Status::Success);
+    const auto key = service->GetSaveKey({Title, ProfileB});
+    REQUIRE(key);
+    const auto id = service->ReadSaveKey(*key);
+    REQUIRE(id);
+    REQUIRE(id->title == Title);
+    REQUIRE(id->profile == ProfileB);
+    const auto manager = service->GetManager();
+    std::vector<std::string> keys;
+    REQUIRE(manager->ListSaves(&keys) == CloudStatus::Success);
+    REQUIRE(keys == std::vector<std::string>{*key});
+    const auto plan = manager->PrepareLaunch(*key, second.Save());
+    REQUIRE(plan.action == LaunchAction::OfferRestore);
+    REQUIRE(manager->Update(*key, second.Save(), plan.versions.front()).local == Status::Success);
+    REQUIRE(second.Read("a.bin") == "more progress");
+}
+
+TEST_CASE("CloudSync: disabling forgets credentials but no version", "[cloud_sync][cloud_perte]") {
+    TemporarySave computer;
+    FakeBackblaze cloud;
+    const auto connection = Connect(cloud, false, false);
+    const auto service = MakeService(computer, cloud);
+    REQUIRE(service->Enable(connection) == ServiceStatus::Running);
+    Play(computer, *service, "device-0100000000001000", "progress");
+    const auto files = cloud.files;
+    REQUIRE(service->Disable() == ServiceStatus::Disabled);
+    REQUIRE_FALSE(service->GetManager());
+    REQUIRE(cloud.files == files);
+    REQUIRE_FALSE(fs::exists(computer.root / "sync" / "credentials.bin"));
+    REQUIRE(MakeService(computer, cloud)->Start() == ServiceStatus::Disabled);
+    REQUIRE(service->Enable(connection) == ServiceStatus::Running);
+    const auto manager = service->GetManager();
+    REQUIRE(manager->PrepareLaunch("device-0100000000001000", computer.Save()).action ==
+            LaunchAction::Play);
+}
+
+TEST_CASE("CloudSync: damaged settings are not taken for disabled", "[cloud_sync][cloud_perte]") {
+    TemporarySave computer;
+    FakeBackblaze cloud;
+    {
+        const auto service = MakeService(computer, cloud);
+        REQUIRE(service->Enable(Connect(cloud, false, false)) == ServiceStatus::Running);
+    }
+    const auto damaged = GENERATE(std::string{"settings.json"}, std::string{"credentials.bin"});
+    TemporarySave::WriteTo(computer.root / "sync" / damaged, GENERATE("", "{}", "damaged"));
+    const auto service = MakeService(computer, cloud);
+    REQUIRE(service->Start() == ServiceStatus::ConnectAgain);
+    REQUIRE(service->Enable(Connect(cloud, false, false)) == ServiceStatus::Running);
+}
+
+TEST_CASE("CloudSync: giving up on the cloud before playing", "[cloud_sync]") {
+    TemporarySave computer;
+    FakeBackblaze cloud;
+    const auto service = MakeService(computer, cloud);
+    REQUIRE(service->Enable(Connect(cloud, false, false)) == ServiceStatus::Running);
+    const auto manager = service->GetManager();
+    service->CancelQuestions();
+    REQUIRE(manager->PrepareLaunch("device-0100000000001000", computer.Save()).action ==
+            LaunchAction::CloudUnavailable);
+    // Uploads go on.
+    Play(computer, *service, "device-0100000000001000", "progress");
+    service->ResumeQuestions();
+    REQUIRE(manager->PrepareLaunch("device-0100000000001000", computer.Save()).action ==
+            LaunchAction::Play);
+}
+
+TEST_CASE("CloudSync: saves a game used are remembered", "[cloud_sync]") {
+    TemporarySave computer;
+    FakeBackblaze cloud;
+    const auto service = MakeService(computer, cloud);
+    REQUIRE(service->Enable(Connect(cloud, false, false)) == ServiceStatus::Running);
+    REQUIRE(service->GetRememberedSaves(Title).empty());
+    service->RememberSave(Title, "device-0100000000001000");
+    service->RememberSave(Title, "device-0100000000002000");
+    service->RememberSave(Title, "device-0100000000001000");
+    service->RememberSave(Title, "../outside");
+    REQUIRE(service->GetRememberedSaves(Title) ==
+            std::vector<std::string>{"device-0100000000001000", "device-0100000000002000"});
+    REQUIRE_FALSE(service->ReadSaveKey("device-01"));
+    REQUIRE_FALSE(service->ReadSaveKey(std::string(32, 'd') + "-0100000000001000"));
+}
+
+#endif

@@ -36,6 +36,7 @@
 #include "core/hle/service/filesystem/fsp/save_data_transfer_prohibiter.h"
 #include "core/hle/service/filesystem/romfs_controller.h"
 #include "core/hle/service/filesystem/save_data_controller.h"
+#include "core/hle/service/filesystem/save_sync.h"
 #include "core/hle/service/hle_ipc.h"
 #include "core/hle/service/ipc_helpers.h"
 #include "core/loader/loader.h"
@@ -301,8 +302,13 @@ Result FSP_SRV::OpenSaveDataFileSystem(OutInterface<IFileSystem> out_interface,
         break;
     }
 
-    *out_interface =
-        std::make_shared<IFileSystem>(system, std::move(dir), SizeGetter::FromStorageId(fsc, id));
+    if (attribute.program_id == 0) {
+        attribute.program_id = program_id;
+    }
+    auto synced_save =
+        OpenSyncedSave(system.GetApplicationProcessProgramID(), space_id, attribute, dir);
+    *out_interface = std::make_shared<IFileSystem>(
+        system, std::move(dir), SizeGetter::FromStorageId(fsc, id), std::move(synced_save));
 
     R_SUCCEED();
 }

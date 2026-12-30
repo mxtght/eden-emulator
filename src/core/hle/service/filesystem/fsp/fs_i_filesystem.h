@@ -23,10 +23,12 @@ namespace Service::FileSystem {
 
 class IFile;
 class IDirectory;
+struct SyncedSave;
 
 class IFileSystem final : public ServiceFramework<IFileSystem> {
 public:
-    explicit IFileSystem(Core::System& system_, FileSys::VirtualDir dir_, SizeGetter size_getter_);
+    explicit IFileSystem(Core::System& system_, FileSys::VirtualDir dir_, SizeGetter size_getter_,
+                         std::shared_ptr<const SyncedSave> synced_save_ = nullptr);
 
     Result CreateFile(const InLargeData<FileSys::Sf::Path, BufferAttr_HipcPointer> path, s32 option,
                       s64 size);
@@ -60,6 +62,7 @@ public:
 private:
     std::unique_ptr<FileSys::Fsa::IFileSystem> backend;
     SizeGetter size_getter;
+    std::shared_ptr<const SyncedSave> synced_save;
 };
 
 } // namespace Service::FileSystem

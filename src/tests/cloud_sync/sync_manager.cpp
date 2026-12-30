@@ -1,0 +1,652 @@
+// SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <functional>
+#include <memory>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+
+#include "cloud_sync/sync_manager.h"
+#include "tests/cloud_sync/fake_cloud.h"
+#include "tests/cloud_sync/temporary_save.h"
+
+using namespace CloudSync;
+using namespace std::chrono_literals;
+using CloudSync::Test::FakeCloud;
+using CloudSync::Test::SaveKey;
+using CloudSync::Test::TemporarySave;
+
+namespace fs = std::filesystem;
+
+namespace {
+
+constexpr auto Never = 1h;
+constexpr auto Timeout = 10s;
+
+SyncOptions Options(const TemporarySave& save, std::chrono::milliseconds idle = Never) {
+    return {.root = save.root / "sync",
+            .work_root = save.root / "work",
+            .device = "pc1",
+            .cloud_folder = "cloud",
+            .idle_delay = idle,
+            .first_retry = 10ms,
+            .last_retry = 50ms};
+}
+
+/// Writes the way the emulator does.
+void PlayWrite(const TemporarySave& save, SaveSession& session, std::string_view name,
+               std::string_view data) {
+    SaveSession::Modification modification{&session};
+    save.Write(name, data);
+}
+
+bool Eventually(const std::function<bool()>& condition) {
+    const auto end = std::chrono::steady_clock::now() + Timeout;
+    while (std::chrono::steady_clock::now() < end) {
+        if (condition()) {
+            return true;
+        }
+        std::this_thread::sleep_for(2ms);
+    }
+    return condition();
+}
+
+/// Contents of every version in the cloud, looking only at one file.
+std::vector<std::string> CloudHistory(FakeCloud& cloud, std::string_view file_name) {
+    std::scoped_lock lock{cloud.mutex};
+    std::vector<std::string> history;
+    for (const auto& name : cloud.order) {
+        if (name.starts_with("saves/")) {
+            const auto version = ParseVersion(cloud.objects.find(name)->second);
+            for (const auto& file : version->contents.files) {
+                if (file.path == file_name) {
+                    history.push_back(cloud.objects.find("blobs/" + file.digest.hash)->second);
+                }
+            }
+        }
+    }
+    return history;
+}
+
+void SetFailure(FakeCloud& cloud, bool failing, CloudStatus status = CloudStatus::Unavailable) {
+    std::scoped_lock lock{cloud.mutex};
+    cloud.failure_status = status;
+    cloud.calls_before_failure = failing ? 0 : -1;
+}
+
+} // Anonymous namespace
+
+TEST_CASE("CloudSync: a commit reaches the cloud by itself", "[cloud_sync]") {
+    TemporarySave save;
+    FakeCloud cloud;
+    SyncManager manager{Options(save), cloud, cloud};
+    const auto session = manager.OpenSave(SaveKey, save.Save());
+    REQUIRE(session);
+    PlayWrite(save, *session, "a.bin", "one");
+    manager.Commit(*session);
+    REQUIRE(Eventually([&] { return CloudHistory(cloud, "a.bin").size() == 1; }));
+    REQUIRE(manager.WaitForUploads(Timeout));
+    const auto state = manager.GetState();
+    REQUIRE(state.pending == 0);
+    REQUIRE(state.last_upload);
+    REQUIRE(state.local == Status::Success);
+
+    // Committing again without any change sends nothing.
+    manager.Commit(*session);
+    REQUIRE(manager.CloseSaves() == Status::Success);
+    REQUIRE(manager.WaitForUploads(Timeout));
+    REQUIRE(CloudHistory(cloud, "a.bin") == std::vector<std::string>{"one"});
+}
+
+TEST_CASE("CloudSync: a game that never commits is recorded", "[cloud_sync][cloud_perte]") {
+    TemporarySave save;
+    FakeCloud cloud;
+    SECTION("Once it stops writing") {
+        SyncManager manager{Options(save, 30ms), cloud, cloud};
+        const auto session = manager.OpenSave(SaveKey, save.Save());
+        PlayWrite(save, *session, "a.bin", "one");
+        REQUIRE(Eventually([&] { return CloudHistory(cloud, "a.bin").size() == 1; }));
+    }
+    SECTION("When it stops") {
+        SyncManager manager{Options(save), cloud, cloud};
+        const auto session = manager.OpenSave(SaveKey, save.Save());
+        PlayWrite(save, *session, "a.bin", "one");
+        REQUIRE(manager.CloseSaves() == Status::Success);
+        REQUIRE(manager.WaitForUploads(Timeout));
+        REQUIRE(CloudHistory(cloud, "a.bin").size() == 1);
+    }
+    SECTION("When the emulator closes, uploading next time") {
+        SetFailure(cloud, true);
+        {
+            SyncManager manager{Options(save), cloud, cloud};
+            const auto session = manager.OpenSave(SaveKey, save.Save());
+            PlayWrite(save, *session, "a.bin", "one");
+        }
+        REQUIRE(CloudHistory(cloud, "a.bin").empty());
+        SetFailure(cloud, false);
+        SyncManager manager{Options(save), cloud, cloud};
+        REQUIRE(manager.WaitForUploads(Timeout));
+        REQUIRE(CloudHistory(cloud, "a.bin").size() == 1);
+    }
+}
+
+TEST_CASE("CloudSync: nothing is recorded in the middle of a write", "[cloud_sync][cloud_perte]") {
+    TemporarySave save;
+    FakeCloud cloud;
+    SyncManager manager{Options(save, 1ms), cloud, cloud};
+    const auto session = manager.OpenSave(SaveKey, save.Save());
+    {
+        SaveSession::Modification modification{session.get()};
+        save.Write("a.bin", "half");
+        std::this_thread::sleep_for(100ms);
+        REQUIRE(CloudHistory(cloud, "a.bin").empty());
+        save.Write("a.bin", "whole");
+    }
+    REQUIRE(Eventually([&] { return !CloudHistory(cloud, "a.bin").empty(); }));
+    REQUIRE(CloudHistory(cloud, "a.bin") == std::vector<std::string>{"whole"});
+}
+
+TEST_CASE("CloudSync: a game that writes all the time is still recorded consistently",
+          "[cloud_sync][cloud_perte]") {
+    TemporarySave save;
+    FakeCloud cloud;
+    SyncManager manager{Options(save), cloud, cloud};
+    const auto session = manager.OpenSave(SaveKey, save.Save());
+    // Both files always match when the game commits, and never do in between.
+    for (int i = 0; i < 60; ++i) {
+        PlayWrite(save, *session, "a.bin", std::to_string(i));
+        PlayWrite(save, *session, "b.bin", std::to_string(i));
+        manager.Commit(*session);
+    }
+    REQUIRE(manager.CloseSaves() == Status::Success);
+    REQUIRE(manager.WaitForUploads(Timeout));
+    const auto first = CloudHistory(cloud, "a.bin");
+    REQUIRE(first == CloudHistory(cloud, "b.bin"));
+    REQUIRE(first.back() == "59");
+    REQUIRE(first.size() >= 10);
+}
+
+TEST_CASE("CloudSync: a slow or dead network never holds the game", "[cloud_sync]") {
+    TemporarySave save;
+    FakeCloud cloud;
+    SetFailure(cloud, true);
+    SyncManager manager{Options(save), cloud, cloud};
+    const auto session = manager.OpenSave(SaveKey, save.Save());
+    PlayWrite(save, *session, "a.bin", "one");
+    manager.Commit(*session);
+    REQUIRE(Eventually([&] {
+        const auto state = manager.GetState();
+        return state.pending == 1 && state.cloud == CloudStatus::Unavailable;
+    }));
+    REQUIRE_FALSE(manager.WaitForUploads(1ms));
+    SetFailure(cloud, false);
+    REQUIRE(manager.WaitForUploads(Timeout));
+    REQUIRE(manager.GetState().cloud == CloudStatus::Success);
+
+    SetFailure(cloud, true, CloudStatus::Rejected);
+    PlayWrite(save, *session, "a.bin", "two");
+    manager.Commit(*session);
+    REQUIRE(Eventually([&] { return manager.GetState().cloud == CloudStatus::Rejected; }));
+    SetFailure(cloud, false);
+    manager.RetryUploads();
+    REQUIRE(manager.WaitForUploads(Timeout));
+}
+
+TEST_CASE("CloudSync: a full disk is reported, then recovers", "[cloud_sync][cloud_perte]") {
+    TemporarySave save;
+    FakeCloud cloud;
+    SyncManager manager{Options(save), cloud, cloud};
+    const auto session = manager.OpenSave(SaveKey, save.Save());
+    PlayWrite(save, *session, "a.bin", "one");
+    SetWriteBudgetForTesting(0);
+    manager.Commit(*session);
+    REQUIRE(Eventually([&] { return manager.GetState().local == Status::IoError; }));
+    REQUIRE(manager.GetState().local_save_key == SaveKey);
+    SetWriteBudgetForTesting(std::nullopt);
+    REQUIRE(Eventually([&] { return manager.GetState().local == Status::Success; }));
+    REQUIRE(manager.WaitForUploads(Timeout));
+    REQUIRE(CloudHistory(cloud, "a.bin") == std::vector<std::string>{"one"});
+}
+
+TEST_CASE("CloudSync: decisions before a game starts", "[cloud_sync][cloud_perte]") {
+    FakeCloud cloud;
+    TemporarySave first;
+    TemporarySave second;
+    const auto play = [&](TemporarySave& save, SyncManager& manager, std::string_view data) {
+        const auto session = manager.OpenSave(SaveKey, save.Save());
+        PlayWrite(save, *session, "a.bin", data);
+        manager.Commit(*session);
+        REQUIRE(manager.CloseSaves() == Status::Success);
+        REQUIRE(manager.WaitForUploads(Timeout));
+    };
+    SyncManager one{Options(first), cloud, cloud};
+    REQUIRE(one.PrepareLaunch(SaveKey, first.Save()).action == LaunchAction::Play);
+    play(first, one, "1");
+    REQUIRE(one.PrepareLaunch(SaveKey, first.Save()).action == LaunchAction::Play);
+
+    // A new computer.
+    SyncManager two{Options(second), cloud, cloud};
+    auto plan = two.PrepareLaunch(SaveKey, second.Save());
+    REQUIRE(plan.action == LaunchAction::OfferRestore);
+    REQUIRE(plan.versions.size() == 1);
+    auto result = two.Update(SaveKey, second.Save(), plan.versions.front());
+    REQUIRE(result.cloud == CloudStatus::Success);
+    REQUIRE(result.local == Status::Success);
+    REQUIRE(second.Read("a.bin") == "1");
+    REQUIRE(two.PrepareLaunch(SaveKey, second.Save()).action == LaunchAction::Play);
+
+    SECTION("The other computer went further") {
+        play(first, one, "2");
+        plan = two.PrepareLaunch(SaveKey, second.Save());
+        REQUIRE(plan.action == LaunchAction::Update);
+        {
+            // Not while the game is running.
+            const auto session = two.OpenSave(SaveKey, second.Save());
+            REQUIRE(two.Update(SaveKey, second.Save(), plan.versions.front()).local ==
+                    Status::Interrupted);
+            REQUIRE(second.Read("a.bin") == "1");
+            REQUIRE(two.CloseSaves() == Status::Success);
+        }
+        REQUIRE(two.Update(SaveKey, second.Save(), plan.versions.front()).local ==
+                Status::Success);
+        REQUIRE(second.Read("a.bin") == "2");
+    }
+    SECTION("The other computer went further, but the user keeps the local save") {
+        play(first, one, "2");
+        plan = two.PrepareLaunch(SaveKey, second.Save());
+        REQUIRE(plan.action == LaunchAction::Update);
+        REQUIRE(plan.local);
+        SECTION("and updates the cloud with it") {
+            result = two.Choose(SaveKey, second.Save(), *plan.local, plan.versions);
+            REQUIRE(result.cloud == CloudStatus::Success);
+            REQUIRE(result.local == Status::Success);
+            REQUIRE(second.Read("a.bin") == "1");
+            REQUIRE(two.PrepareLaunch(SaveKey, second.Save()).action == LaunchAction::Play);
+            REQUIRE(two.WaitForUploads(Timeout));
+            plan = one.PrepareLaunch(SaveKey, first.Save());
+            REQUIRE(plan.action == LaunchAction::Update);
+            REQUIRE(one.Update(SaveKey, first.Save(), plan.versions.front()).local ==
+                    Status::Success);
+            REQUIRE(first.Read("a.bin") == "1");
+        }
+        SECTION("and leaves the cloud alone") {
+            play(second, two, "3");
+            plan = two.PrepareLaunch(SaveKey, second.Save());
+            REQUIRE(plan.action == LaunchAction::Conflict);
+            REQUIRE(plan.versions.size() == 2);
+        }
+        // Whatever the choice, the newer version stays in the cloud.
+        REQUIRE(std::ranges::contains(CloudHistory(cloud, "a.bin"), "2"));
+    }
+    SECTION("The save changes between the question and the answer") {
+        play(first, one, "2");
+        plan = two.PrepareLaunch(SaveKey, second.Save());
+        second.Write("a.bin", "just now");
+        REQUIRE(two.Update(SaveKey, second.Save(), plan.versions.front()).local ==
+                Status::ChangedDuringCopy);
+        REQUIRE(second.Read("a.bin") == "just now");
+        REQUIRE(two.PrepareLaunch(SaveKey, second.Save()).action == LaunchAction::Conflict);
+    }
+    SECTION("Both went further") {
+        const auto chosen_data = GENERATE(std::string{"2"}, std::string{"offline"});
+        play(first, one, "2");
+        // Found modified without any session, as after a crash.
+        second.Write("a.bin", "offline");
+        plan = two.PrepareLaunch(SaveKey, second.Save());
+        REQUIRE(plan.action == LaunchAction::Conflict);
+        REQUIRE(plan.versions.size() == 2);
+        REQUIRE(plan.local);
+        REQUIRE(second.Read("a.bin") == "offline");
+        const auto chosen =
+            chosen_data == "offline"
+                ? *plan.local
+                : *std::ranges::find_if(plan.versions,
+                                        [&](const Hash& id) { return id != *plan.local; });
+        result = two.Choose(SaveKey, second.Save(), chosen, plan.versions);
+        REQUIRE(result.cloud == CloudStatus::Success);
+        REQUIRE(result.local == Status::Success);
+        REQUIRE(second.Read("a.bin") == chosen_data);
+        REQUIRE(two.PrepareLaunch(SaveKey, second.Save()).action == LaunchAction::Play);
+        REQUIRE(two.WaitForUploads(Timeout));
+        // The first computer just sees a newer version, and both saves are still in the cloud.
+        plan = one.PrepareLaunch(SaveKey, first.Save());
+        REQUIRE(plan.action == LaunchAction::Update);
+        REQUIRE(one.Update(SaveKey, first.Save(), plan.versions.front()).local == Status::Success);
+        REQUIRE(first.Read("a.bin") == chosen_data);
+        const auto history = CloudHistory(cloud, "a.bin");
+        REQUIRE(std::ranges::contains(history, "2"));
+        REQUIRE(std::ranges::contains(history, "offline"));
+    }
+    SECTION("Going back in time while the disk holds something new") {
+        const auto old = plan.versions.front();
+        play(second, two, "bad");
+        second.Write("a.bin", "worse");
+        REQUIRE(two.Choose(SaveKey, second.Save(), old, {}).local == Status::Success);
+        REQUIRE(second.Read("a.bin") == "1");
+        REQUIRE(two.WaitForUploads(Timeout));
+        REQUIRE(two.PrepareLaunch(SaveKey, second.Save()).action == LaunchAction::Play);
+        plan = one.PrepareLaunch(SaveKey, first.Save());
+        REQUIRE(plan.action == LaunchAction::Update);
+        REQUIRE(std::ranges::contains(CloudHistory(cloud, "a.bin"), "worse"));
+    }
+    SECTION("The save was deleted") {
+        fs::remove_all(second.Save());
+        plan = two.PrepareLaunch(SaveKey, second.Save());
+        REQUIRE(plan.action == LaunchAction::OfferRestore);
+        REQUIRE(one.PrepareLaunch(SaveKey, first.Save()).action == LaunchAction::Play);
+        REQUIRE(two.Update(SaveKey, second.Save(), plan.versions.front()).local ==
+                Status::Success);
+        REQUIRE(second.Read("a.bin") == "1");
+    }
+    SECTION("The save was deleted before it could be sent") {
+        SetFailure(cloud, true);
+        const auto session = two.OpenSave(SaveKey, second.Save());
+        PlayWrite(second, *session, "a.bin", "unsent");
+        REQUIRE(two.CloseSaves() == Status::Success);
+        fs::remove_all(second.Save());
+        REQUIRE(two.PrepareLaunch(SaveKey, second.Save()).action ==
+                LaunchAction::CloudUnavailable);
+        SetFailure(cloud, false);
+        plan = two.PrepareLaunch(SaveKey, second.Save());
+        REQUIRE(plan.action == LaunchAction::OfferRestore);
+        REQUIRE(two.Update(SaveKey, second.Save(), plan.versions.front()).local ==
+                Status::Success);
+        REQUIRE(second.Read("a.bin") == "unsent");
+    }
+}
+
+TEST_CASE("CloudSync: the user sees every version and can get any of them",
+          "[cloud_sync][cloud_restauration]") {
+    TemporarySave save;
+    FakeCloud cloud;
+    SyncManager manager{Options(save), cloud, cloud};
+    const auto session = manager.OpenSave(SaveKey, save.Save());
+    for (const auto* text : {"one", "two and more"}) {
+        PlayWrite(save, *session, "a.bin", text);
+        manager.Commit(*session);
+        REQUIRE(manager.WaitForUploads(Timeout));
+        REQUIRE(Eventually([&] { return manager.GetState().last_delay.has_value(); }));
+    }
+    REQUIRE(manager.CloseSaves() == Status::Success);
+    REQUIRE(manager.WaitForUploads(Timeout));
+
+    // Another computer, which has never seen this save.
+    TemporarySave other;
+    SyncManager second{Options(other), cloud, cloud};
+    std::vector<std::string> keys;
+    REQUIRE(second.ListSaves(&keys) == CloudStatus::Success);
+    REQUIRE(keys == std::vector<std::string>{std::string{SaveKey}});
+    std::vector<VersionInfo> versions;
+    REQUIRE(second.GetHistory(SaveKey, &versions) == CloudStatus::Success);
+    REQUIRE(versions.size() == 2);
+    // Most recent first, even within the same second.
+    REQUIRE(versions[0].latest);
+    REQUIRE_FALSE(versions[1].latest);
+    REQUIRE(versions[0].size == 12);
+    for (const auto& version : versions) {
+        REQUIRE(version.in_cloud);
+        REQUIRE_FALSE(version.on_this_computer);
+        REQUIRE_FALSE(version.current);
+        const auto directory = other.root / "copy" / version.id;
+        const auto result = second.Export(SaveKey, version.id, directory);
+        REQUIRE(result.cloud == CloudStatus::Success);
+        REQUIRE(result.local == Status::Success);
+        REQUIRE(TemporarySave::ReadFrom(directory / "a.bin").size() == version.size);
+        // Never over something else.
+        REQUIRE(second.Export(SaveKey, version.id, directory).local == Status::IoError);
+    }
+
+    SetFailure(cloud, true);
+    REQUIRE(manager.GetHistory(SaveKey, &versions) == CloudStatus::Unavailable);
+    REQUIRE(versions.size() == 2);
+    REQUIRE(std::ranges::count_if(versions, &VersionInfo::current) == 1);
+    REQUIRE(manager.ListSaves(&keys) == CloudStatus::Unavailable);
+    REQUIRE(keys.size() == 1);
+}
+
+TEST_CASE("CloudSync: a save is sent without starting its game", "[cloud_sync][cloud_perte]") {
+    TemporarySave save;
+    FakeCloud cloud;
+    SyncManager manager{Options(save), cloud, cloud};
+    REQUIRE(manager.RecordSave(SaveKey, save.Save()) == Status::EmptySave);
+    save.Write("a.bin", "one");
+    REQUIRE(manager.RecordSave(SaveKey, save.Save()) == Status::Success);
+    REQUIRE(manager.WaitForUploads(Timeout));
+    REQUIRE(CloudHistory(cloud, "a.bin") == std::vector<std::string>{"one"});
+    REQUIRE(manager.RecordSave(SaveKey, save.Save()) == Status::Unchanged);
+
+    // Another computer with its own progress: nothing is overwritten, the user will choose.
+    TemporarySave other;
+    other.Write("a.bin", "two");
+    auto options = Options(other);
+    options.device = "pc2";
+    SyncManager second{options, cloud, cloud};
+    REQUIRE(second.RecordSave(SaveKey, other.Save()) == Status::Success);
+    REQUIRE(second.WaitForUploads(Timeout));
+    REQUIRE(CloudHistory(cloud, "a.bin").size() == 2);
+    const auto plan = second.PrepareLaunch(SaveKey, other.Save());
+    REQUIRE(plan.action == LaunchAction::Conflict);
+    REQUIRE(plan.versions.size() == 2);
+    REQUIRE(other.Read("a.bin") == "two");
+}
+
+TEST_CASE("CloudSync: what the cloud lost is sent again", "[cloud_sync][cloud_perte]") {
+    TemporarySave save;
+    FakeCloud cloud;
+    auto options = Options(save);
+    std::atomic<bool> right_folder{true};
+    options.check_folder = [&right_folder](bool) {
+        return right_folder ? CloudStatus::Success : CloudStatus::NotFound;
+    };
+    save.Write("a.bin", "one");
+    {
+        SyncManager manager{options, cloud, cloud};
+        REQUIRE(manager.RecordSave(SaveKey, save.Save()) == Status::Success);
+        REQUIRE(manager.WaitForUploads(Timeout));
+        {
+            // Emptied by hand, or by a cleaning rule of the service.
+            std::scoped_lock lock{cloud.mutex};
+            cloud.objects.clear();
+            cloud.order.clear();
+        }
+        SECTION("in the right folder") {
+            REQUIRE(manager.PrepareLaunch(SaveKey, save.Save()).action == LaunchAction::Play);
+            REQUIRE(manager.WaitForUploads(Timeout));
+            REQUIRE(CloudHistory(cloud, "a.bin") == std::vector<std::string>{"one"});
+            std::scoped_lock lock{cloud.mutex};
+            REQUIRE(cloud.objects.contains(std::format("keys/{}", SaveKey)));
+        }
+        SECTION("but not in a folder that is no longer the right one") {
+            right_folder = false;
+            REQUIRE(manager.PrepareLaunch(SaveKey, save.Save()).action ==
+                    LaunchAction::CloudUnavailable);
+            REQUIRE(manager.GetState().cloud == CloudStatus::NotFound);
+        }
+    }
+    if (!right_folder) {
+        // Nor after a restart, until the user connects again.
+        save.Write("a.bin", "two");
+        SyncManager manager{options, cloud, cloud};
+        REQUIRE(manager.RecordSave(SaveKey, save.Save()) == Status::Success);
+        REQUIRE(Eventually([&] { return manager.GetState().cloud == CloudStatus::NotFound; }));
+        REQUIRE_FALSE(manager.WaitForUploads(50ms));
+        {
+            std::scoped_lock lock{cloud.mutex};
+            REQUIRE(cloud.objects.empty());
+        }
+        right_folder = true;
+        REQUIRE(manager.WaitForUploads(Timeout));
+        REQUIRE(CloudHistory(cloud, "a.bin").size() == 1);
+    }
+}
+
+TEST_CASE("CloudSync: unreadable versions of the cloud are reported", "[cloud_sync][cloud_perte]") {
+    TemporarySave first;
+    TemporarySave second;
+    FakeCloud cloud;
+    first.Write("a.bin", "one");
+    SyncManager one{Options(first), cloud, cloud};
+    REQUIRE(one.RecordSave(SaveKey, first.Save()) == Status::Success);
+    REQUIRE(one.WaitForUploads(Timeout));
+    REQUIRE_FALSE(one.PrepareLaunch(SaveKey, first.Save()).damaged);
+    {
+        std::scoped_lock lock{cloud.mutex};
+        for (auto& [name, data] : cloud.objects) {
+            if (name.starts_with("saves/")) {
+                data[data.size() / 2] ^= 1;
+            }
+        }
+    }
+    SyncManager two{Options(second), cloud, cloud};
+    const auto plan = two.PrepareLaunch(SaveKey, second.Save());
+    REQUIRE(plan.action == LaunchAction::Play);
+    REQUIRE(plan.damaged);
+    bool damaged = false;
+    std::vector<VersionInfo> history;
+    REQUIRE(two.GetHistory(SaveKey, &history, &damaged) == CloudStatus::Success);
+    REQUIRE(damaged);
+}
+
+TEST_CASE("CloudSync: the local save is always named in a conflict", "[cloud_sync][cloud_perte]") {
+    FakeCloud cloud;
+    TemporarySave saves[3];
+    std::vector<std::unique_ptr<SyncManager>> managers;
+    saves[0].Write("a.bin", "start");
+    for (int i = 0; i < 3; ++i) {
+        auto options = Options(saves[i]);
+        options.device = std::format("pc{}", i);
+        managers.push_back(std::make_unique<SyncManager>(options, cloud, cloud));
+        const auto plan = managers[i]->PrepareLaunch(SaveKey, saves[i].Save());
+        if (i != 0) {
+            REQUIRE(plan.action == LaunchAction::OfferRestore);
+            REQUIRE(managers[i]->Update(SaveKey, saves[i].Save(), plan.versions.front()).local ==
+                    Status::Success);
+        }
+        REQUIRE(managers[i]->WaitForUploads(Timeout));
+    }
+    for (int i = 1; i < 3; ++i) {
+        saves[i].Write("a.bin", std::format("progress {}", i));
+        REQUIRE(managers[i]->RecordSave(SaveKey, saves[i].Save()) == Status::Success);
+        REQUIRE(managers[i]->WaitForUploads(Timeout));
+    }
+    // Both contain the local save, which will be replaced whatever the choice is.
+    const auto plan = managers[0]->PrepareLaunch(SaveKey, saves[0].Save());
+    REQUIRE(plan.action == LaunchAction::Conflict);
+    REQUIRE(plan.versions.size() == 2);
+    REQUIRE(plan.local);
+    REQUIRE_FALSE(std::ranges::contains(plan.versions, *plan.local));
+}
+
+TEST_CASE("CloudSync: an error is not hidden by the success of another save", "[cloud_sync]") {
+    TemporarySave good;
+    TemporarySave bad;
+    FakeCloud cloud;
+    SyncManager manager{Options(good), cloud, cloud};
+    // A file where a directory is expected cannot be read.
+    fs::remove_all(bad.Save());
+    std::ofstream{bad.Save()} << "not a directory";
+    const std::string bad_key = "device-0100000000002000";
+    good.Write("a.bin", "one");
+    REQUIRE(manager.RecordSave(bad_key, bad.Save()) == Status::IoError);
+    REQUIRE(manager.RecordSave(SaveKey, good.Save()) == Status::Success);
+    REQUIRE(manager.WaitForUploads(Timeout));
+    auto state = manager.GetState();
+    REQUIRE(state.local == Status::IoError);
+    REQUIRE(state.local_save_key == bad_key);
+    fs::remove_all(bad.Save());
+    bad.Write("a.bin", "fine");
+    REQUIRE(manager.RecordSave(bad_key, bad.Save()) == Status::Success);
+    REQUIRE(manager.WaitForUploads(Timeout));
+    REQUIRE(manager.GetState().local == Status::Success);
+}
+
+namespace {
+
+/// Answers when told to.
+class SlowCloud final : public CloudProvider {
+public:
+    explicit SlowCloud(FakeCloud& cloud_) : cloud{cloud_} {}
+    CloudStatus Put(std::string_view name, std::string_view data) override {
+        return cloud.Put(name, data);
+    }
+    CloudStatus Get(std::string_view name, std::uint64_t size, std::string* out) override {
+        Wait();
+        return cloud.Get(name, size, out);
+    }
+    CloudStatus List(std::string_view directory, std::vector<std::string>* out) override {
+        Wait();
+        return cloud.List(directory, out);
+    }
+
+    std::atomic<bool> held{};
+    std::atomic<bool> waiting{};
+
+private:
+    void Wait() {
+        while (held) {
+            waiting = true;
+            std::this_thread::sleep_for(1ms);
+        }
+    }
+    FakeCloud& cloud;
+};
+
+} // Anonymous namespace
+
+TEST_CASE("CloudSync: looking at the history never holds a game", "[cloud_sync][cloud_perte]") {
+    TemporarySave save;
+    FakeCloud cloud;
+    SlowCloud questions{cloud};
+    SyncManager manager{Options(save), cloud, questions};
+    questions.held = true;
+    std::vector<VersionInfo> history;
+    std::jthread reader{[&] { static_cast<void>(manager.GetHistory(SaveKey, &history)); }};
+    REQUIRE(Eventually([&] { return questions.waiting.load(); }));
+    const auto session = manager.OpenSave(SaveKey, save.Save());
+    for (int i = 0; i < 10; ++i) {
+        PlayWrite(save, *session, "a.bin", std::format("{}", i));
+        manager.Commit(*session);
+    }
+    REQUIRE(manager.CloseSaves() == Status::Success);
+    REQUIRE(manager.WaitForUploads(Timeout));
+    REQUIRE(CloudHistory(cloud, "a.bin").back() == "9");
+    questions.held = false;
+}
+
+TEST_CASE("CloudSync: a game started during a download keeps its save",
+          "[cloud_sync][cloud_perte]") {
+    TemporarySave first;
+    TemporarySave second;
+    FakeCloud cloud;
+    first.Write("a.bin", "cloud");
+    SyncManager one{Options(first), cloud, cloud};
+    REQUIRE(one.RecordSave(SaveKey, first.Save()) == Status::Success);
+    REQUIRE(one.WaitForUploads(Timeout));
+
+    SlowCloud questions{cloud};
+    SyncManager two{Options(second), cloud, questions};
+    const auto plan = two.PrepareLaunch(SaveKey, second.Save());
+    REQUIRE(plan.action == LaunchAction::OfferRestore);
+    questions.waiting = false;
+    questions.held = true;
+    SyncManager::ApplyResult result;
+    std::jthread restore{
+        [&] { result = two.Update(SaveKey, second.Save(), plan.versions.front()); }};
+    REQUIRE(Eventually([&] { return questions.waiting.load(); }));
+    const auto session = two.OpenSave(SaveKey, second.Save());
+    PlayWrite(second, *session, "a.bin", "playing");
+    questions.held = false;
+    restore.join();
+    REQUIRE(result.local == Status::Interrupted);
+    REQUIRE(second.Read("a.bin") == "playing");
+}

@@ -50,6 +50,7 @@
 #include "ryujinx_dialog.h"
 #include "set_play_time_dialog.h"
 #include "util/util.h"
+#include "yuzu/cloud_sync/controller.h"
 #include "yuzu/cheat_overlay.h"
 #include "yuzu/game/game_list.h"
 #include "yuzu/overlay_panel.h"
@@ -865,6 +866,9 @@ MainWindow::MainWindow(bool has_broken_vulkan, const QString &message, const QSt
 
     // Check for orphaned profiles and reset profile data if necessary
     QtCommon::Content::FixProfiles();
+
+    cloud_sync = new CloudSyncUi::Controller(this, ui->menu_Tools, statusBar(),
+                                             [this] { return emulation_running; });
 
     if (Settings::values.use_dev_keys.GetValue()) {
         Core::Crypto::KeyManager::Instance().ReloadKeys();
@@ -7951,6 +7955,19 @@ void MainWindow::BootGame(const QString& filename, Service::AM::FrontendAppletPa
     // behavior of asking.
     user_flag_cmd_line = false;
 
+    if (cloud_sync->IsEnabled()) {
+        // A game still running uses the saves about to be compared.
+        if (QtCommon::emu_thread != nullptr) {
+            ShutdownGame();
+        }
+        if (!cloud_sync->PrepareLaunch(title_id)) {
+            // Those of the game were loaded above.
+            Settings::RestoreGlobalState(QtCommon::system->IsPoweredOn());
+            QtCommon::system->HIDCore().ReloadInputDevices();
+            return;
+        }
+    }
+
     if (!LoadROM(filename, params)) {
         return;
     }
@@ -8182,6 +8199,7 @@ void MainWindow::OnEmulationStopped() {
     Settings::RestoreGlobalState(QtCommon::system->IsPoweredOn());
     QtCommon::system->HIDCore().ReloadInputDevices();
     UpdateStatusButtons();
+    cloud_sync->OnGameStopped();
 }
 
 void MainWindow::ShutdownGame() {
@@ -10397,6 +10415,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     // Shutdown session if the emu thread is active...
     if (QtCommon::emu_thread != nullptr)
         ShutdownGame();
+    cloud_sync->WaitBeforeClosing();
 
     render_window->close();
     multiplayer_state->Close();
@@ -10588,6 +10607,7 @@ void MainWindow::OnLanguageChanged(const QString& locale) {
     LoadTranslation();
     ui->retranslateUi(this);
     multiplayer_state->retranslateUi();
+    cloud_sync->Retranslate();
     UpdateWindowTitle();
 }
 

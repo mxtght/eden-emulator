@@ -60,7 +60,14 @@ REFUS = [
     (PRINCIPAL, B, "git stash --all"), (PRINCIPAL, B, "git stash push -a -m x"),
     (WORKTREE, B, f"python -c \"import shutil; shutil.rmtree('../../..')\""),
     (PRINCIPAL, P, f"Compress-Archive x {BK}\\a.zip -Force"),
-    # Le dossier courant réel, et non celui d'un sous-shell, d'un « cd » raté ou d'une branche non suivie.
+    # Un « cd » peut échouer ou ne pas durer : l'ancien dossier reste possible.
+    (PRINCIPAL, B, "cd build && rm -rf *"), (PRINCIPAL, B, "cd build && ls *.o | xargs rm"),
+    (PRINCIPAL, B, "cd absent; (rm -rf *)"), (PRINCIPAL, B, "cd absent || (rm -rf *)"),
+    (PRINCIPAL, B, "cd absent; x=$(rm -rf *)"), (PRINCIPAL, B, "test -f x && cd build; (rm -rf *)"),
+    (PRINCIPAL, B, "cd build && make & rm -rf *"), (PRINCIPAL, B, "cd build && make &\nrm -rf *"),
+    (PRINCIPAL, B, "if a; then if b; then c; fi; cd build; fi; rm -rf *"),
+    (PRINCIPAL, B, "rm -rf build; cd build; rm -rf *"), (PRINCIPAL, B, "cd build; popd; rm -rf *"),
+    (WORKTREE, B, "env -C ../../.. rm -rf *"), (WORKTREE, B, "cd ../../.. && rm -rf *"), (WORKTREE, B, "cd ..; cd ..; cd ..; ls | xargs rm"),
     (PRINCIPAL, B, "(cd build && make); rm -rf *"), (PRINCIPAL, B, "cd build && make && cd - && rm -rf *"),
     (PRINCIPAL, B, "cd Artefact && (cd logs && ls); rm -rf *"),
     (PRINCIPAL, B, "cd Artefact/logs && ls; cd - && rm -rf *"),
@@ -83,10 +90,11 @@ REFUS = [
     (PRINCIPAL, P, "gci Artefact -Recurse -File | % Delete"),
 ]
 ACCEPTE = [
-    (PRINCIPAL, B, "cd build && rm -rf *"), (PRINCIPAL, B, "cd build; make; rm -rf *"),
-    (PRINCIPAL, B, "(cd build && rm -rf *); ls"), (PRINCIPAL, B, "bash -c 'cd build && rm -rf *'"),
-    (PRINCIPAL, B, "cd build &&\n  ls *.o | xargs rm -f"), (PRINCIPAL, B, "mkdir -p neuf && cd neuf && rm -rf *"),
-    (PRINCIPAL, P, "Set-Location build; Remove-Item * -Recurse"),
+    (PRINCIPAL, B, "cd build && make && rm -rf ./cache *.o"), (PRINCIPAL, B, "cd build; make; rm -rf build/*"),
+    (WORKTREE, B, "cd build && rm -rf *"), (WORKTREE, B, "bash -c 'cd build && rm -rf *'"),
+    (WORKTREE, B, "cd build && ls *.o | xargs rm -f"), (WORKTREE, B, "mkdir -p neuf && cd neuf && rm -rf *"),
+    (WORKTREE, B, "cd ../../../Artefact/logs && rm -f essai*.log"),
+    (WORKTREE, P, "Set-Location build; Remove-Item * -Recurse"),
     (WORKTREE, B, "(cd build && make); rm -rf *.tmp; x=$(cd build && pwd); rm -f a"),
     (WORKTREE, B, "if test -f x; then rm -f x; fi; rm -f y"),
     (PRINCIPAL, P, f"robocopy {BK} D:\\cle /MIR"), (PRINCIPAL, B, f"rsync -a --delete {BK}/ /d/cle/"),
@@ -115,12 +123,6 @@ ACCEPTE = [
 
 
 class GardeSauvegardes(DepotJetable):
-    def setUp(self):
-        super().setUp()
-        # Un « cd » vers un dossier absent échoue : ceux-ci doivent exister.
-        for dossier in ("build", "Artefact/logs"):
-            (self.depot / dossier).mkdir(parents=True, exist_ok=True)
-
     def lancer(self, cas):
         dossier, outil, commande = cas
         dossier = getattr(self, dossier)

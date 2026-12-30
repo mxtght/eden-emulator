@@ -443,7 +443,7 @@ bool Controller::LinkProfiles(bool launching, bool* out_linked) {
         return report(tr("%1\n\nNew profiles cannot be linked to the cloud at the moment. "
                          "Their saves will remain on this computer until the game is next "
                          "started with a connection available.")
-                          .arg(canceled ? Text::Canceled() : Text::Describe(listing.status)));
+                          .arg(Text::Describe(listing.status, canceled)));
     }
     // Those already used by another profile of this computer cannot be chosen.
     for (const auto& profile : ListLocalProfiles()) {
@@ -520,8 +520,7 @@ bool Controller::LinkProfiles(bool launching, bool* out_linked) {
                 *out_linked = true;
             }
         } else if (!report(tr("The profile \"%1\" could not be added to the cloud.\n%2")
-                               .arg(profile.name,
-                                    canceled ? Text::Canceled() : Text::Describe(published)))) {
+                               .arg(profile.name, Text::Describe(published, canceled)))) {
             return false;
         }
     }
@@ -689,9 +688,8 @@ Controller::Decision Controller::CheckSave(const std::string& save_key) {
     if (result.local == Status::ChangedDuringCopy) {
         return Decision::Retry;
     }
-    return continue_or_cancel(
-        AskToPlayAnyway(tr("The save of %1 was not replaced.\n%2")
-                            .arg(name, canceled ? Text::Canceled() : Text::Describe(result))));
+    return continue_or_cancel(AskToPlayAnyway(
+        tr("The save of %1 was not replaced.\n%2").arg(name, Text::Describe(result, canceled))));
 }
 
 void Controller::RecordLaunchedSaves() {

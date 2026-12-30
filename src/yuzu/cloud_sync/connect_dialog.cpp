@@ -358,7 +358,7 @@ bool ConnectDialog::Browse() {
         &canceled);
     transport->Resume();
     if (listing.status != CloudStatus::Success) {
-        if (canceled) {
+        if (canceled && listing.status == CloudStatus::Unavailable) {
             return false;
         }
         const bool wrong_key =
@@ -471,11 +471,13 @@ void ConnectDialog::CreateFolder() {
         },
         &canceled);
     transport->Resume();
-    if (created.status != CloudStatus::Success) {
-        if (canceled) {
-            return;
+    // Some services have nothing to create: the failure then only shows when looking inside.
+    const bool unavailable = created.existing == FolderStatus::Unavailable;
+    if (const auto status = unavailable ? CloudStatus::Unavailable : created.status;
+        status != CloudStatus::Success) {
+        if (!canceled || status != CloudStatus::Unavailable) {
+            Fail(Text::Describe(status));
         }
-        Fail(Text::Describe(created.status));
         return;
     }
     if (created.existing != FolderStatus::NotFound) {

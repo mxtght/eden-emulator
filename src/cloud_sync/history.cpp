@@ -154,16 +154,14 @@ History::History(const std::vector<Hash>& versions, const VersionLoader& load,
     if (const auto it = wanted != indices.end() ? compared.find(wanted->second) : compared.end();
         it != compared.end()) {
         // Itself, or what replaces it: another one with the same save would look unrelated.
+        auto replacing = MakeBits(count);
+        for (std::size_t i = 0; i < count; ++i) {
+            if (IsCovered(it->second, *list[i])) {
+                std::ranges::transform(replacing, newer[i], replacing.begin(), std::bit_or{});
+            }
+        }
         const auto rank = [&](std::size_t i) {
-            if (competing[i] == it->first) {
-                return 0;
-            }
-            for (std::size_t j = 0; j < count; ++j) {
-                if (IsCovered(it->second, *list[j]) && Test(newer[j], i)) {
-                    return 1;
-                }
-            }
-            return 2;
+            return competing[i] == it->first ? 0 : Test(replacing, i) ? 1 : 2;
         };
         std::ranges::stable_sort(left, {}, rank);
     }

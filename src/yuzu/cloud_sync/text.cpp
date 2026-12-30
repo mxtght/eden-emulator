@@ -135,8 +135,13 @@ QString Text::Describe(const SyncManager::ApplyResult& result) {
     return result.cloud != CloudStatus::Success ? Describe(result.cloud) : Describe(result.local);
 }
 
-QString Text::Canceled() {
-    return tr("The operation was canceled.");
+QString Text::Describe(CloudStatus status, bool canceled) {
+    return canceled && status == CloudStatus::Unavailable ? tr("The operation was canceled.")
+                                                          : Describe(status);
+}
+
+QString Text::Describe(const SyncManager::ApplyResult& result, bool canceled) {
+    return result.local == Status::Success ? Describe(result.cloud, canceled) : Describe(result);
 }
 
 void Text::NameButtons(QDialogButtonBox* box) {
@@ -237,9 +242,9 @@ void SaveCopy(QWidget* parent, CloudSync::Service& service, SyncManager& manager
         QMessageBox::information(parent, Text::tr("Cloud Save Sync"),
                                  Text::tr("The save was exported to:\n%1").arg(directory));
     } else {
-        QMessageBox::warning(parent, Text::tr("Cloud Save Sync"),
-                             Text::tr("The save was not exported.\n%1")
-                                 .arg(canceled ? Text::Canceled() : Text::Describe(result)));
+        QMessageBox::warning(
+            parent, Text::tr("Cloud Save Sync"),
+            Text::tr("The save was not exported.\n%1").arg(Text::Describe(result, canceled)));
     }
 }
 

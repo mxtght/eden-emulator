@@ -168,10 +168,11 @@ void HistoryDialog::LoadSaves() {
         [&] { return manager->ListSaves(&found); }, &canceled);
     service.ResumeQuestions();
     if (status != CloudStatus::Success) {
-        QMessageBox::warning(
-            this, windowTitle(),
-            tr("%1\nOnly local versions are displayed.")
-                .arg(canceled ? tr("The cloud check was skipped.") : Text::Describe(status)));
+        QMessageBox::warning(this, windowTitle(),
+                             tr("%1\nOnly local versions are displayed.")
+                                 .arg(canceled && status == CloudStatus::Unavailable
+                                          ? tr("The cloud check was skipped.")
+                                          : Text::Describe(status)));
     }
     keys = std::move(found);
     const QSignalBlocker blocker{saves};
@@ -203,10 +204,11 @@ void HistoryDialog::LoadVersions() {
         [&] { return manager->GetHistory(key, &found, &damaged, directory); }, &canceled);
     service.ResumeQuestions();
     if (status != CloudStatus::Success) {
-        QMessageBox::warning(
-            this, windowTitle(),
-            tr("%1\nOnly local versions are displayed.")
-                .arg(canceled ? tr("The cloud check was skipped.") : Text::Describe(status)));
+        QMessageBox::warning(this, windowTitle(),
+                             tr("%1\nOnly local versions are displayed.")
+                                 .arg(canceled && status == CloudStatus::Unavailable
+                                          ? tr("The cloud check was skipped.")
+                                          : Text::Describe(status)));
     }
     if (damaged) {
         QMessageBox::warning(this, windowTitle(),
@@ -276,7 +278,11 @@ void HistoryDialog::Restore() {
                              tr("The save was not replaced.\n%1").arg(Text::Describe(recorded)));
         return;
     }
-    if (recorded == Status::Success) {
+    // Otherwise the most recent versions would compete with the one chosen.
+    std::vector<VersionInfo> known;
+    if (recorded != Status::EmptySave) {
+        // Even unchanged: it may have been recorded since the list was loaded.
+        known = versions;
         LoadVersions();
     }
     QMessageBox question{
@@ -306,10 +312,16 @@ void HistoryDialog::Restore() {
         }
         break;
     }
-    // Otherwise the most recent versions would compete with the one chosen.
     std::vector<Hash> replaced;
     for (const auto& other : versions) {
         if (other.latest && other.id != chosen) {
+            replaced.push_back(other.id);
+        }
+    }
+    // Those the cloud showed before are still there, even if it no longer answers.
+    for (const auto& other : known) {
+        if (other.latest && other.id != chosen &&
+            !std::ranges::contains(versions, other.id, &VersionInfo::id)) {
             replaced.push_back(other.id);
         }
     }
@@ -321,9 +333,9 @@ void HistoryDialog::Restore() {
     if (Succeeded(result)) {
         QMessageBox::information(this, windowTitle(), tr("The save was restored."));
     } else {
-        QMessageBox::warning(this, windowTitle(),
-                             tr("The save was not replaced.\n%1")
-                                 .arg(canceled ? Text::Canceled() : Text::Describe(result)));
+        QMessageBox::warning(
+            this, windowTitle(),
+            tr("The save was not replaced.\n%1").arg(Text::Describe(result, canceled)));
     }
     LoadVersions();
 }

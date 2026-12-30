@@ -1285,6 +1285,69 @@ TEST_CASE("CloudSync: a settled conflict stays settled", "[cloud_sync][cloud_per
     }
 }
 
+TEST_CASE("CloudSync: a choice made while another computer is sending hides nothing",
+          "[cloud_sync][cloud_perte]") {
+    FakeCloud cloud;
+    TemporarySave first;
+    TemporarySave second;
+    TemporarySave third;
+    auto patient = Options(second);
+    patient.device = "pc2";
+    patient.first_retry = patient.last_retry = Never;
+    auto others = Options(third);
+    others.device = "pc3";
+    SyncManager one{Options(first), cloud, cloud};
+    SyncManager two{patient, cloud, cloud};
+    SyncManager three{others, cloud, cloud};
+    const auto connect = [&cloud](int calls) {
+        std::scoped_lock lock{cloud.mutex};
+        cloud.calls_before_failure = calls;
+    };
+    const auto attempted = [&two] { return !two.GetState().checking; };
+    first.Write("a.bin", "30 hours");
+    REQUIRE(one.RecordSave(SaveKey, first.Save()) == Status::Success);
+    third.Write("a.bin", "10 hours");
+    REQUIRE(three.RecordSave(SaveKey, third.Save()) == Status::Success);
+    REQUIRE(one.WaitForUploads(Timeout));
+    REQUIRE(three.WaitForUploads(Timeout));
+    second.Write("a.bin", "30 hours");
+    REQUIRE(two.RecordSave(SaveKey, second.Save()) == Status::Success);
+    REQUIRE(two.WaitForUploads(Timeout));
+    connect(0);
+    for (const auto data : {"12 hours", "31 hours"}) {
+        second.Write("a.bin", data);
+        REQUIRE(two.RecordSave(SaveKey, second.Save()) == Status::Success);
+    }
+    REQUIRE(Eventually(attempted));
+
+    // The network goes away in the middle.
+    connect(GENERATE(range(0, 8)));
+    two.RetryUploads();
+    REQUIRE(Eventually(attempted));
+    connect(-1);
+    const auto plan = one.PrepareLaunch(SaveKey, first.Save());
+    REQUIRE(plan.action == LaunchAction::Conflict);
+    std::optional<Hash> small;
+    REQUIRE(VersionStore{third.root / "sync" / "store", "cloud"}.GetHead(
+                SaveKey, third.Save(), &small) == Status::Success);
+    auto replaced = plan.versions;
+    REQUIRE(std::erase(replaced, *small) == 1);
+    replaced.append_range(plan.twins);
+    REQUIRE(one.Choose(SaveKey, first.Save(), *small, replaced).local == Status::Success);
+    REQUIRE(one.WaitForUploads(Timeout));
+
+    two.RetryUploads();
+    REQUIRE(two.WaitForUploads(Timeout));
+    // Dropped if it was seen, and asked about otherwise. Never replaced without a word.
+    const auto action = two.PrepareLaunch(SaveKey, second.Save()).action;
+    REQUIRE((action == LaunchAction::Update || action == LaunchAction::Conflict));
+    REQUIRE(second.Read("a.bin") == "31 hours");
+    const auto history = CloudHistory(cloud, "a.bin");
+    for (const std::string_view data : {"10 hours", "12 hours", "30 hours", "31 hours"}) {
+        REQUIRE(std::ranges::contains(history, data));
+    }
+}
+
 TEST_CASE("CloudSync: a save dropped by a choice is only out of date",
           "[cloud_sync][cloud_perte]") {
     // Which of two identical versions comes first depends on their identifiers.

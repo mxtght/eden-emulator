@@ -25,6 +25,14 @@ Risque principal : le domaine initial de l'annuaire (`….onmicrosoft.com`) ne s
 
 Ne créer ni secret, ni certificat : un programme distribué ne peut pas les protéger. La connexion utilise le code d'autorisation avec PKCE.
 
+## Durée de vie
+
+- L'essai Azure se termine après 30 jours : l'abonnement est désactivé. L'inscription de l'application dépend de l'annuaire, pas de l'abonnement, et devrait donc rester. C'est une réponse de modérateur, pas une garantie de Microsoft.
+- Des témoignages décrivent un annuaire bloqué pour inactivité, après environ 200 jours, puis supprimé environ 20 jours plus tard. Se connecter chaque mois à <https://entra.microsoft.com> avec le compte neutre, et lire les e-mails de Microsoft. L'effet de cette connexion sur le délai n'est pas confirmé.
+- Si l'application disparaissait, les sauvegardes resteraient dans le OneDrive des utilisateurs. Il faudrait une nouvelle inscription, une nouvelle version d'Eden et une reconnexion.
+
+Témoignages : [application après l'essai](https://learn.microsoft.com/en-ie/answers/questions/6071881/will-my-entra-app-registration-and-microsoft-graph), [blocage pour inactivité](https://learn.microsoft.com/en-us/answers/questions/5533648/aadsts5000225-this-tenant-has-been-blocked-due-to).
+
 ## Avant toute diffusion
 
 - Se connecter avec un **autre** compte et relever tout ce que montre l'écran de consentement.

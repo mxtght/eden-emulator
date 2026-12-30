@@ -11,6 +11,7 @@ sont partagées dans .cache/cpm/ du dossier principal.
 Les programmes compilés ici utilisent build/bin/user/, jamais le dossier de données de l'utilisateur.
 """
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -138,27 +139,9 @@ def programme_tests():
     return [str(BUILD / "bin" / ("tests.exe" if os.name == "nt" else "tests"))]
 
 
-def suite_eden(env, filtre):
-    """Tests Catch2 : un rapport XML, dont les chiffres sont recoupés avec le code de retour."""
-    with tempfile.TemporaryDirectory(prefix="tests-") as dossier:
-        rapport = Path(dossier) / "rapport.xml"
-        try:
-            code = lancer([*programme_tests(), *([filtre] if filtre else []), "--reporter", f"XML::out={rapport}",
-                           "--reporter", "console::out=-", "--allow-running-no-tests"], env, LIMITE_TESTS)
-        except subprocess.TimeoutExpired:
-            # Un test figé est un échec : le nommer, sans attendre indéfiniment.
-            partiel = rapport.read_text(encoding="utf-8", errors="replace") if rapport.is_file() else ""
-            noms = re.findall(r'<TestCase name="([^"]*)"', partiel)
-            nom = f"tests figés après {LIMITE_TESTS} s, dernier test commencé : {noms[-1] if noms else 'inconnu'}"
-            print(nom)
-            return {"nom": "eden", "reussis": 0, "echecs": 1, "ignores": 0, "liste_echecs": [nom], "liste_ignores": [], "code": 1}
-        suite = {"nom": "eden", "reussis": 0, "echecs": 0, "ignores": 0, "liste_echecs": [], "liste_ignores": [], "code": code}
-        try:
-            arbre = ET.parse(rapport)
-        except (OSError, ET.ParseError):
-            suite.update(code=code or 1, echecs=1, liste_echecs=["rapport de tests absent ou illisible"])
-            return suite
-    for test in arbre.iter("TestCase"):
+def compter(tests, code):
+    suite = {"nom": "eden", "reussis": 0, "echecs": 0, "ignores": 0, "liste_echecs": [], "liste_ignores": [], "code": code}
+    for test in tests:
         resultat = test.find("OverallResult")
         if resultat is None or resultat.get("success") != "true":
             suite["echecs"] += 1
@@ -169,6 +152,45 @@ def suite_eden(env, filtre):
         else:
             suite["reussis"] += 1
     return suite
+
+
+def tests_commences(rapport):
+    """Tests terminés d'un rapport coupé, et nom de celui qui était en cours."""
+    termines, en_cours = [], None
+    lecteur = ET.XMLPullParser(("start", "end"))
+    with contextlib.suppress(OSError, ET.ParseError):
+        lecteur.feed(rapport.read_bytes())
+        for evenement, element in lecteur.read_events():
+            if element.tag == "TestCase" and evenement == "start":
+                en_cours = element.get("name")
+            elif element.tag == "TestCase":
+                termines.append(element)
+                en_cours = None
+    return termines, en_cours
+
+
+def suite_eden(env, filtre):
+    """Tests Catch2 : un rapport XML, dont les chiffres sont recoupés avec le code de retour."""
+    with tempfile.TemporaryDirectory(prefix="tests-") as dossier:
+        rapport = Path(dossier) / "rapport.xml"
+        try:
+            code = lancer([*programme_tests(), *([filtre] if filtre else []), "--reporter", f"XML::out={rapport}",
+                           "--reporter", "console::out=-", "--allow-running-no-tests"], env, LIMITE_TESTS)
+        except subprocess.TimeoutExpired:
+            # Un test figé est un échec : le nommer, avec les échecs déjà survenus.
+            termines, en_cours = tests_commences(rapport)
+            suite = compter(termines, 1)
+            suite["echecs"] += 1
+            suite["liste_echecs"].append(f"suite figée, arrêtée après {LIMITE_TESTS} s, pendant : {en_cours or 'inconnu'}")
+            print("\n".join(suite["liste_echecs"]))
+            return suite
+        try:
+            arbre = ET.parse(rapport)
+        except (OSError, ET.ParseError):
+            suite = compter([], code or 1)
+            suite.update(echecs=1, liste_echecs=["rapport de tests absent ou illisible"])
+            return suite
+    return compter(arbre.iter("TestCase"), code)
 
 
 def suite_outils():

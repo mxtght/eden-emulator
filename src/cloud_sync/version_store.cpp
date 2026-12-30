@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <algorithm>
+#include <charconv>
+#include <chrono>
 #include <format>
+#include <limits>
 #include <system_error>
 #include <utility>
 
@@ -13,6 +16,8 @@ namespace CloudSync {
 namespace fs = std::filesystem;
 
 namespace {
+
+constexpr std::uint64_t MaxMarkSize = 64;
 
 bool Matches(const fs::path& path, const FileDigest& expected) {
     std::error_code ec;
@@ -31,6 +36,10 @@ VersionStore::VersionStore(fs::path root_, std::string cloud_folder_,
 
 fs::path VersionStore::SentPath(std::string_view save_key) const {
     return SavePath(save_key) / "sent" / cloud_folder;
+}
+
+fs::path VersionStore::MarkPath(std::string_view save_key) const {
+    return SavePath(save_key) / "marks" / cloud_folder;
 }
 
 fs::path VersionStore::BlobPath(const Hash& hash) const {
@@ -174,22 +183,41 @@ std::vector<std::string> VersionStore::ListSaves() const {
     return saves;
 }
 
-std::uint64_t VersionStore::CountLosses(std::string_view save_key) const {
+std::optional<std::string> VersionStore::ReceiptMark(std::string_view save_key) const {
+    if (!IsSaveKey(save_key)) {
+        return std::nullopt;
+    }
     std::scoped_lock lock{guard->mutex};
-    const auto it = guard->losses.find(save_key);
-    return it == guard->losses.end() ? 0 : it->second;
+    return ReadMark(save_key);
 }
 
-Status VersionStore::AddReceipt(std::string_view save_key, const Hash& id, std::uint64_t losses) {
+std::optional<std::string> VersionStore::ReadMark(std::string_view save_key) const {
+    if (const auto it = guard->marks.find(save_key); it != guard->marks.end()) {
+        return it->second;
+    }
+    const auto path = MarkPath(save_key);
+    auto mark = ReadSmallFile(path, MaxMarkSize);
+    if (!mark) {
+        // Taking an unreadable mark for a missing one would bring forgotten receipts back.
+        std::error_code ec;
+        if (fs::exists(path, ec) || ec) {
+            return std::nullopt;
+        }
+        mark.emplace();
+    }
+    guard->marks.insert_or_assign(std::string{save_key}, *mark);
+    return mark;
+}
+
+Status VersionStore::AddReceipt(std::string_view save_key, const Hash& id, std::string_view mark) {
     if (!IsSaveKey(save_key) || !IsHash(id)) {
         return Status::UnsafePath;
     }
     std::scoped_lock lock{guard->mutex};
-    if (const auto it = guard->losses.find(save_key);
-        losses != (it == guard->losses.end() ? 0 : it->second)) {
+    if (ReadMark(save_key) != mark) {
         return Status::Interrupted;
     }
-    return WriteFileAtomic(SentPath(save_key) / id, id);
+    return WriteFileAtomic(SentPath(save_key) / id, std::format("{}{}", id, mark));
 }
 
 Status VersionStore::ForgetReceipts(std::string_view save_key) {
@@ -197,16 +225,36 @@ Status VersionStore::ForgetReceipts(std::string_view save_key) {
         return Status::UnsafePath;
     }
     std::scoped_lock lock{guard->mutex};
-    ++guard->losses[std::string{save_key}];
+    // Never the same twice, even if the clock goes back.
+    std::int64_t number = std::chrono::duration_cast<std::chrono::microseconds>(
+                              std::chrono::system_clock::now().time_since_epoch())
+                              .count();
+    if (const auto mark = ReadMark(save_key)) {
+        std::int64_t previous{};
+        const auto parsed = std::from_chars(mark->data(), mark->data() + mark->size(), previous);
+        if (parsed.ec == std::errc{} && previous < std::numeric_limits<std::int64_t>::max()) {
+            number = std::max(number, previous + 1);
+        }
+    }
+    const auto mark = std::to_string(number);
+    if (const auto status = WriteFileAtomic(MarkPath(save_key), mark); status != Status::Success) {
+        return status;
+    }
+    guard->marks.insert_or_assign(std::string{save_key}, mark);
+    // They no longer count: one that is being read may stay.
     std::error_code ec;
     fs::remove_all(SentPath(save_key), ec);
-    return ec ? Status::IoError : Status::Success;
+    return Status::Success;
 }
 
 bool VersionStore::HasReceipt(std::string_view save_key, const Hash& id) const {
+    if (!IsHash(id)) {
+        return false;
+    }
     // Uploading once more is harmless, forgetting to is not: only an intact receipt counts.
-    return IsSaveKey(save_key) && IsHash(id) &&
-           ReadSmallFile(SentPath(save_key) / id, id.size()) == id;
+    const auto mark = ReceiptMark(save_key);
+    return mark && ReadSmallFile(SentPath(save_key) / id, id.size() + MaxMarkSize) ==
+                       std::format("{}{}", id, *mark);
 }
 
 std::size_t VersionStore::CountPending(std::string_view save_key) const {

@@ -9,9 +9,13 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "cloud_sync/cloud_transfer.h"
+#include "cloud_sync/file_util.h"
+#include "tests/cloud_sync/fake_cloud.h"
 #include "tests/cloud_sync/temporary_save.h"
 
 using namespace CloudSync;
+using CloudSync::Test::FakeCloud;
 using CloudSync::Test::SaveKey;
 using CloudSync::Test::TemporarySave;
 
@@ -191,12 +195,63 @@ TEST_CASE("CloudSync: a link in a save is refused", "[cloud_sync][cloud_perte]")
     REQUIRE(TakeSnapshot(store, save.Save(), save.Request(), &id) == Status::UnsafePath);
 }
 
+TEST_CASE("CloudSync: forgotten receipts never count again", "[cloud_sync][cloud_perte]") {
+    TemporarySave save;
+    save.Write("a.bin", "one");
+    const auto sent = save.StoreRoot() / "saves" / SaveKey / "sent" / "cloud";
+    const auto mark = save.StoreRoot() / "saves" / SaveKey / "marks" / "cloud";
+    Hash id;
+    {
+        VersionStore store{save.StoreRoot(), "cloud"};
+        id = save.Snapshot(store);
+        const auto before = store.ReceiptMark(SaveKey);
+        REQUIRE(before == "");
+        REQUIRE(store.AddReceipt(SaveKey, id, *before) == Status::Success);
+        const auto old = ReadSmallFile(sent / id, 1000).value();
+        REQUIRE(store.ForgetReceipts(SaveKey) == Status::Success);
+        const auto after = store.ReceiptMark(SaveKey);
+        REQUIRE(after != before);
+        REQUIRE(store.AddReceipt(SaveKey, id, *before) == Status::Interrupted);
+        // As if it had been in use, or Eden had stopped before the end.
+        TemporarySave::WriteTo(sent / id, old);
+        REQUIRE_FALSE(store.HasReceipt(SaveKey, id));
+        REQUIRE(store.ForgetReceipts(SaveKey) == Status::Success);
+        REQUIRE(store.ReceiptMark(SaveKey) != after);
+        TemporarySave::WriteTo(sent / id, old);
+    }
+    VersionStore store{save.StoreRoot(), "cloud"};
+    REQUIRE_FALSE(store.HasReceipt(SaveKey, id));
+    REQUIRE(store.AddReceipt(SaveKey, id, store.ReceiptMark(SaveKey).value()) == Status::Success);
+    REQUIRE(store.HasReceipt(SaveKey, id));
+    REQUIRE(VersionStore{save.StoreRoot(), "cloud"}.HasReceipt(SaveKey, id));
+    SECTION("A damaged mark is not a missing one") {
+        TemporarySave::WriteTo(mark, "damaged");
+        VersionStore other{save.StoreRoot(), "cloud"};
+        REQUIRE_FALSE(other.HasReceipt(SaveKey, id));
+        REQUIRE(other.AddReceipt(SaveKey, id, other.ReceiptMark(SaveKey).value()) ==
+                Status::Success);
+        REQUIRE(other.HasReceipt(SaveKey, id));
+        REQUIRE(other.ForgetReceipts(SaveKey) == Status::Success);
+        REQUIRE_FALSE(other.HasReceipt(SaveKey, id));
+    }
+    SECTION("Nor is an unreadable one") {
+        TemporarySave::WriteTo(mark, std::string(1000, '1'));
+        VersionStore other{save.StoreRoot(), "cloud"};
+        REQUIRE_FALSE(other.ReceiptMark(SaveKey).has_value());
+        REQUIRE_FALSE(other.HasReceipt(SaveKey, id));
+        FakeCloud cloud;
+        REQUIRE(CloudTransfer{other, cloud}.UploadPending(SaveKey).local == Status::IoError);
+        REQUIRE(other.ForgetReceipts(SaveKey) == Status::Success);
+        REQUIRE(CloudTransfer{other, cloud}.UploadPending(SaveKey).uploaded == 1);
+    }
+}
+
 TEST_CASE("CloudSync: another cloud folder needs everything again", "[cloud_sync][cloud_perte]") {
     TemporarySave save;
     save.Write("a.bin", "one");
     VersionStore store{save.StoreRoot(), "cloud"};
     const auto id = save.Snapshot(store);
-    REQUIRE(store.AddReceipt(SaveKey, id, 0) == Status::Success);
+    REQUIRE(store.AddReceipt(SaveKey, id, "") == Status::Success);
     REQUIRE(store.ListPending(SaveKey).empty());
     VersionStore other{save.StoreRoot(), "another"};
     REQUIRE(other.ListPending(SaveKey) == std::vector{id});

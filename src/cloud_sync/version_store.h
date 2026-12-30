@@ -26,8 +26,8 @@ inline constexpr std::uint64_t MaxVersionSize = 16 * 1024 * 1024;
 /// what the others may write.
 struct ReceiptGuard {
     std::mutex mutex;
-    /// How many times the cloud was found to have lost each save.
-    std::map<std::string, std::uint64_t, std::less<>> losses;
+    /// What was read of the marks of each save, see ReceiptMark.
+    std::map<std::string, std::string, std::less<>> marks;
 };
 
 /// Append-only storage of save versions. It has no way to delete one, on purpose.
@@ -36,6 +36,7 @@ struct ReceiptGuard {
 ///   saves/<save key>/versions/<hash>    serialized versions
 ///   saves/<save key>/history/<hash>     remote versions whose files were not downloaded
 ///   saves/<save key>/sent/<cloud folder>/<hash>  receipts: this version is in that folder
+///   saves/<save key>/marks/<cloud folder>  receipts only count with this mark
 ///   saves/<save key>/head               version the save directory was last known to hold
 ///
 /// A version is written after everything it refers to: those in versions/ are always complete.
@@ -85,13 +86,15 @@ public:
     /// Complete versions only.
     [[nodiscard]] std::vector<Hash> ListVersions(std::string_view save_key) const;
 
-    /// To be read before relying on any receipt.
-    [[nodiscard]] std::uint64_t CountLosses(std::string_view save_key) const;
-    /// Refused as Interrupted if receipts were forgotten since losses was read: this one may rely
-    /// on them, and would hide what the cloud lost.
+    /// Changes each time receipts are forgotten. To be read before relying on any of them. Empty
+    /// when it cannot be read: no receipt counts then.
+    [[nodiscard]] std::optional<std::string> ReceiptMark(std::string_view save_key) const;
+    /// Refused as Interrupted if receipts were forgotten since mark was read: this one may rely on
+    /// them, and would hide what the cloud lost.
     [[nodiscard]] Status AddReceipt(std::string_view save_key, const Hash& id,
-                                    std::uint64_t losses);
-    /// The cloud lost what it had received: everything will be sent again.
+                                    std::string_view mark);
+    /// The cloud lost what it had received: everything will be sent again. A new mark cancels all
+    /// receipts at once: deleting them could stop halfway.
     [[nodiscard]] Status ForgetReceipts(std::string_view save_key);
     [[nodiscard]] bool HasReceipt(std::string_view save_key, const Hash& id) const;
 
@@ -120,6 +123,9 @@ private:
     std::filesystem::path BlobPath(const Hash& hash) const;
     std::filesystem::path SavePath(std::string_view save_key) const;
     std::filesystem::path SentPath(std::string_view save_key) const;
+    std::filesystem::path MarkPath(std::string_view save_key) const;
+    /// guard->mutex must be held.
+    std::optional<std::string> ReadMark(std::string_view save_key) const;
     /// Empty when the directory cannot be identified.
     std::filesystem::path HeadPath(const std::filesystem::path& directory) const;
 

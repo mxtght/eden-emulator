@@ -6,6 +6,7 @@
 
 - Environnement : règles, hooks, scripts de migration.
 - Dépôt raccordé au fork : historique d'initialisation sauvegardé (`Artefact/archives/`, branche locale `archive/init`), commits reportés sur `cloud-sync-dev` avec l'adresse `noreply`.
+- Skills tiers copiés dans `.claude/skills/` : `systematic-debugging`, `test-driven-development`, `verification-before-completion`, `qt-cpp-review` ([détails](skills-tiers.md)).
 
 ## En cours
 
@@ -13,7 +14,8 @@
 
 ## À faire
 
-- Étape 1 : plugin `clangd-lsp` et skills copiés.
+- Étape 1 : plugin `clangd-lsp`.
+- Corriger `qt_review_lint.py --diff` sous Windows, avec un test, ou garder la commande de remplacement.
 - Étape 2 : compilation de référence, tests existants, skill `eden-build`.
 - Étape 3 : étude du chemin d'une sauvegarde, conception, skill `eden-save-sync`.
 - Étape 4 : point d'arrêt, choix du service cloud par le propriétaire.

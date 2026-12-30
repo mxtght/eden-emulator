@@ -3,10 +3,8 @@
 
 #pragma once
 
-#include <cstdint>
 #include <filesystem>
 #include <functional>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -19,8 +17,6 @@ struct RestoreRequest {
     /// Version to put in place. It must already be in the store.
     Hash version;
     std::filesystem::path save_directory;
-    std::string device;
-    std::int64_t created{};
 };
 
 /// Replaces save directories. The game using the save must not be running.
@@ -33,9 +29,9 @@ public:
     /// work_root must be on the same volume as the saves, and outside of them.
     Restorer(VersionStore& store, std::filesystem::path work_root);
 
-    /// The current contents are recorded first. out_safety receives that version, if there was
-    /// anything to keep.
-    [[nodiscard]] Status Restore(const RestoreRequest& request, std::optional<Hash>* out_safety);
+    /// Makes no copy of the current contents. Refuses with ChangedDuringCopy when they hold progress
+    /// that is not the head of the store: replacing them would lose something nobody was told about.
+    [[nodiscard]] Status Restore(const RestoreRequest& request);
 
     /// Finishes or cancels the restores a crash interrupted. Must run before any save is used.
     /// Returns the save keys that could not be recovered; their files are left untouched.
@@ -45,6 +41,8 @@ public:
     std::function<bool(int step)> before_step;
 
 private:
+    /// Success when replacing the directory loses nothing the store does not know.
+    [[nodiscard]] Status CheckCurrent(const RestoreRequest& request);
     [[nodiscard]] Status Prepare(const Version& version, const std::filesystem::path& directory);
     [[nodiscard]] Status RecoverOne(std::string_view save_key,
                                     const std::filesystem::path& work);

@@ -22,9 +22,7 @@ namespace {
 RestoreRequest RequestFor(const TemporarySave& save, const Hash& version) {
     return {.save_key = std::string{SaveKey},
             .version = version,
-            .save_directory = save.Save(),
-            .device = "pc1",
-            .created = 3000};
+            .save_directory = save.Save()};
 }
 
 } // Anonymous namespace
@@ -35,40 +33,47 @@ TEST_CASE("CloudSync: a deleted save comes back identical", "[cloud_sync][cloud_
     save.Write("slot0/deep/é.sav", std::string(700000, 'z'));
     save.Write("zero.bin", "");
     fs::create_directories(save.Save() / "empty");
-    VersionStore store{save.StoreRoot()};
+    VersionStore store{save.StoreRoot(), "cloud"};
     const auto id = save.Snapshot(store);
     const auto expected = save.Current();
 
     fs::remove_all(save.Save());
     Restorer restorer{store, save.Work()};
-    std::optional<Hash> safety;
-    REQUIRE(restorer.Restore(RequestFor(save, id), &safety) == Status::Success);
-    REQUIRE_FALSE(safety);
+    REQUIRE(restorer.Restore(RequestFor(save, id)) == Status::Success);
     REQUIRE(save.Current() == expected);
     REQUIRE(save.Read("slot0/progress.bin") == std::string("\0\xff\r\n\x1a", 5));
     REQUIRE(save.Read("slot0/deep/é.sav") == std::string(700000, 'z'));
     REQUIRE_FALSE(fs::exists(save.Work() / SaveKey));
 }
 
-TEST_CASE("CloudSync: replaced progress is kept", "[cloud_sync][cloud_perte]") {
+TEST_CASE("CloudSync: progress recorded nowhere is never replaced", "[cloud_sync][cloud_perte]") {
     TemporarySave save;
     save.Write("a.bin", "one");
-    VersionStore store{save.StoreRoot()};
+    VersionStore store{save.StoreRoot(), "cloud"};
     const auto first = save.Snapshot(store);
-    save.Write("a.bin", "never recorded");
-    save.Write("extra.bin", "extra");
-
+    save.Write("a.bin", "two");
     Restorer restorer{store, save.Work()};
-    std::optional<Hash> safety;
-    REQUIRE(restorer.Restore(RequestFor(save, first), &safety) == Status::Success);
+    SECTION("Before the restore") {
+        REQUIRE(restorer.Restore(RequestFor(save, first)) == Status::ChangedDuringCopy);
+    }
+    SECTION("While it is being prepared") {
+        static_cast<void>(save.Snapshot(store));
+        restorer.before_step = [&save](int step) {
+            if (step == 2) {
+                save.Write("a.bin", "three");
+            }
+            return true;
+        };
+        REQUIRE(restorer.Restore(RequestFor(save, first)) == Status::ChangedDuringCopy);
+        REQUIRE(save.Read("a.bin") == "three");
+        REQUIRE_FALSE(fs::exists(save.Work() / SaveKey));
+        restorer.before_step = {};
+    }
+    // Once recorded, it can be replaced, and stays available.
+    const auto second = save.Snapshot(store);
+    REQUIRE(restorer.Restore(RequestFor(save, first)) == Status::Success);
     REQUIRE(save.Read("a.bin") == "one");
-    REQUIRE_FALSE(fs::exists(save.Save() / "extra.bin"));
-    REQUIRE(safety);
-    REQUIRE(store.VerifyVersion(SaveKey, *safety) == Status::Success);
-
-    REQUIRE(restorer.Restore(RequestFor(save, *safety), &safety) == Status::Success);
-    REQUIRE(save.Read("a.bin") == "never recorded");
-    REQUIRE(save.Read("extra.bin") == "extra");
+    REQUIRE(store.VerifyVersion(SaveKey, second) == Status::Success);
 }
 
 TEST_CASE("CloudSync: a crash never leaves a mixed save", "[cloud_sync][cloud_perte]") {
@@ -81,24 +86,25 @@ TEST_CASE("CloudSync: a crash never leaves a mixed save", "[cloud_sync][cloud_pe
     Hash wanted;
     Contents wanted_contents;
     Contents current_contents;
-    std::optional<Hash> safety;
+    Hash current;
     {
-        VersionStore store{save.StoreRoot()};
+        VersionStore store{save.StoreRoot(), "cloud"};
         wanted = save.Snapshot(store);
         wanted_contents = save.Current();
         fs::remove_all(save.Save());
         if (!deleted_first) {
             save.Write("a.bin", "current");
             save.Write("only-in-current.bin", "2");
+            current = save.Snapshot(store);
             current_contents = save.Current();
         }
         Restorer restorer{store, save.Work()};
         restorer.before_step = [crash_step](int step) { return step != crash_step; };
-        REQUIRE(restorer.Restore(RequestFor(save, wanted), &safety) == Status::Interrupted);
+        REQUIRE(restorer.Restore(RequestFor(save, wanted)) == Status::Interrupted);
     }
 
     // The next start.
-    VersionStore store{save.StoreRoot()};
+    VersionStore store{save.StoreRoot(), "cloud"};
     Restorer restorer{store, save.Work()};
     REQUIRE(restorer.Recover().empty());
     REQUIRE_FALSE(fs::exists(save.Work() / SaveKey));
@@ -115,16 +121,16 @@ TEST_CASE("CloudSync: a crash never leaves a mixed save", "[cloud_sync][cloud_pe
     } else {
         REQUIRE(status == Status::Success);
         REQUIRE(after == current_contents);
-        REQUIRE(head == safety);
+        REQUIRE(head == current);
     }
     REQUIRE(store.VerifyVersion(SaveKey, wanted) == Status::Success);
     if (!deleted_first) {
-        REQUIRE(store.VerifyVersion(SaveKey, *safety) == Status::Success);
+        REQUIRE(store.VerifyVersion(SaveKey, current) == Status::Success);
     }
 
     // Recovering twice changes nothing, and restoring works again.
     REQUIRE(restorer.Recover().empty());
-    REQUIRE(restorer.Restore(RequestFor(save, wanted), &safety) == Status::Success);
+    REQUIRE(restorer.Restore(RequestFor(save, wanted)) == Status::Success);
     REQUIRE(save.Current() == wanted_contents);
 }
 
@@ -132,15 +138,15 @@ TEST_CASE("CloudSync: a damaged version is not restored", "[cloud_sync][cloud_pe
     TemporarySave save;
     save.Write("a.bin", "good");
     save.Write("b.bin", "fine");
-    VersionStore store{save.StoreRoot()};
+    VersionStore store{save.StoreRoot(), "cloud"};
     const auto id = save.Snapshot(store);
     save.Write("a.bin", "current");
     TemporarySave::WriteTo(save.Blob("fine"), "evil");
     save.Write("b.bin", "other");
+    static_cast<void>(save.Snapshot(store));
 
     Restorer restorer{store, save.Work()};
-    std::optional<Hash> safety;
-    REQUIRE(restorer.Restore(RequestFor(save, id), &safety) == Status::Corrupted);
+    REQUIRE(restorer.Restore(RequestFor(save, id)) == Status::Corrupted);
     REQUIRE(save.Read("a.bin") == "current");
     REQUIRE(save.Read("b.bin") == "other");
     REQUIRE(restorer.Recover().empty());
@@ -150,27 +156,26 @@ TEST_CASE("CloudSync: a damaged version is not restored", "[cloud_sync][cloud_pe
 TEST_CASE("CloudSync: a full disk cancels a restore", "[cloud_sync][cloud_perte]") {
     TemporarySave save;
     save.Write("a.bin", std::string(1000, 'x'));
-    VersionStore store{save.StoreRoot()};
+    VersionStore store{save.StoreRoot(), "cloud"};
     const auto id = save.Snapshot(store);
     save.Write("a.bin", "current");
     static_cast<void>(save.Snapshot(store));
 
     Restorer restorer{store, save.Work()};
-    std::optional<Hash> safety;
     for (const auto budget : {0, 500, 1010}) {
         SetWriteBudgetForTesting(budget);
-        REQUIRE(restorer.Restore(RequestFor(save, id), &safety) == Status::IoError);
+        REQUIRE(restorer.Restore(RequestFor(save, id)) == Status::IoError);
         SetWriteBudgetForTesting(std::nullopt);
         REQUIRE(save.Read("a.bin") == "current");
     }
-    REQUIRE(restorer.Restore(RequestFor(save, id), &safety) == Status::Success);
+    REQUIRE(restorer.Restore(RequestFor(save, id)) == Status::Success);
     REQUIRE(save.Read("a.bin") == std::string(1000, 'x'));
 }
 
 TEST_CASE("CloudSync: two computers that diverged keep both saves", "[cloud_sync][cloud_perte]") {
     TemporarySave save;
     save.Write("a.bin", "common");
-    VersionStore store{save.StoreRoot()};
+    VersionStore store{save.StoreRoot(), "cloud"};
     const auto common = save.Snapshot(store, 5000);
     save.Write("a.bin", "first");
     const auto first = save.Snapshot(store, 1);
@@ -190,8 +195,7 @@ TEST_CASE("CloudSync: two computers that diverged keep both saves", "[cloud_sync
     REQUIRE(DeriveVersion(store, request, first, {second, first}, &settled) == Status::Success);
     REQUIRE(store.ListHeads(SaveKey) == std::vector{settled});
     Restorer restorer{store, save.Work()};
-    std::optional<Hash> safety;
-    REQUIRE(restorer.Restore(RequestFor(save, settled), &safety) == Status::Success);
+    REQUIRE(restorer.Restore(RequestFor(save, settled)) == Status::Success);
     REQUIRE(save.Read("a.bin") == "first");
     REQUIRE(store.VerifyVersion(SaveKey, second) == Status::Success);
 }
@@ -199,7 +203,7 @@ TEST_CASE("CloudSync: two computers that diverged keep both saves", "[cloud_sync
 TEST_CASE("CloudSync: going back is not a conflict", "[cloud_sync][cloud_perte]") {
     TemporarySave save;
     save.Write("a.bin", "old");
-    VersionStore store{save.StoreRoot()};
+    VersionStore store{save.StoreRoot(), "cloud"};
     const auto old = save.Snapshot(store);
     save.Write("a.bin", "bad");
     const auto bad = save.Snapshot(store);
@@ -209,8 +213,7 @@ TEST_CASE("CloudSync: going back is not a conflict", "[cloud_sync][cloud_perte]"
     Hash restored;
     REQUIRE(DeriveVersion(store, request, old, {bad}, &restored) == Status::Success);
     Restorer restorer{store, save.Work()};
-    std::optional<Hash> safety;
-    REQUIRE(restorer.Restore(RequestFor(save, restored), &safety) == Status::Success);
+    REQUIRE(restorer.Restore(RequestFor(save, restored)) == Status::Success);
     save.Write("a.bin", "old, then played");
     const auto next = save.Snapshot(store);
     REQUIRE(store.ListHeads(SaveKey) == std::vector{next});

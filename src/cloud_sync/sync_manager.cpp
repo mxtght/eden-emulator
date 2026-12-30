@@ -12,7 +12,7 @@ using SteadyClock = std::chrono::steady_clock;
 using SystemClock = std::chrono::system_clock;
 
 SyncManager::SyncManager(SyncOptions options_, CloudProvider& provider_)
-    : options{std::move(options_)}, provider{provider_}, store{options.root / "store"},
+    : options{std::move(options_)}, provider{provider_}, store{options.root / "store", options.cloud_folder},
       restorer{store, options.root / "work"}, unrecovered{restorer.Recover()} {
     snapshot_thread = std::jthread{[this](std::stop_token stop) { SnapshotLoop(stop); }};
     upload_thread = std::jthread{[this](std::stop_token stop) { UploadLoop(stop); }};
@@ -217,7 +217,7 @@ void SyncManager::SnapshotLoop(std::stop_token stop) {
 
 void SyncManager::UploadLoop(std::stop_token stop) {
     // Its own instance: a slow network must not prevent recording new versions.
-    VersionStore upload_store{options.root / "store"};
+    VersionStore upload_store{options.root / "store", options.cloud_folder};
     CloudTransfer transfer{upload_store, provider};
     auto retry_delay = options.first_retry;
 
@@ -330,6 +330,7 @@ LaunchPlan SyncManager::PrepareLaunch(std::string_view save_key,
     if (remote.heads.size() == 1 &&
         Compare(local, remote.heads.front(), load) == Relation::RemoteNewer) {
         plan.action = LaunchAction::Update;
+        plan.local = local;
         plan.versions = std::move(remote.heads);
         return plan;
     }
@@ -361,14 +362,8 @@ SyncManager::ApplyResult SyncManager::Update(std::string_view save_key,
             return {.cloud = result.cloud, .local = result.local};
         }
     }
-    const auto request = MakeRequest(save_key, Origin::Safety);
-    std::optional<Hash> safety;
-    const auto status = restorer.Restore({.save_key = request.save_key,
-                                          .version = version,
-                                          .save_directory = directory,
-                                          .device = request.device,
-                                          .created = request.created},
-                                         &safety);
+    const auto status = restorer.Restore(
+        {.save_key = std::string{save_key}, .version = version, .save_directory = directory});
     WakeUploads(0);
     return {.local = status};
 }
@@ -376,6 +371,12 @@ SyncManager::ApplyResult SyncManager::Update(std::string_view save_key,
 SyncManager::ApplyResult SyncManager::Choose(std::string_view save_key,
                                              const std::filesystem::path& directory,
                                              const Hash& chosen, std::vector<Hash> replaced) {
+    {
+        std::scoped_lock lock{sessions_mutex};
+        if (sessions.contains(save_key)) {
+            return {.local = Status::Interrupted};
+        }
+    }
     Hash derived;
     {
         std::scoped_lock lock{store_mutex};
@@ -388,7 +389,7 @@ SyncManager::ApplyResult SyncManager::Choose(std::string_view save_key,
         // What is on the disk is replaced too. Leaving it out would look like a conflict.
         Hash current;
         const auto snapshot =
-            TakeSnapshot(store, directory, MakeRequest(save_key, Origin::Safety), &current);
+            TakeSnapshot(store, directory, MakeRequest(save_key, Origin::Untracked), &current);
         if (snapshot == Status::Success || snapshot == Status::Unchanged) {
             if (!std::ranges::contains(replaced, current)) {
                 replaced.push_back(current);
@@ -402,6 +403,12 @@ SyncManager::ApplyResult SyncManager::Choose(std::string_view save_key,
             std::move(replaced), &derived);
         if (status != Status::Success) {
             return {.local = status};
+        }
+        if (chosen == current) {
+            // The right files are already in place.
+            const auto moved = store.SetHead(save_key, derived);
+            WakeUploads(1);
+            return {.local = moved};
         }
     }
     return Update(save_key, directory, derived);

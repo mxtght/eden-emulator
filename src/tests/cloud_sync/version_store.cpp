@@ -22,7 +22,7 @@ TEST_CASE("CloudSync: a snapshot records the whole directory", "[cloud_sync]") {
     save.Write("slot0/progress.bin", std::string("a\0b\r\n", 5));
     save.Write("é.sav", "");
     fs::create_directories(save.Save() / "empty");
-    VersionStore store{save.StoreRoot()};
+    VersionStore store{save.StoreRoot(), "cloud"};
 
     const auto first = save.Snapshot(store);
     const auto version = store.LoadVersion(SaveKey, first);
@@ -46,7 +46,7 @@ TEST_CASE("CloudSync: a snapshot records the whole directory", "[cloud_sync]") {
 TEST_CASE("CloudSync: a deleted or emptied save is never a version", "[cloud_sync][cloud_perte]") {
     TemporarySave save;
     save.Write("progress.bin", "data");
-    VersionStore store{save.StoreRoot()};
+    VersionStore store{save.StoreRoot(), "cloud"};
     const auto id = save.Snapshot(store);
     Hash other;
 
@@ -68,7 +68,7 @@ TEST_CASE("CloudSync: a deleted or emptied save is never a version", "[cloud_syn
 TEST_CASE("CloudSync: a snapshot disturbed by a write is discarded", "[cloud_sync][cloud_perte]") {
     TemporarySave save;
     save.Write("a.bin", "old");
-    VersionStore store{save.StoreRoot()};
+    VersionStore store{save.StoreRoot(), "cloud"};
     const auto first = save.Snapshot(store);
 
     save.Write("a.bin", "new");
@@ -85,7 +85,7 @@ TEST_CASE("CloudSync: a snapshot disturbed by a write is discarded", "[cloud_syn
 TEST_CASE("CloudSync: a full disk leaves everything intact", "[cloud_sync][cloud_perte]") {
     TemporarySave save;
     save.Write("a.bin", "old");
-    VersionStore store{save.StoreRoot()};
+    VersionStore store{save.StoreRoot(), "cloud"};
     const auto first = save.Snapshot(store);
     save.Write("a.bin", std::string(1000, 'x'));
     save.Write("b.bin", std::string(1000, 'y'));
@@ -96,7 +96,7 @@ TEST_CASE("CloudSync: a full disk leaves everything intact", "[cloud_sync][cloud
     auto status = Status::IoError;
     for (; status != Status::Success; budget += 50) {
         REQUIRE(budget < 10000);
-        VersionStore fresh{save.StoreRoot()};
+        VersionStore fresh{save.StoreRoot(), "cloud"};
         SetWriteBudgetForTesting(budget);
         status = TakeSnapshot(fresh, save.Save(), save.Request(), &id);
         SetWriteBudgetForTesting(std::nullopt);
@@ -110,7 +110,7 @@ TEST_CASE("CloudSync: a full disk leaves everything intact", "[cloud_sync][cloud
         REQUIRE(save.Read("a.bin") == std::string(1000, 'x'));
     }
     REQUIRE(budget > 1000);
-    REQUIRE(VersionStore{save.StoreRoot()}.VerifyVersion(SaveKey, id) == Status::Success);
+    REQUIRE(VersionStore{save.StoreRoot(), "cloud"}.VerifyVersion(SaveKey, id) == Status::Success);
 }
 
 TEST_CASE("CloudSync: damaged data is detected and repaired", "[cloud_sync][cloud_perte]") {
@@ -119,10 +119,10 @@ TEST_CASE("CloudSync: damaged data is detected and repaired", "[cloud_sync][clou
     save.Write("b.bin", "old");
     Hash first;
     {
-        VersionStore store{save.StoreRoot()};
+        VersionStore store{save.StoreRoot(), "cloud"};
         first = save.Snapshot(store);
     }
-    VersionStore store{save.StoreRoot()};
+    VersionStore store{save.StoreRoot(), "cloud"};
 
     SECTION("Blob with the same size") {
         TemporarySave::WriteTo(save.Blob("same"), "evil");
@@ -159,7 +159,7 @@ TEST_CASE("CloudSync: damaged data is detected and repaired", "[cloud_sync][clou
 TEST_CASE("CloudSync: a version is never added before its files", "[cloud_sync][cloud_perte]") {
     TemporarySave save;
     save.Write("a.bin", "data");
-    VersionStore store{save.StoreRoot()};
+    VersionStore store{save.StoreRoot(), "cloud"};
     Version version{.save_key = std::string{SaveKey},
                     .device = "pc1",
                     .contents = save.Current()};
@@ -186,7 +186,18 @@ TEST_CASE("CloudSync: a link in a save is refused", "[cloud_sync][cloud_perte]")
 #else
     fs::create_directory_symlink(target, link);
 #endif
-    VersionStore store{save.StoreRoot()};
+    VersionStore store{save.StoreRoot(), "cloud"};
     Hash id;
     REQUIRE(TakeSnapshot(store, save.Save(), save.Request(), &id) == Status::UnsafePath);
+}
+
+TEST_CASE("CloudSync: another cloud folder needs everything again", "[cloud_sync][cloud_perte]") {
+    TemporarySave save;
+    save.Write("a.bin", "one");
+    VersionStore store{save.StoreRoot(), "cloud"};
+    const auto id = save.Snapshot(store);
+    REQUIRE(store.AddReceipt(SaveKey, id) == Status::Success);
+    REQUIRE(store.ListPending(SaveKey).empty());
+    VersionStore other{save.StoreRoot(), "another"};
+    REQUIRE(other.ListPending(SaveKey) == std::vector{id});
 }

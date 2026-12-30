@@ -33,6 +33,7 @@ constexpr auto Timeout = 10s;
 SyncOptions Options(const TemporarySave& save, std::chrono::milliseconds idle = Never) {
     return {.root = save.root / "sync",
             .device = "pc1",
+            .cloud_folder = "cloud",
             .idle_delay = idle,
             .first_retry = 10ms,
             .last_retry = 50ms};
@@ -255,6 +256,42 @@ TEST_CASE("CloudSync: decisions before a game starts", "[cloud_sync][cloud_perte
         REQUIRE(two.Update(SaveKey, second.Save(), plan.versions.front()).local ==
                 Status::Success);
         REQUIRE(second.Read("a.bin") == "2");
+    }
+    SECTION("The other computer went further, but the user keeps the local save") {
+        play(first, one, "2");
+        plan = two.PrepareLaunch(SaveKey, second.Save());
+        REQUIRE(plan.action == LaunchAction::Update);
+        REQUIRE(plan.local);
+        SECTION("and updates the cloud with it") {
+            result = two.Choose(SaveKey, second.Save(), *plan.local, plan.versions);
+            REQUIRE(result.cloud == CloudStatus::Success);
+            REQUIRE(result.local == Status::Success);
+            REQUIRE(second.Read("a.bin") == "1");
+            REQUIRE(two.PrepareLaunch(SaveKey, second.Save()).action == LaunchAction::Play);
+            REQUIRE(two.WaitForUploads(Timeout));
+            plan = one.PrepareLaunch(SaveKey, first.Save());
+            REQUIRE(plan.action == LaunchAction::Update);
+            REQUIRE(one.Update(SaveKey, first.Save(), plan.versions.front()).local ==
+                    Status::Success);
+            REQUIRE(first.Read("a.bin") == "1");
+        }
+        SECTION("and leaves the cloud alone") {
+            play(second, two, "3");
+            plan = two.PrepareLaunch(SaveKey, second.Save());
+            REQUIRE(plan.action == LaunchAction::Conflict);
+            REQUIRE(plan.versions.size() == 2);
+        }
+        // Whatever the choice, the newer version stays in the cloud.
+        REQUIRE(std::ranges::contains(CloudHistory(cloud, "a.bin"), "2"));
+    }
+    SECTION("The save changes between the question and the answer") {
+        play(first, one, "2");
+        plan = two.PrepareLaunch(SaveKey, second.Save());
+        second.Write("a.bin", "just now");
+        REQUIRE(two.Update(SaveKey, second.Save(), plan.versions.front()).local ==
+                Status::ChangedDuringCopy);
+        REQUIRE(second.Read("a.bin") == "just now");
+        REQUIRE(two.PrepareLaunch(SaveKey, second.Save()).action == LaunchAction::Conflict);
     }
     SECTION("Both went further") {
         const auto chosen_data = GENERATE(std::string{"2"}, std::string{"offline"});

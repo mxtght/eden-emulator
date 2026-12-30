@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <format>
+#include <optional>
 #include <system_error>
 #include <utility>
 
@@ -23,7 +24,7 @@ struct WorkPaths {
     fs::path journal;
     /// Complete and checked once the journal exists.
     fs::path prepared;
-    /// Former save directory. Its contents are in the store too.
+    /// Former save directory, dropped once the new one is in place.
     fs::path replaced;
 };
 
@@ -66,8 +67,24 @@ Status Restorer::Prepare(const Version& version, const fs::path& directory) {
     return written == version.contents ? Status::Success : Status::Corrupted;
 }
 
-Status Restorer::Restore(const RestoreRequest& request, std::optional<Hash>* out_safety) {
-    out_safety->reset();
+Status Restorer::CheckCurrent(const RestoreRequest& request) {
+    Contents current;
+    const auto status = ReadContents(request.save_directory, &current);
+    if (status == Status::EmptySave) {
+        return Status::Success;
+    }
+    if (status != Status::Success) {
+        return status;
+    }
+    std::optional<Hash> head;
+    if (const auto read = store.GetHead(request.save_key, &head); read != Status::Success) {
+        return read;
+    }
+    const auto known = head ? store.LoadVersion(request.save_key, *head) : std::nullopt;
+    return known && known->contents == current ? Status::Success : Status::ChangedDuringCopy;
+}
+
+Status Restorer::Restore(const RestoreRequest& request) {
     const auto interrupted = [this](int step) { return before_step && !before_step(step); };
 
     const auto version = store.LoadVersion(request.save_key, request.version);
@@ -80,20 +97,7 @@ Status Restorer::Restore(const RestoreRequest& request, std::optional<Hash>* out
         return Status::Interrupted;
     }
 
-    Hash safety;
-    switch (const auto status = TakeSnapshot(store, request.save_directory,
-                                             {.save_key = request.save_key,
-                                              .device = request.device,
-                                              .created = request.created,
-                                              .origin = Origin::Safety},
-                                             &safety)) {
-    case Status::Success:
-    case Status::Unchanged:
-        *out_safety = safety;
-        break;
-    case Status::EmptySave:
-        break;
-    default:
+    if (const auto status = CheckCurrent(request); status != Status::Success) {
         return status;
     }
 
@@ -120,6 +124,12 @@ Status Restorer::Restore(const RestoreRequest& request, std::optional<Hash>* out
 
     if (interrupted(2)) {
         return Status::Interrupted;
+    }
+    // Preparing took time. Look again, as late as possible.
+    if (const auto status = CheckCurrent(request); status != Status::Success) {
+        static_cast<void>(Remove(paths.journal));
+        static_cast<void>(Remove(work));
+        return status;
     }
     if (Exists(request.save_directory)) {
         if (!RenameDurable(request.save_directory, paths.replaced)) {

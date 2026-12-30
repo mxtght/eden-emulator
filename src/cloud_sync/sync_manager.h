@@ -107,7 +107,8 @@ struct LaunchPlan {
     LaunchAction action{};
     /// Update, OfferRestore: the only entry is the version to use. Conflict: the choices.
     std::vector<Hash> versions;
-    /// Conflict: the entry of versions found on this computer.
+    /// Update, Conflict: the version found on this computer. A conflict also lists it in versions,
+    /// unless one of them already contains it.
     std::optional<Hash> local;
     Status error{Status::Success};
 };
@@ -116,6 +117,8 @@ struct SyncOptions {
     /// Store and work directory. On the same volume as the saves, outside of them.
     std::filesystem::path root;
     std::string device;
+    /// Identifies the folder used in the cloud, see VersionStore.
+    std::string cloud_folder;
     /// A game that stops writing for this long without committing is recorded anyway.
     std::chrono::milliseconds idle_delay{5000};
     std::chrono::milliseconds first_retry{5000};
@@ -161,12 +164,15 @@ public:
         Status local{Status::Success};
     };
 
-    /// Puts a newer version in place, downloading it if needed.
+    /// Puts a newer version in place, downloading it if needed. The current save is replaced without
+    /// any copy: the user must have been told. Refused with ChangedDuringCopy when it holds progress
+    /// recorded nowhere: call PrepareLaunch again.
     [[nodiscard]] ApplyResult Update(std::string_view save_key,
                                      const std::filesystem::path& directory, const Hash& version);
 
-    /// Settles a conflict, or goes back to an older version. The versions in replaced and the
-    /// current save stay available, but are seen as older from now on.
+    /// Settles a conflict, goes back to an older version, or makes the local version win over a newer
+    /// one. The versions in replaced and the current save stay available, but are seen as older from
+    /// now on.
     [[nodiscard]] ApplyResult Choose(std::string_view save_key,
                                      const std::filesystem::path& directory, const Hash& chosen,
                                      std::vector<Hash> replaced);

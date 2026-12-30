@@ -22,7 +22,6 @@ constexpr std::array OriginNames{
     std::pair{Origin::Idle, std::string_view{"idle"}},
     std::pair{Origin::Shutdown, std::string_view{"shutdown"}},
     std::pair{Origin::Untracked, std::string_view{"untracked"}},
-    std::pair{Origin::Safety, std::string_view{"safety"}},
     std::pair{Origin::Restore, std::string_view{"restore"}},
     std::pair{Origin::Merge, std::string_view{"merge"}},
 };

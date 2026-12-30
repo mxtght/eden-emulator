@@ -24,7 +24,12 @@ bool Matches(const fs::path& path, const FileDigest& expected) {
 
 } // Anonymous namespace
 
-VersionStore::VersionStore(fs::path root_) : root{std::move(root_)} {}
+VersionStore::VersionStore(fs::path root_, std::string cloud_folder_)
+    : root{std::move(root_)}, cloud_folder{std::move(cloud_folder_)} {}
+
+fs::path VersionStore::SentPath(std::string_view save_key) const {
+    return SavePath(save_key) / "sent" / cloud_folder;
+}
 
 fs::path VersionStore::BlobPath(const Hash& hash) const {
     return root / "blobs" / hash.substr(0, 2) / hash;
@@ -164,13 +169,13 @@ Status VersionStore::AddReceipt(std::string_view save_key, const Hash& id) {
     if (!IsSaveKey(save_key) || !IsHash(id)) {
         return Status::UnsafePath;
     }
-    return WriteFileAtomic(SavePath(save_key) / "sent" / id, id);
+    return WriteFileAtomic(SentPath(save_key) / id, id);
 }
 
 bool VersionStore::HasReceipt(std::string_view save_key, const Hash& id) const {
     // Uploading once more is harmless, forgetting to is not: only an intact receipt counts.
     return IsSaveKey(save_key) && IsHash(id) &&
-           ReadSmallFile(SavePath(save_key) / "sent" / id, id.size()) == id;
+           ReadSmallFile(SentPath(save_key) / id, id.size()) == id;
 }
 
 std::vector<Hash> VersionStore::ListPending(std::string_view save_key) const {

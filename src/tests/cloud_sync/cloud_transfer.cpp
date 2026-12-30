@@ -44,12 +44,9 @@ void RequireCompleteCloud(const FakeCloud& cloud) {
 
 Status RestoreInto(const TemporarySave& computer, VersionStore& store, const Hash& id) {
     Restorer restorer{store, computer.Work()};
-    std::optional<Hash> safety;
     return restorer.Restore({.save_key = std::string{SaveKey},
                              .version = id,
-                             .save_directory = computer.Save(),
-                             .device = "pc2"},
-                            &safety);
+                             .save_directory = computer.Save()});
 }
 
 } // Anonymous namespace
@@ -65,7 +62,7 @@ TEST_CASE("CloudSync: a destroyed computer loses nothing that was sent",
         destroyed.Write("slot0/é.sav", std::string(700000, 'z'));
         destroyed.Write("zero.bin", "");
         fs::create_directories(destroyed.Save() / "empty");
-        VersionStore store{destroyed.StoreRoot()};
+        VersionStore store{destroyed.StoreRoot(), "cloud"};
         id = destroyed.Snapshot(store);
         expected = destroyed.Current();
         const auto result = CloudTransfer{store, cloud}.UploadPending(SaveKey);
@@ -76,7 +73,7 @@ TEST_CASE("CloudSync: a destroyed computer loses nothing that was sent",
     }
 
     TemporarySave fresh;
-    VersionStore store{fresh.StoreRoot()};
+    VersionStore store{fresh.StoreRoot(), "cloud"};
     CloudTransfer transfer{store, cloud};
     CloudTransfer::RemoteState remote;
     REQUIRE(transfer.FetchHistory(SaveKey, &remote) == CloudStatus::Success);
@@ -99,7 +96,7 @@ TEST_CASE("CloudSync: an interrupted upload resumes", "[cloud_sync][cloud_perte]
     cloud.answer_lost = answer_lost;
     std::vector<Hash> ids;
     {
-        VersionStore store{save.StoreRoot()};
+        VersionStore store{save.StoreRoot(), "cloud"};
         for (int i = 0; i < 4; ++i) {
             save.Write("a.bin", "version " + std::to_string(i));
             save.Write("b" + std::to_string(i) + ".bin", std::to_string(i));
@@ -112,12 +109,12 @@ TEST_CASE("CloudSync: an interrupted upload resumes", "[cloud_sync][cloud_perte]
     CloudStatus status = CloudStatus::Unavailable;
     for (int attempt = 0; status != CloudStatus::Success; ++attempt) {
         REQUIRE(attempt < 100);
-        VersionStore store{save.StoreRoot()};
+        VersionStore store{save.StoreRoot(), "cloud"};
         cloud.calls_before_failure = attempt % 5;
         status = CloudTransfer{store, cloud}.UploadPending(SaveKey).cloud;
         RequireCompleteCloud(cloud);
     }
-    VersionStore store{save.StoreRoot()};
+    VersionStore store{save.StoreRoot(), "cloud"};
     REQUIRE(store.ListPending(SaveKey).empty());
     REQUIRE(std::ranges::count_if(cloud.objects, [](const auto& object) {
                 return object.first.starts_with("saves/");
@@ -137,7 +134,7 @@ TEST_CASE("CloudSync: a single failed call never publishes an incomplete version
     INFO("call " << failed_call);
     TemporarySave save;
     FakeCloud cloud;
-    VersionStore store{save.StoreRoot()};
+    VersionStore store{save.StoreRoot(), "cloud"};
     for (const auto* data : {"1", "2"}) {
         save.Write("a.bin", std::string{"a"} + data);
         save.Write("b.bin", std::string{"b"} + data);
@@ -160,7 +157,7 @@ TEST_CASE("CloudSync: unchanged files are sent once", "[cloud_sync]") {
     FakeCloud cloud;
     save.Write("big.bin", std::string(100000, 'x'));
     save.Write("small.bin", "1");
-    VersionStore store{save.StoreRoot()};
+    VersionStore store{save.StoreRoot(), "cloud"};
     CloudTransfer transfer{store, cloud};
     static_cast<void>(save.Snapshot(store));
     REQUIRE(transfer.UploadPending(SaveKey).uploaded == 1);
@@ -177,13 +174,13 @@ TEST_CASE("CloudSync: a damaged local version does not block the others",
     FakeCloud cloud;
     save.Write("a.bin", "one");
     {
-        VersionStore store{save.StoreRoot()};
+        VersionStore store{save.StoreRoot(), "cloud"};
         static_cast<void>(save.Snapshot(store));
         save.Write("a.bin", "two");
         static_cast<void>(save.Snapshot(store));
     }
     TemporarySave::WriteTo(save.Blob("one"), "bad");
-    VersionStore store{save.StoreRoot()};
+    VersionStore store{save.StoreRoot(), "cloud"};
     const auto result = CloudTransfer{store, cloud}.UploadPending(SaveKey);
     REQUIRE(result.cloud == CloudStatus::Success);
     REQUIRE(result.local == Status::Corrupted);
@@ -195,11 +192,11 @@ TEST_CASE("CloudSync: a damaged receipt causes a new upload", "[cloud_sync][clou
     TemporarySave save;
     FakeCloud cloud;
     save.Write("a.bin", "one");
-    VersionStore store{save.StoreRoot()};
+    VersionStore store{save.StoreRoot(), "cloud"};
     const auto id = save.Snapshot(store);
     CloudTransfer transfer{store, cloud};
     REQUIRE(transfer.UploadPending(SaveKey).uploaded == 1);
-    TemporarySave::WriteTo(save.StoreRoot() / "saves" / SaveKey / "sent" / id, "");
+    TemporarySave::WriteTo(save.StoreRoot() / "saves" / SaveKey / "sent" / "cloud" / id, "");
     REQUIRE(transfer.UploadPending(SaveKey).uploaded == 1);
 }
 
@@ -211,7 +208,7 @@ TEST_CASE("CloudSync: a failed download changes nothing", "[cloud_sync][cloud_pe
     first.Write("b.bin", "bbbb");
     Hash id;
     {
-        VersionStore store{first.StoreRoot()};
+        VersionStore store{first.StoreRoot(), "cloud"};
         id = first.Snapshot(store);
         REQUIRE(CloudTransfer{store, cloud}.UploadPending(SaveKey).uploaded == 1);
     }
@@ -220,7 +217,7 @@ TEST_CASE("CloudSync: a failed download changes nothing", "[cloud_sync][cloud_pe
     SECTION("Network cut at each call") {
         for (int calls = 0; calls < 3; ++calls) {
             TemporarySave computer;
-            VersionStore store{computer.StoreRoot()};
+            VersionStore store{computer.StoreRoot(), "cloud"};
             cloud.calls_before_failure = calls;
             REQUIRE(CloudTransfer{store, cloud}.Download(SaveKey, id).cloud ==
                     CloudStatus::Unavailable);
@@ -235,18 +232,20 @@ TEST_CASE("CloudSync: a failed download changes nothing", "[cloud_sync][cloud_pe
     }
     SECTION("Damaged file") {
         cloud.objects["blobs/" + *HashBytes("bbbb")] = "evil";
-        VersionStore store{second.StoreRoot()};
+        VersionStore store{second.StoreRoot(), "cloud"};
         REQUIRE(CloudTransfer{store, cloud}.Download(SaveKey, id).local == Status::Corrupted);
         REQUIRE(store.ListVersions(SaveKey).empty());
+        // Even once the current save is recorded, and could be replaced.
+        static_cast<void>(second.Snapshot(store));
         REQUIRE(RestoreInto(second, store, id) == Status::NotFound);
     }
     SECTION("File larger than announced") {
         cloud.objects["blobs/" + *HashBytes("bbbb")] = std::string(1000, 'b');
-        VersionStore store{second.StoreRoot()};
+        VersionStore store{second.StoreRoot(), "cloud"};
         REQUIRE(CloudTransfer{store, cloud}.Download(SaveKey, id).cloud == CloudStatus::NotFound);
     }
     SECTION("Full disk") {
-        VersionStore store{second.StoreRoot()};
+        VersionStore store{second.StoreRoot(), "cloud"};
         SetWriteBudgetForTesting(5);
         const auto result = CloudTransfer{store, cloud}.Download(SaveKey, id);
         SetWriteBudgetForTesting(std::nullopt);
@@ -261,7 +260,7 @@ TEST_CASE("CloudSync: damaged or hostile remote versions are skipped",
     TemporarySave save;
     FakeCloud cloud;
     save.Write("a.bin", "good");
-    VersionStore store{save.StoreRoot()};
+    VersionStore store{save.StoreRoot(), "cloud"};
     const auto id = save.Snapshot(store);
     CloudTransfer transfer{store, cloud};
     REQUIRE(transfer.UploadPending(SaveKey).uploaded == 1);
@@ -291,8 +290,8 @@ TEST_CASE("CloudSync: a computer that lags behind sees a newer save",
     TemporarySave first;
     TemporarySave second;
     FakeCloud cloud;
-    VersionStore store1{first.StoreRoot()};
-    VersionStore store2{second.StoreRoot()};
+    VersionStore store1{first.StoreRoot(), "cloud"};
+    VersionStore store2{second.StoreRoot(), "cloud"};
     CloudTransfer transfer1{store1, cloud};
     CloudTransfer transfer2{store2, cloud};
     first.Write("a.bin", "one");

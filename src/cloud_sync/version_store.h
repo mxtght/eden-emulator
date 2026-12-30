@@ -24,7 +24,7 @@ inline constexpr std::uint64_t MaxVersionSize = 64 * 1024 * 1024;
 ///   blobs/<2 first characters>/<hash>   file contents, shared between versions
 ///   saves/<save key>/versions/<hash>    serialized versions
 ///   saves/<save key>/history/<hash>     remote versions whose files were not downloaded
-///   saves/<save key>/sent/<hash>        receipts: this version is in the cloud
+///   saves/<save key>/sent/<cloud folder>/<hash>  receipts: this version is in that folder
 ///   saves/<save key>/head               version the save directory was last known to hold
 ///
 /// A version is written after everything it refers to: those in versions/ are always complete.
@@ -32,7 +32,9 @@ inline constexpr std::uint64_t MaxVersionSize = 64 * 1024 * 1024;
 /// Several instances may share a root within a process: files only ever appear complete.
 class VersionStore {
 public:
-    explicit VersionStore(std::filesystem::path root);
+    /// Receipts only count for the cloud folder they were written for: after moving to another one,
+    /// everything is sent again. cloud_folder follows the rules of save keys.
+    explicit VersionStore(std::filesystem::path root, std::string cloud_folder);
 
     /// Stores a file whose contents must match expected, else returns ChangedDuringCopy.
     [[nodiscard]] Status AddBlob(const std::filesystem::path& source, const FileDigest& expected);
@@ -85,8 +87,10 @@ public:
 private:
     std::filesystem::path BlobPath(const Hash& hash) const;
     std::filesystem::path SavePath(std::string_view save_key) const;
+    std::filesystem::path SentPath(std::string_view save_key) const;
 
     std::filesystem::path root;
+    std::string cloud_folder;
     /// Blobs whose contents were already checked, to read each of them only once per session.
     std::unordered_set<Hash> verified;
 };

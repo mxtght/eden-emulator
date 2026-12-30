@@ -39,7 +39,6 @@ enum class Origin {
     Idle,      ///< The game stopped writing without committing.
     Shutdown,  ///< Emulation stopped.
     Untracked, ///< Found modified outside of a tracked session, e.g. after a crash.
-    Safety,    ///< Taken right before the save was replaced.
     Restore,   ///< The user went back to an older version.
     Merge,     ///< The user settled a conflict.
 };

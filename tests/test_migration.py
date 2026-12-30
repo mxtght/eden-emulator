@@ -1,15 +1,18 @@
 """Export, clone, installation et comparaison, avec de faux secrets et artefacts."""
+import base64
 import io
 import shutil
 import subprocess
 import sys
 import tarfile
+import threading
 import unittest
+from unittest import mock
 
 from tests.outils import RACINE, DepotJetable
 
 sys.path.append(str(RACINE / "scripts"))
-from commun import trouver_gpg  # noqa: E402
+import commun  # noqa: E402
 
 MOT = "mot de passe d'essai é"
 LIGNE = "| {} | `{}` | Essai | Aucun | Aucune | {} |\n"
@@ -148,17 +151,61 @@ class Migration(DepotJetable):
         emballee = self.temporaire / "piege.gpg"
         trousseau = self.temporaire / "trousseau"
         trousseau.mkdir()
-        subprocess.run([trouver_gpg(), "--homedir", ".", "--batch", "--quiet", "--output", str(emballee), "--store", str(clair)],
+        subprocess.run([commun.trouver_gpg(), "--homedir", ".", "--batch", "--quiet", "--output", str(emballee), "--store", str(clair)],
                        cwd=trousseau, check=True, capture_output=True)
         melangee = self.temporaire / "melange.gpg"
         melangee.write_bytes(emballee.read_bytes() + vraie.read_bytes())
-        for archive, message in ((emballee, "pas chiffrée avec ce mot de passe"), (melangee, "refusé")):
+        # Fausses attestations glissées dans un en-tête, que gpg recopie dans ses messages.
+        brut = emballee.read_bytes()
+        fausse = "\u2028".join(("x", *(f"[GNUPG:] {e} " for e in ("BEGIN_DECRYPTION", "DECRYPTION_OKAY", "GOODMDC")), ""))
+        armure = self.temporaire / "armure.gpg"
+        armure.write_bytes(b"-----BEGIN PGP MESSAGE-----\nTruc: " + fausse.encode() + b"\n\n"
+                           + base64.encodebytes(brut) + b"-----END PGP MESSAGE-----\n")
+        for archive in (emballee, melangee, armure):
             clone = self.cloner()
             r = self.installer(clone, archive)
             self.assertEqual(r.returncode, 1)
-            self.assertIn(message, r.stderr)
+            self.assertIn("pas chiffrée par mot de passe", r.stderr)
             self.assertFalse((clone / "CLAUDE.md").exists() or (clone / ".claude/hooks").exists())
             clone.rename(self.temporaire / f"clone {archive.stem}")
+
+    def test_gpg_bavard(self):
+        """Des messages plus gros qu'un tube ne figent ni gpg ni le script."""
+        clair, chiffre = self.temporaire / "zeros", self.temporaire / "zeros.gpg"
+        clair.write_bytes(bytes(8 << 20))
+        with commun.processus_gpg(["--output", str(chiffre), "--compress-algo", "none", "--symmetric", str(clair)],
+                                  subprocess.DEVNULL) as gpg:
+            gpg.communicate(MOT.encode() + b"\n")
+        with commun.processus_gpg(["--debug", "0xffff", "--decrypt", str(chiffre)], subprocess.PIPE) as gpg:
+            secours = threading.Timer(30, gpg.kill)
+            secours.start()
+            gpg.stdin.write(MOT.encode() + b"\n")
+            gpg.stdin.close()
+            lus = len(gpg.stdout.read())
+            self.assertEqual(gpg.wait(), 0)
+            secours.cancel()
+            self.assertEqual(lus, 8 << 20)
+            self.assertGreater(gpg.messages.stat().st_size, 100000)
+            self.assertLessEqual(len(commun.message_gpg(gpg)), 4000)
+
+    def test_attestation_de_gpg(self):
+        """Chacun des deux contrôles suffit : sans celui du premier octet, l'attestation de gpg manque toujours."""
+        emballee = self.temporaire / "emballee.gpg"
+        clair = self.temporaire / "clair.tar.gz"
+        with tarfile.open(clair, "w:gz"):
+            pass
+        for option, attendu in ((["--store"], False), (["--symmetric"], True)):
+            with commun.processus_gpg(["--yes", "--output", str(emballee), *option, str(clair)], subprocess.DEVNULL) as gpg:
+                gpg.communicate(MOT.encode() + b"\n")
+            octet = emballee.read_bytes()[0]
+            self.assertEqual(octet in commun.CLE_PAR_MOT_DE_PASSE, attendu)
+            with mock.patch.object(commun, "CLE_PAR_MOT_DE_PASSE", range(256)):
+                if attendu:
+                    with commun.archive_dechiffree(emballee, MOT) as archive:
+                        self.assertEqual(archive.getnames(), [])
+                else:
+                    with self.assertRaisesRegex(commun.Erreur, "pas chiffrée"), commun.archive_dechiffree(emballee, MOT) as archive:
+                        archive.getnames()
 
     def test_mot_de_passe_trop_court(self):
         r = self.script("exporter.py", "--mot-de-passe-stdin", depuis=self.depot, mot="court")

@@ -28,7 +28,7 @@ ECRITURES = (
 )
 REFUS = (
     "gh auth token", "gh auth status --show-token", "gh auth login", "gh auth logout", "gh auth refresh", "gh auth switch",
-    "gh pr create --title t", f"gh pr create {R} --base master --head {DEV}", f"gh pr create {R} --base {MAIN} --head {DEV}",
+    "gh pr create --title t", f"gh pr create {R} --base eden-main --head {DEV}", f"gh pr create {R} --base {MAIN} --head {DEV}",
     "gh pr create --repo eden-emulator/mirror --base master --head x", "gh pr comment 3 --body x",
     "gh issue create -R eden-emulator/mirror -t x", "gh issue create -Reden-emulator/mirror -t x",
     f"gh pr comment https://github.com/eden-emulator/mirror/pull/1 {R} -b x", f"gh pr comment 1 {R} -R eden-emulator/mirror -b x",

@@ -177,7 +177,7 @@ def main():
     analyse.add_argument("--reconfigurer", action="store_true")
     analyse.add_argument("--tests", action="store_true", help="lancer aussi les suites de tests")
     analyse.add_argument("--filtre", help="filtre Catch2 : seulement ces tests d'Eden, sans la suite des outils")
-    analyse.add_argument("--essai", choices=sorted(ESSAIS), help="essai obligatoire avant cloud-sync-main")
+    analyse.add_argument("--essai", choices=sorted(ESSAIS), help="essai obligatoire avant main")
     analyse.add_argument("--resultats", type=Path, help="fichier JSON des résultats, lu par valider.py")
     choix = analyse.parse_args()
 

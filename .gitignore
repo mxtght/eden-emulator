@@ -69,9 +69,10 @@ vulkansdk*.exe
 externals/generated
 
 # --- Fork : environnement de travail ---
-# Espaces de travail et réglages propres au poste
-.claude/worktrees/
-.claude/settings.local.json
+# Espaces de travail, réglages et règles des sessions : transportés par scripts/exporter.py
+/.claude/
+/CLAUDE.md
+/CLAUDE.local.md
 
 # Secrets : seuls l'inventaire et le modèle vide sont versionnés
 /Secrets/*

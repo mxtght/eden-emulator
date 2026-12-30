@@ -13,7 +13,7 @@ class Revision(unittest.TestCase):
     def test_revision(self):
         verifier = creer_installateur.verifier_revision
         verifier(b"..0123456789-agent/x..", COMMIT, "0.1.0-essai1")
-        verifier(b"..0123456789-cloud-sync-main..", COMMIT, "0.1.0")
+        verifier(b"..0123456789-main..", COMMIT, "0.1.0")
         for contenu, version in ((b"..aaaaaaaaaa-agent/x..", "0.1.0-essai1"), (b"..0123456789-agent/x..", "0.1.0")):
             with self.assertRaises(creer_installateur.Refus):
                 verifier(contenu, COMMIT, version)

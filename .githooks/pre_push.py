@@ -1,4 +1,4 @@
-"""Hook pre-push : seul le fork, seules les quatre branches, et cloud-sync-* seulement si validées."""
+"""Hook pre-push : seul le fork, seules les quatre branches, et les nôtres seulement si validées."""
 import re
 import subprocess
 import sys
@@ -10,8 +10,8 @@ sys.path.append(str(Path(__file__).resolve().parents[1] / "scripts"))
 from commun import git, git_souple, preparer_sorties  # noqa: E402
 from commit_msg import mention  # noqa: E402
 from personnel import NOREPLY, ListeAbsente, contenu_personnel, donnee_personnelle, noms_du_poste  # noqa: E402
-from pre_commit import FICHIERS_SECRETS, type_de_secret  # noqa: E402
-from validation import DEV, FORK, MAIN, TEST, URL_EDEN, Refus, est_ancetre, verifier_dev  # noqa: E402
+from pre_commit import FICHIERS_SECRETS, INTERNES, type_de_secret  # noqa: E402
+from validation import COPIE_EDEN, DEV, FORK, MAIN, TEST, URL_EDEN, Refus, est_ancetre, verifier_dev  # noqa: E402
 
 URLS = {f"https://github.com/{FORK}{fin}" for fin in ("", ".git")} | {f"git@github.com:{FORK}.git"}
 ZERO = re.compile(r"^0+$")
@@ -49,6 +49,7 @@ def controler_commits(sha):
                 raise Refus(f"commit {court} : nom de fichier illisible, contenu impossible à contrôler.")
             interdit = fichier.lower().startswith(("secrets/", "artefact/")) and fichier not in (
                 "Secrets/README.md", "Secrets/.env.example", "Artefact/README.md")
+            interdit = interdit or INTERNES.match(fichier)
             if interdit or FICHIERS_SECRETS.search(fichier):
                 raise Refus(f"commit {court} : fichier interdit {fichier}.")
         for fichier in filter(None, git(*lister, commit).decode("utf-8", "replace").split("\0")):
@@ -79,8 +80,8 @@ def controler_commits(sha):
 
 def controler(ref_locale, sha, ref_distante, sha_distant):
     branche = ref_distante[len("refs/heads/"):] if ref_distante.startswith("refs/heads/") else None
-    if branche not in ("master", DEV, TEST, MAIN):
-        raise Refus(f"{ref_distante} n'est pas publiable. Seules master et cloud-sync-dev/test/main le sont.")
+    if branche not in (COPIE_EDEN, MAIN, DEV, TEST):
+        raise Refus(f"{ref_distante} n'est pas publiable. Seules {COPIE_EDEN}, {MAIN}, {DEV} et {TEST} le sont.")
     if ZERO.match(sha):
         raise Refus(f"suppression de {branche} interdite.")
     creation = bool(ZERO.match(sha_distant))
@@ -89,9 +90,9 @@ def controler(ref_locale, sha, ref_distante, sha_distant):
             raise Refus(f"{branche} a avancé sur le fork : lancer git fetch origin, puis fusionner.")
         if not est_ancetre(".", sha_distant, sha):
             raise Refus(f"push forcé interdit sur {branche} : il effacerait des commits publiés.")
-    if branche == "master":
+    if branche == COPIE_EDEN:
         if not est_ancetre(".", sha, master_eden()):
-            raise Refus("master doit rester une copie exacte d'Eden : ce commit n'en vient pas.")
+            raise Refus(f"{COPIE_EDEN} doit rester une copie exacte d'Eden : ce commit n'en vient pas.")
         return "commit d'Eden"
     if branche in (TEST, MAIN):
         if not creation:

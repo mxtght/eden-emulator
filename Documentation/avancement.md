@@ -6,7 +6,7 @@
 
 - Environnement : règles, hooks, scripts de migration.
 - Dépôt raccordé au fork : historique d'initialisation sauvegardé (`Artefact/archives/`, branche locale `archive/init`), commits reportés sur `cloud-sync-dev` avec l'adresse `noreply`.
-- Étape 1 : garde-fous testés, trois branches `cloud-sync-*` publiées.
+- Étape 1 : garde-fous testés, branches publiées. Réorganisées ensuite : `eden-main`, `main`, `cloud-sync-dev`, `cloud-sync-test`.
 - Étape 3 : [conception](conception-cloud-sync.md) et skill `eden-save-sync`.
 - Outils de compilation : `scripts/outils.py`, `scripts/compiler.py`.
 - Skills tiers copiés dans `.claude/skills/` : `systematic-debugging`, `test-driven-development`, `verification-before-completion`, `qt-cpp-review` ([détails](skills-tiers.md)).
@@ -17,14 +17,14 @@
 ## En cours
 
 - Étape 5 : validation vers `cloud-sync-test`. Vingt et une versions ont été refusées en relecture (`ff5b8864ec`, `99fb354152`, puis `41f9fe2818`, `992bae068d`, `8a0053ae8d` et `b62464ba91` pour les seuls hooks, enfin `1450491d4d`, `d076ff3af6`, `1ad26ee579`, `eac18b3de8`, `00263fadde`, `85e08c7d09`, `dffff88fb9`, `834fce5d4c`, `26bcde8469`, `19beafa74b`, `95f85d3289`, `965d6b17c7`, `6807cb97a8`, `6b3e7ba614` et `27de80af77`) ; les défauts sont corrigés avec un test chacun, sauf ceux des fenêtres, essayés à la main, et le lien vers un autre disque, non essayé ([journal](journal/2026-12-30_0744_corrections-premiere-relecture.md)). La validation recommence depuis le début.
-- Installateur : fabriqué et essayé dans un dossier d'essai (installation, mise à jour, refus, lancement, désinstallation). Reste l'essai sur un Windows sans outil de développement, puis la fabrication depuis `cloud-sync-main` ([journal](journal/2026-12-30_1215_installateur-et-verrou.md)).
+- Installateur : fabriqué et essayé dans un dossier d'essai (installation, mise à jour, refus, lancement, désinstallation). Reste l'essai sur un Windows sans outil de développement, puis la fabrication depuis `main` ([journal](journal/2026-12-30_1215_installateur-et-verrou.md)).
 
 ## À faire
 
 - Essais réels : Backblaze réussi avec le moteur seul, sans et avec chiffrement ([journal](journal/2026-12-30_1540_relecture-834fce5d4c.md)). OneDrive réussi aussi, avec chiffrement ([journal](journal/2026-12-30_1605_onedrive-et-fenetres.md)). Restent, avec le propriétaire : un vrai jeu qui sauvegarde pendant la partie ; l'écran de connexion Microsoft vu depuis un autre compte.
 - Prévenir le propriétaire quand la clé et le bucket d'essai ne servent plus : il les supprimera lui-même.
 - Corriger `qt_review_lint.py --diff` sous Windows, avec un test, ou garder la commande de remplacement.
-- Étape 6 : validation, fusion vers `cloud-sync-main`.
+- Étape 6 : validation, fusion vers `main`.
 
 ## Limites connues
 

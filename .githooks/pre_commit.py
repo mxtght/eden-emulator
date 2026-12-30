@@ -6,6 +6,8 @@ import sys
 from commun import commit_eden, fusion_en_cours, git, preparer_sorties, refuser
 from personnel import ListeAbsente, contenu_personnel, donnee_personnelle, noms_du_poste
 
+# Réglages et règles des sessions de travail : propres au poste, transportés par l'export.
+INTERNES = re.compile(r"^(?:\.claude/|CLAUDE(?:\.local)?\.md$)", re.I)
 EXCEPTIONS = {"Secrets/README.md", "Secrets/.env.example", "Artefact/README.md"}
 DOSSIER_JOURNAL = "Documentation/journal/"
 JOURNAL = re.compile(r"^Documentation/journal/\d{4}-\d{2}-\d{2}_\d{4}_[^/\s]+\.md$")
@@ -84,7 +86,8 @@ def controler(changements, fusion):
     noms = noms_du_poste()
 
     for chemin in presents:
-        if chemin.lower().startswith(("secrets/", "artefact/")) and chemin not in EXCEPTIONS:
+        reserve = chemin.lower().startswith(("secrets/", "artefact/")) and chemin not in EXCEPTIONS
+        if reserve or INTERNES.match(chemin):
             problemes.append(f"{chemin} : contenu réservé au poste. Le retirer avec « git rm --cached ».")
             continue
         eden = version_eden(chemin)

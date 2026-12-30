@@ -14,17 +14,18 @@ from pathlib import Path
 FORK = "mxtght/eden-emulator"
 URL_FORK = f"https://github.com/{FORK}.git"
 URL_EDEN = "https://github.com/eden-emulator/mirror.git"
-DEV, TEST, MAIN = "cloud-sync-dev", "cloud-sync-test", "cloud-sync-main"
+# Copie exacte d'Eden, version fiable, puis intégration et version candidate, qui partent de la version fiable.
+COPIE_EDEN, MAIN, DEV, TEST = "eden-main", "main", "cloud-sync-dev", "cloud-sync-test"
 # Cible d'une PR : branche dont elle doit provenir.
 PROVENANCE = {TEST: DEV, MAIN: TEST}
 REFERENCE = "Documentation/reference/tests.json"
 CLE = "Secrets/validation.key"
 ESSAIS_MAIN = ("perte_donnees", "restauration")
 
-DOCUMENTATION = re.compile(r"^(?:Documentation/|CLAUDE\.md$)")
+DOCUMENTATION = re.compile(r"^Documentation/")
 A_NOUS = re.compile(
-    r"^(?:Documentation/|Secrets/|Artefact/|scripts/|tests/|\.claude/|\.githooks/"
-    r"|CLAUDE\.md$|\.gitignore$|\.gitattributes$|\.worktreeinclude$)"
+    r"^(?:Documentation/|Secrets/|Artefact/|scripts/|tests/|\.githooks/"
+    r"|\.gitignore$|\.gitattributes$|\.worktreeinclude$)"
 )
 
 

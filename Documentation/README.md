@@ -6,12 +6,20 @@ Point d'entrée du projet. Les règles de travail sont dans [`CLAUDE.md`](../CLA
 
 Le projet ajoute à Eden une synchronisation des sauvegardes dans le cloud. L'avancement est dans [`avancement.md`](avancement.md), la conception dans [`conception-cloud-sync.md`](conception-cloud-sync.md).
 
-Dépôt distant : [`mxtght/eden-emulator`](https://github.com/mxtght/eden-emulator), public. Les branches `cloud-sync-*` y sont publiées ; les branches de travail et `archive/init` restent locales.
+Dépôt distant : [`mxtght/eden-emulator`](https://github.com/mxtght/eden-emulator), public. Les branches de travail et `archive/init` restent locales.
+
+| Branche publiée | Rôle |
+| --- | --- |
+| `eden-main` | Copie exacte d'Eden |
+| `main` | Version fiable et releases, branche par défaut, basée sur `eden-main` |
+| `cloud-sync-dev`, `cloud-sync-test` | Intégration, puis version candidate, parties de `main` |
+
+Une mise à jour d'Eden passe par `eden-main`, `cloud-sync-dev`, `cloud-sync-test`, puis `main`.
 
 ## Architecture
 
 - `.githooks/` : contrôles exécutés par Git à chaque commit. Fonctionnent quel que soit l'outil utilisé.
-- `.claude/settings.json` et `.claude/hooks/` : réglages et contrôles des sessions de travail.
+- `.claude/settings.json` et `.claude/hooks/` : réglages et contrôles des sessions de travail. Comme `CLAUDE.md`, présents sur le poste seulement.
 - `.claude/skills/` : skills copiés de dépôts tiers. Origine, licences et modifications : [`skills-tiers.md`](skills-tiers.md).
 - `scripts/lancer-python.sh` : trouve Python 3.9+ pour tous les hooks ; bloque s'il est absent.
 - `scripts/exporter.py`, `scripts/installer.py` : migration.
@@ -43,6 +51,7 @@ Vérifié sur Windows 11 seulement. macOS et Linux sont prévus mais non testés
 | --- | --- |
 | Contenu de `Secrets/` (sauf `README.md` et `.env.example`) | Archive d'export chiffrée |
 | Contenu d'`Artefact/` (sauf `README.md`) | Archive d'export chiffrée, sans `Artefact/exports/` |
+| `CLAUDE.md`, `.claude/settings.json`, `.claude/hooks/`, `.claude/skills/` | Archive d'export chiffrée. Sans eux, les contrôles de session ne tournent pas |
 | Commits non poussés et autres branches locales | Les pousser, ou utiliser un bundle (ci-dessous) |
 | `core.hooksPath` | Rétabli par `scripts/installer.py` |
 | Identité Git | À configurer sur le nouveau poste, avec l'adresse `noreply` de GitHub |
@@ -110,9 +119,10 @@ icacls "Artefact\sauvegardes-eden" /remove:d "*S-1-1-0"
 
 ## Hooks : points à connaître
 
-- Dans l'application de bureau, une session en worktree charge les hooks de session **du dossier principal**. Une modification de `.claude/` n'y prend effet qu'après fusion. En ligne de commande avec `--worktree`, ce sont ceux du worktree.
+- Dans l'application de bureau, une session en worktree charge les hooks de session **du dossier principal**. Une modification de `.claude/` n'y prend effet qu'une fois recopiée dans le dossier principal. En ligne de commande avec `--worktree`, ce sont ceux du worktree.
 - Les hooks Git sont ceux de la branche extraite dans chaque worktree. Une branche antérieure à leur création n'est pas contrôlée.
 - `git cherry-pick` et `git rebase` laissent passer un commit non conforme (constaté lors des tests). `pre-push` le refuse ensuite avant publication.
+- `.claude/` et `CLAUDE.md` ne sont plus suivis par Git. Extraire un ancien commit qui les contient (`archive/init`) les remplacerait, puis les supprimerait au retour : consulter ces commits avec `git show`.
 - Après une modification d'un hook, lancer `python tests/lancer.py`.
 
 ### Ce qu'aucun hook ne garantit

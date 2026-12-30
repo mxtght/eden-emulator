@@ -8,8 +8,10 @@
 #ifdef _WIN32
 
 #include <chrono>
+#include <filesystem>
 #include <functional>
 #include <future>
+#include <optional>
 #include <stop_token>
 #include <string>
 #include <thread>
@@ -25,6 +27,7 @@
 #include "cloud_sync/file_util.h"
 #include "cloud_sync/http.h"
 #include "cloud_sync/platform.h"
+#include "cloud_sync/restorer.h"
 #include "cloud_sync/sync_manager.h"
 #include "tests/cloud_sync/fake_cloud.h"
 #include "tests/cloud_sync/temporary_save.h"
@@ -227,6 +230,41 @@ TEST_CASE("CloudSync: credentials are unreadable on the disk", "[cloud_sync]") {
     REQUIRE(hidden->find("test") == std::string::npos);
     REQUIRE(UnprotectForUser(*hidden) == "a test value");
     REQUIRE_FALSE(UnprotectForUser("not protected"));
+}
+
+TEST_CASE("CloudSync: a cancelled restore whose journal is in use", "[cloud_sync][cloud_perte]") {
+    Test::TemporarySave save;
+    save.Write("a.bin", "one");
+    VersionStore store{save.StoreRoot(), "cloud"};
+    const auto first = save.Snapshot(store);
+    save.Write("a.bin", "two");
+    const auto second = save.Snapshot(store);
+    Restorer restorer{store, save.Work()};
+    HANDLE journal = INVALID_HANDLE_VALUE;
+    restorer.before_step = [&](int step) {
+        if (step == 2) {
+            save.Write("a.bin", "three");
+            for (const auto& entry :
+                 std::filesystem::directory_iterator{save.Work() / Test::SaveKey}) {
+                if (entry.is_regular_file()) {
+                    journal = CreateFileW(entry.path().c_str(), GENERIC_READ, 0, nullptr,
+                                          OPEN_EXISTING, 0, nullptr);
+                }
+            }
+        }
+        return true;
+    };
+    const auto status = restorer.Restore(
+        {.save_key = std::string{Test::SaveKey}, .version = first, .save_directory = save.Save()});
+    REQUIRE(journal != INVALID_HANDLE_VALUE);
+    CloseHandle(journal);
+    REQUIRE(status == Status::ChangedDuringCopy);
+    // The next start must not believe that the first version was put in place.
+    REQUIRE(restorer.Recover().empty());
+    std::optional<Hash> head;
+    REQUIRE(store.GetHead(Test::SaveKey, save.Save(), &head) == Status::Success);
+    REQUIRE(head == second);
+    REQUIRE(save.Read("a.bin") == "three");
 }
 
 TEST_CASE("CloudSync: a file held for an instant by an antivirus", "[cloud_sync][cloud_perte]") {

@@ -120,14 +120,28 @@ def processus_gpg(options, sortie):
                         flux.close()
 
 
+ETAT_GPG = "[GNUPG:] "
+
+
 def message_gpg(processus):
-    return processus.stderr.read().decode("utf-8", "replace").strip()
+    lignes = processus.stderr.read().decode("utf-8", "replace").splitlines()
+    return "\n".join(l for l in lignes if not l.startswith(ETAT_GPG)).strip()
+
+
+def verifier_dechiffrement(sortie):
+    """« gpg --decrypt » réussit aussi sur un fichier jamais chiffré, quel que soit le mot de passe : exiger la preuve."""
+    etats = [l[len(ETAT_GPG):].split(" ")[0] for l in sortie.splitlines() if l.startswith(ETAT_GPG)]
+    if etats.count("BEGIN_DECRYPTION") != 1 or etats.count("PLAINTEXT") != 1 \
+            or etats.index("BEGIN_DECRYPTION") > etats.index("PLAINTEXT") \
+            or not {"DECRYPTION_OKAY", "GOODMDC"} <= set(etats) or "DECRYPTION_FAILED" in etats:
+        raise Erreur("Archive refusée : elle n'est pas chiffrée avec ce mot de passe. Ne pas l'utiliser, "
+                     "elle a pu être remplacée.")
 
 
 @contextlib.contextmanager
 def archive_dechiffree(chemin, mot):
     """Ouvre l'archive en lecture séquentielle, sans rien écrire en clair sur le disque."""
-    with processus_gpg(["--decrypt"], subprocess.PIPE) as gpg:
+    with processus_gpg(["--status-fd", "2", "--decrypt"], subprocess.PIPE) as gpg:
         def alimenter():
             with contextlib.suppress(OSError), gpg.stdin, open(chemin, "rb") as source:
                 gpg.stdin.write(mot.encode("utf-8") + b"\n")
@@ -146,9 +160,11 @@ def archive_dechiffree(chemin, mot):
                 f"Archive illisible : mot de passe incorrect ou fichier abîmé.\n{message_gpg(gpg) or erreur}"
             ) from None
         fil.join()
-        details = message_gpg(gpg)
+        sortie = gpg.stderr.read().decode("utf-8", "replace")
         if gpg.wait() != 0:
+            details = "\n".join(l for l in sortie.splitlines() if not l.startswith(ETAT_GPG))
             raise Erreur(f"Déchiffrement refusé par gpg (mot de passe ou intégrité) :\n{details}")
+        verifier_dechiffrement(sortie)
 
 
 def empreinte(flux):

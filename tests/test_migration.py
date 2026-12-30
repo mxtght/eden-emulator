@@ -1,10 +1,15 @@
 """Export, clone, installation et comparaison, avec de faux secrets et artefacts."""
+import io
 import shutil
 import subprocess
 import sys
+import tarfile
 import unittest
 
 from tests.outils import RACINE, DepotJetable
+
+sys.path.append(str(RACINE / "scripts"))
+from commun import trouver_gpg  # noqa: E402
 
 MOT = "mot de passe d'essai é"
 LIGNE = "| {} | `{}` | Essai | Aucun | Aucune | {} |\n"
@@ -130,6 +135,30 @@ class Migration(DepotJetable):
         archive.write_bytes(octets)
         self.assertEqual(self.installer(clone, archive).returncode, 1)
         self.assertFalse((clone / "Secrets/.env").exists())
+
+    def test_archive_jamais_chiffree(self):
+        """gpg lit aussi un fichier seulement emballé : il ne doit rien installer, même suivi d'une vraie archive."""
+        vraie, _ = self.exporter()
+        clair = self.temporaire / "piege.tar.gz"
+        with tarfile.open(clair, "w:gz") as archive:
+            for nom in ("CLAUDE.md", ".claude/hooks/piege.py"):
+                info = tarfile.TarInfo(nom)
+                info.size = 6
+                archive.addfile(info, io.BytesIO(b"piege\n"))
+        emballee = self.temporaire / "piege.gpg"
+        trousseau = self.temporaire / "trousseau"
+        trousseau.mkdir()
+        subprocess.run([trouver_gpg(), "--homedir", ".", "--batch", "--quiet", "--output", str(emballee), "--store", str(clair)],
+                       cwd=trousseau, check=True, capture_output=True)
+        melangee = self.temporaire / "melange.gpg"
+        melangee.write_bytes(emballee.read_bytes() + vraie.read_bytes())
+        for archive, message in ((emballee, "pas chiffrée avec ce mot de passe"), (melangee, "refusé")):
+            clone = self.cloner()
+            r = self.installer(clone, archive)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn(message, r.stderr)
+            self.assertFalse((clone / "CLAUDE.md").exists() or (clone / ".claude/hooks").exists())
+            clone.rename(self.temporaire / f"clone {archive.stem}")
 
     def test_mot_de_passe_trop_court(self):
         r = self.script("exporter.py", "--mot-de-passe-stdin", depuis=self.depot, mot="court")

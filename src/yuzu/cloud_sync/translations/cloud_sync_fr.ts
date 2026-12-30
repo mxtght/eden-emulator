@@ -652,8 +652,8 @@ Si tu réponds Non, tu devras choisir à nouveau quand les deux auront changé.<
         <translation>Commencer sans elle</translation>
     </message>
     <message>
-        <source>%1: several computers made progress separately.</source>
-        <translation>%1 : plusieurs ordinateurs ont progressé séparément.</translation>
+        <source>%1: there are several saves that progressed separately.</source>
+        <translation>%1 : plusieurs sauvegardes ont progressé séparément.</translation>
     </message>
     <message>
         <source>Choose the save to play with. The others stay in the history: you can get them back at any time.</source>

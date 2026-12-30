@@ -21,7 +21,8 @@
 ## Suivi
 
 - **Fichiers** : `src/cloud_sync/` (`service`, `sync_manager`, `snapshot`, `version_store`), `src/yuzu/cloud_sync/controller.*` et sa traduction, `.claude/hooks/`, tests associés.
-- **Vérifications** : 86 tests rapides du moteur et 74 tests d'outils réussis. Le nouveau test échoue sans la correction (« jouer » au lieu de « conflit »). Compilation complète et essai des fenêtres à faire après ce commit.
+- **Vérifications** : 86 tests rapides du moteur et 74 tests d'outils réussis. Le nouveau test échoue sans la correction (« jouer » au lieu de « conflit »). Compilation complète réussie : 172 tests d'Eden et 74 tests d'outils.
+- **Essai des fenêtres**, avec un faux cloud et de fausses sauvegardes : profil recréé avec une sauvegarde de 16 octets, puis relié au lancement du jeu. Eden propose les deux progressions ; l'ancienne est choisie, ses fichiers sont identiques et le jeu démarre. La phrase parlait de « plusieurs ordinateurs », ce qui était faux ici : elle parle maintenant de plusieurs sauvegardes.
 - **Doutes** : le message sur l'accès OneDrive n'a pas été vu à l'écran, seul le mécanisme est testé. Les limites écrites dans les hooks demeurent : script, tube vers un shell, programme absent des listes.
 - **En attente du propriétaire** : verrou par les droits de fichiers Windows, téléchargement de NSIS.
 - **Suite** : compilation, essai, validation, nouvelle relecture.

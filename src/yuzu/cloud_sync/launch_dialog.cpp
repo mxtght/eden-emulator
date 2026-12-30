@@ -99,7 +99,7 @@ LaunchDialog::LaunchDialog(QWidget* parent, CloudSync::Service& service, SyncMan
         break;
     }
     default:
-        add_text(tr("%1: several computers made progress separately.").arg(name));
+        add_text(tr("%1: there are several saves that progressed separately.").arg(name));
         add_text(
             tr("Choose the save to play with. The others stay in the history: you can get them "
                "back at any time."));

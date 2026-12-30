@@ -54,7 +54,9 @@ def options(principal, profil):
 def lancer(msys, commande):
     """Dans l'environnement UCRT64 de MSYS2, sans les outils du poste. Priorité réduite, le poste reste utilisable."""
     env = {**os.environ, "MSYSTEM": "UCRT64", "MSYS2_PATH_TYPE": "minimal", "CHERE_INVOKING": "1", "LANG": "C.UTF-8",
-           "MSYS2_ARG_CONV_EXCL": "*"}
+           "MSYS2_ARG_CONV_EXCL": "*",
+           # La liste propre à UCRT64 reste vide quand le chemin du projet contient une espace.
+           "SSL_CERT_FILE": (msys / "usr/ssl/certs/ca-bundle.crt").as_posix()}
     for nom in ("CFLAGS", "CXXFLAGS", "LDFLAGS", "CC", "CXX"):
         env.pop(nom, None)
     r = subprocess.run([str(msys / "usr/bin/bash.exe"), "-lc", 'exec "$@"', "_", *commande], cwd=RACINE, env=env,

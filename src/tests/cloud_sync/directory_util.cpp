@@ -65,6 +65,46 @@ TEST_CASE("CloudSync: removing a directory never follows its links", "[cloud_syn
 }
 
 #ifdef _WIN32
+TEST_CASE("CloudSync: an unreachable save is not a missing one", "[cloud_sync][cloud_perte]") {
+    TemporarySave save;
+    save.Write("a.bin", "one");
+    REQUIRE(Exists(save.Save()) == true);
+    REQUIRE(Exists(save.root / "none") == false);
+    // Windows refuses to look at such a name, as it does for a disk that stopped answering.
+    const auto unreachable = LongPath(save.root) / "a|b";
+    REQUIRE_FALSE(Exists(unreachable));
+    Contents contents;
+    REQUIRE(ReadContents(unreachable, &contents) == Status::IoError);
+    REQUIRE_FALSE(HasNoProgress(unreachable));
+
+    // Eden stopped between the two renames of a restore: the former save is set aside.
+    VersionStore store{save.StoreRoot(), "cloud"};
+    const auto id = save.Snapshot(store);
+    const auto work = save.Work() / Test::SaveKey;
+    TemporarySave::WriteTo(work / "old" / "a.bin", "former");
+    TemporarySave::WriteTo(work / "new" / "a.bin", "one");
+    TemporarySave::WriteTo(work / "journal", id + "\n" + PathToUtf8(unreachable));
+    Restorer restorer{store, save.Work()};
+    REQUIRE(restorer.Recover().size() == 1);
+    REQUIRE(TemporarySave::ReadFrom(work / "old" / "a.bin") == "former");
+    REQUIRE(TemporarySave::ReadFrom(work / "new" / "a.bin") == "one");
+
+    // Once it answers again.
+    fs::remove_all(save.Save());
+    TemporarySave::WriteTo(work / "journal", id + "\n" + PathToUtf8(LongPath(save.Save())));
+    REQUIRE(restorer.Recover().empty());
+    REQUIRE(save.Read("a.bin") == "one");
+}
+
+TEST_CASE("CloudSync: a link that leads nowhere is missing", "[cloud_sync]") {
+    TemporarySave save;
+    fs::create_directories(save.root / "target");
+    MakeLink(save.root / "link", save.root / "target");
+    REQUIRE(Exists(save.root / "link") == true);
+    fs::remove(save.root / "target");
+    REQUIRE(Exists(save.root / "link") == false);
+}
+
 TEST_CASE("CloudSync: long Windows paths stay valid", "[cloud_sync][cloud_perte]") {
     const std::wstring expected = LR"(\\?\C:\some where\save)";
     const auto path = LongPath(LR"(C:\some where\save)");

@@ -5,6 +5,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 RACINE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RACINE / "scripts"))
@@ -15,6 +16,16 @@ BON = ("NIGHTLY_BUILD:BOOL=ON\nYUZU_STATIC_BUILD:BOOL=ON\nENABLE_UPDATE_CHECKER:
 
 
 class Zip(unittest.TestCase):
+    def test_depot(self):
+        etats = {"status": "", "rev-parse": "a" * 40}
+        with mock.patch.object(creer_zip, "git", lambda commande, *_: etats[commande]):
+            creer_zip.verifier_depot("a" * 40)
+            with self.assertRaises(creer_zip.Refus):
+                creer_zip.verifier_depot("b" * 40)
+            etats["status"] = " M src/a.cpp"
+            with self.assertRaises(creer_zip.Refus):
+                creer_zip.verifier_depot("a" * 40)
+
     def test_options(self):
         creer_zip.verifier_options(BON)
         creer_zip.verifier_options(BON.replace("STATIC_BUILD:BOOL", "STATIC_BUILD:UNINITIALIZED"))

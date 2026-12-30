@@ -108,9 +108,8 @@ Status VersionStore::ReadBlob(const FileDigest& digest, std::string* out_data) c
 
 Status VersionStore::ExportBlob(const FileDigest& digest, const fs::path& destination) const {
     const auto path = BlobPath(digest.hash);
-    std::error_code ec;
-    if (!fs::exists(path, ec)) {
-        return ec ? Status::IoError : Status::NotFound;
+    if (const auto exists = Exists(path); !exists.value_or(false)) {
+        return exists ? Status::NotFound : Status::IoError;
     }
     return CopyFileAtomic(path, destination, digest);
 }
@@ -201,8 +200,7 @@ std::optional<std::string> VersionStore::ReadMark(std::string_view save_key) con
     auto mark = ReadSmallFile(path, MaxMarkSize);
     if (!mark || mark->empty()) {
         // Taking an unreadable mark for a missing one would bring forgotten receipts back.
-        std::error_code ec;
-        if (fs::exists(path, ec) || ec) {
+        if (Exists(path).value_or(true)) {
             return std::nullopt;
         }
         mark.emplace();
@@ -330,9 +328,8 @@ Status VersionStore::GetHead(std::string_view save_key, const fs::path& director
     if (path.empty()) {
         return Status::IoError;
     }
-    std::error_code ec;
-    if (!fs::exists(path, ec)) {
-        return ec ? Status::IoError : Status::Success;
+    if (const auto exists = Exists(path); !exists.value_or(false)) {
+        return exists ? Status::Success : Status::IoError;
     }
     const auto text = ReadSmallFile(path, 1024);
     const auto separator = text ? text->find('\n') : std::string::npos;
@@ -359,9 +356,7 @@ Status VersionStore::ForgetHead(const fs::path& directory) {
     if (path.empty()) {
         return Status::IoError;
     }
-    std::error_code ec;
-    fs::remove(path, ec);
-    return ec ? Status::IoError : Status::Success;
+    return RemoveTree(path) ? Status::Success : Status::IoError;
 }
 
 } // namespace CloudSync

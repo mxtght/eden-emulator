@@ -180,6 +180,30 @@ EntryType GetEntryType(const fs::path& path) {
 #endif
 }
 
+std::optional<bool> Exists(const fs::path& path) {
+#ifdef _WIN32
+    auto type = GetEntryType(path);
+    if (type == EntryType::Other) {
+        const auto handle =
+            CreateFileW(path.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                        nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+        if (handle == INVALID_HANDLE_VALUE) {
+            type = TypeOfError();
+        } else {
+            CloseHandle(handle);
+        }
+    }
+    if (type == EntryType::Unknown) {
+        return std::nullopt;
+    }
+    return type != EntryType::Missing;
+#else
+    std::error_code ec;
+    const bool exists = fs::exists(path, ec);
+    return ec ? std::nullopt : std::optional{exists};
+#endif
+}
+
 bool RemoveTree(const fs::path& path) {
 #ifdef _WIN32
     const auto type = GetEntryType(path);

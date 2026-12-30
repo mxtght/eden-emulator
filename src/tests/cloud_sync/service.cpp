@@ -330,6 +330,9 @@ TEST_CASE("CloudSync: disabling forgets credentials but no version", "[cloud_syn
     REQUIRE(service->Enable(connection) == ServiceStatus::Running);
     Play(computer, *service, "device-0100000000001000", "progress");
     const auto files = cloud.files;
+    // Even when another tool made it read-only.
+    fs::permissions(computer.root / "sync" / "credentials.bin", fs::perms::owner_write,
+                    fs::perm_options::remove);
     REQUIRE(service->Disable() == ServiceStatus::Disabled);
     REQUIRE_FALSE(service->GetManager());
     REQUIRE(cloud.files == files);

@@ -9,6 +9,7 @@
 #include <utility>
 #include <queue>
 
+#include "cloud_sync/directory_util.h"
 #include "cloud_sync/history.h"
 #include "cloud_sync/sync_manager.h"
 
@@ -770,9 +771,11 @@ CloudStatus SyncManager::GetHistory(std::string_view save_key,
 
 SyncManager::ApplyResult SyncManager::Export(std::string_view save_key, const Hash& version,
                                              const std::filesystem::path& directory) {
-    std::error_code ec;
-    if (std::filesystem::exists(directory, ec) && !std::filesystem::is_empty(directory, ec)) {
-        return {.local = Status::IoError};
+    if (Exists(LongPath(directory)).value_or(true)) {
+        const auto entries = ListDirectory(LongPath(directory));
+        if (!entries || !entries->empty()) {
+            return {.local = Status::IoError};
+        }
     }
     VersionStore view{options.root / "store", options.cloud_folder, receipt_guard};
     if (view.VerifyVersion(save_key, version) != Status::Success) {

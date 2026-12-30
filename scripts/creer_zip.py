@@ -143,23 +143,29 @@ def ecrire_zip(fichiers, final, noms):
     provisoire.rename(final)
 
 
+def verifier_depot(commit):
+    """Avant et après la compilation : le zip porte le nom d'un commit et ne doit contenir que lui."""
+    if git("status", "--porcelain"):
+        raise Refus("des fichiers ne sont pas commités : commiter, puis recommencer.")
+    if git("rev-parse", "HEAD") != commit:
+        raise Refus("un commit a été ajouté pendant la compilation : recommencer.")
+
+
 def main():
     for flux in (sys.stdout, sys.stderr):
         flux.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
     analyse = argparse.ArgumentParser(description="Fabrique le zip Windows amd64 v3 d'Eden.")
     analyse.add_argument("canal", choices=("nightly",), help="la stable demande d'abord le portage sur v0.2.1")
-    analyse.add_argument("--tests", action="store_true")
     choix = analyse.parse_args()
     if os.name != "nt":
         raise Refus("Windows seulement.")
-    if git("status", "--porcelain"):
-        raise Refus("des fichiers ne sont pas commités : commiter, puis recommencer.")
     principal = dossier_principal(RACINE)
     msys = principal / "Artefact/outils/msys2"
     for outil in (msys / "ucrt64/bin/clang.exe", msys.parent / "eden.profdata"):
         if not outil.is_file():
             raise Refus(f"{outil.name} introuvable : voir .claude/skills/eden-build/SKILL.md.")
     commit = git("rev-parse", "HEAD")
+    verifier_depot(commit)
     sortie = principal / "Artefact/versions"
     sortie.mkdir(parents=True, exist_ok=True)
     final = sortie / f"Eden-Windows-{commit[:10]}-{VARIANTE}.zip"
@@ -179,10 +185,10 @@ def main():
         verifier_imports(nom, set(IMPORT.findall(lecture.stdout)))
     if commit[:10].encode() not in (binaires / "eden.exe").read_bytes():
         raise Refus("eden.exe n'affiche pas la révision de ce commit.")
-    if choix.tests:
-        code = subprocess.run([str(binaires / "tests.exe")], cwd=binaires, stdin=subprocess.DEVNULL, timeout=900).returncode
-        if code:
-            raise Refus(f"tests d'Eden en échec (code {code}).")
+    code = subprocess.run([str(binaires / "tests.exe")], cwd=binaires, stdin=subprocess.DEVNULL, timeout=900).returncode
+    if code:
+        raise Refus(f"tests d'Eden en échec (code {code}).")
+    verifier_depot(commit)
     ecrire_zip(fichiers, final, noms_du_poste(RACINE))
     print(f"SHA-256 : {hashlib.sha256(final.read_bytes()).hexdigest()}")
     print(f"Prêt : Artefact/versions/{final.name}")

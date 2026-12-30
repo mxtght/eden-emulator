@@ -29,9 +29,8 @@ struct WorkPaths {
     fs::path replaced;
 };
 
-bool Exists(const fs::path& path) {
-    std::error_code ec;
-    return fs::exists(path, ec) || ec;
+bool MayExist(const fs::path& path) {
+    return Exists(path).value_or(true);
 }
 
 bool Remove(const fs::path& path) {
@@ -107,7 +106,7 @@ Status Restorer::Restore(const RestoreRequest& given) {
     }
     const auto work = work_root / request.save_key;
     const WorkPaths paths{work};
-    if (Exists(paths.journal)) {
+    if (MayExist(paths.journal)) {
         return Status::Interrupted;
     }
 
@@ -144,7 +143,7 @@ Status Restorer::Restore(const RestoreRequest& given) {
         static_cast<void>(Remove(paths.journal) && Remove(work));
         return status;
     }
-    if (Exists(request.save_directory)) {
+    if (MayExist(request.save_directory)) {
         if (!RenameDurable(request.save_directory, paths.replaced)) {
             // Nothing moved yet. Usually a file is still open somewhere.
             static_cast<void>(Remove(paths.journal));
@@ -158,7 +157,7 @@ Status Restorer::Restore(const RestoreRequest& given) {
         return Status::Interrupted;
     }
     if (!RenameDurable(paths.prepared, request.save_directory)) {
-        if (Exists(paths.replaced) && !RenameDurable(paths.replaced, request.save_directory)) {
+        if (MayExist(paths.replaced) && !RenameDurable(paths.replaced, request.save_directory)) {
             return Status::Interrupted;
         }
         static_cast<void>(Remove(paths.journal));
@@ -173,7 +172,7 @@ Status Restorer::Restore(const RestoreRequest& given) {
 
 Status Restorer::RecoverOne(std::string_view save_key, const fs::path& work) {
     const WorkPaths paths{work};
-    if (!Exists(paths.journal)) {
+    if (!MayExist(paths.journal)) {
         // Either the swap never started, or it is over.
         return Remove(work) ? Status::Success : Status::IoError;
     }
@@ -186,17 +185,23 @@ Status Restorer::RecoverOne(std::string_view save_key, const fs::path& work) {
     const auto save_directory =
         LongPath(Utf8ToPath(std::string_view{*journal}.substr(separator + 1)));
 
-    if (Exists(paths.prepared)) {
-        if (Exists(save_directory)) {
+    const auto prepared = Exists(paths.prepared);
+    const auto present = Exists(save_directory);
+    if (!prepared || !present) {
+        // An unreachable save may be the one set aside in the work directory: touch nothing yet.
+        return Status::IoError;
+    }
+    if (*prepared) {
+        if (*present) {
             // The former save is still in place: cancel.
             return Remove(paths.journal) && Remove(work) ? Status::Success : Status::IoError;
         }
         if (!RenameDurable(paths.prepared, save_directory)) {
             return Status::IoError;
         }
-    } else if (!Exists(save_directory)) {
+    } else if (!*present) {
         // Someone deleted the prepared directory. Fall back to the former save.
-        if (!Exists(paths.replaced) || !RenameDurable(paths.replaced, save_directory)) {
+        if (!MayExist(paths.replaced) || !RenameDurable(paths.replaced, save_directory)) {
             return Status::Corrupted;
         }
         return Remove(paths.journal) && Remove(work) ? Status::Success : Status::IoError;
@@ -210,7 +215,7 @@ Status Restorer::RecoverOne(std::string_view save_key, const fs::path& work) {
 }
 
 bool Restorer::IsInterrupted(std::string_view save_key) const {
-    return Exists(WorkPaths{work_root / save_key}.journal);
+    return MayExist(WorkPaths{work_root / save_key}.journal);
 }
 
 std::vector<std::string> Restorer::Recover() {

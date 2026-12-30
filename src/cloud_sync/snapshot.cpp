@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <algorithm>
-#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -22,9 +21,8 @@ constexpr std::string_view SaveSizeFileName = ".yuzu_save_size";
 
 Status ReadContents(const fs::path& given, Contents* out_contents) {
     const auto directory = LongPath(given);
-    std::error_code ec;
-    if (!fs::exists(directory, ec)) {
-        return ec ? Status::IoError : Status::EmptySave;
+    if (const auto exists = Exists(directory); !exists.value_or(false)) {
+        return exists ? Status::EmptySave : Status::IoError;
     }
     Contents contents;
     std::vector<fs::path> remaining{directory};
@@ -71,9 +69,8 @@ Status ReadContents(const fs::path& given, Contents* out_contents) {
 
 bool HasNoProgress(const fs::path& given) {
     const auto directory = LongPath(given);
-    std::error_code ec;
-    if (!fs::exists(directory, ec)) {
-        return !ec;
+    if (const auto exists = Exists(directory); !exists.value_or(false)) {
+        return exists.has_value();
     }
     std::vector<fs::path> remaining{directory};
     while (!remaining.empty()) {

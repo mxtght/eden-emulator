@@ -196,7 +196,7 @@ TEST_CASE("CloudSync: another cloud folder needs everything again", "[cloud_sync
     save.Write("a.bin", "one");
     VersionStore store{save.StoreRoot(), "cloud"};
     const auto id = save.Snapshot(store);
-    REQUIRE(store.AddReceipt(SaveKey, id) == Status::Success);
+    REQUIRE(store.AddReceipt(SaveKey, id, 0) == Status::Success);
     REQUIRE(store.ListPending(SaveKey).empty());
     VersionStore other{save.StoreRoot(), "another"};
     REQUIRE(other.ListPending(SaveKey) == std::vector{id});

@@ -5,6 +5,9 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <map>
+#include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -18,6 +21,14 @@ namespace CloudSync {
 
 /// Far above any real save: only there to bound what damaged data can make us read.
 inline constexpr std::uint64_t MaxVersionSize = 16 * 1024 * 1024;
+
+/// Shared by the instances that use the same root: what one of them learns about the cloud changes
+/// what the others may write.
+struct ReceiptGuard {
+    std::mutex mutex;
+    /// How many times the cloud was found to have lost each save.
+    std::map<std::string, std::uint64_t, std::less<>> losses;
+};
 
 /// Append-only storage of save versions. It has no way to delete one, on purpose.
 ///
@@ -34,7 +45,8 @@ class VersionStore {
 public:
     /// Receipts only count for the cloud folder they were written for: after moving to another one,
     /// everything is sent again. cloud_folder follows the rules of save keys.
-    explicit VersionStore(std::filesystem::path root, std::string cloud_folder);
+    explicit VersionStore(std::filesystem::path root, std::string cloud_folder,
+                          std::shared_ptr<ReceiptGuard> guard = std::make_shared<ReceiptGuard>());
 
     /// Stores a file whose contents must match expected, else returns ChangedDuringCopy.
     [[nodiscard]] Status AddBlob(const std::filesystem::path& source, const FileDigest& expected);
@@ -73,7 +85,12 @@ public:
     /// Complete versions only.
     [[nodiscard]] std::vector<Hash> ListVersions(std::string_view save_key) const;
 
-    [[nodiscard]] Status AddReceipt(std::string_view save_key, const Hash& id);
+    /// To be read before relying on any receipt.
+    [[nodiscard]] std::uint64_t CountLosses(std::string_view save_key) const;
+    /// Refused as Interrupted if receipts were forgotten since losses was read: this one may rely
+    /// on them, and would hide what the cloud lost.
+    [[nodiscard]] Status AddReceipt(std::string_view save_key, const Hash& id,
+                                    std::uint64_t losses);
     /// The cloud lost what it had received: everything will be sent again.
     [[nodiscard]] Status ForgetReceipts(std::string_view save_key);
     [[nodiscard]] bool HasReceipt(std::string_view save_key, const Hash& id) const;
@@ -108,6 +125,7 @@ private:
 
     std::filesystem::path root;
     std::string cloud_folder;
+    std::shared_ptr<ReceiptGuard> guard;
     /// Blobs whose contents were already checked, to read each of them only once per session.
     std::unordered_set<Hash> verified;
 };

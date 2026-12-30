@@ -238,7 +238,7 @@ TEST_CASE("CloudSync: paths longer than Windows usually allows", "[cloud_sync][c
     Hash id;
     REQUIRE(TakeSnapshot(store, plain(directory), TemporarySave::Request(), &id) ==
             Status::Success);
-    REQUIRE(store.AddReceipt(SaveKey, id) == Status::Success);
+    REQUIRE(store.AddReceipt(SaveKey, id, 0) == Status::Success);
     REQUIRE(store.VerifyVersion(SaveKey, id) == Status::Success);
 
     Contents before;

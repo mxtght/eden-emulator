@@ -25,8 +25,9 @@ bool Matches(const fs::path& path, const FileDigest& expected) {
 
 } // Anonymous namespace
 
-VersionStore::VersionStore(fs::path root_, std::string cloud_folder_)
-    : root{LongPath(root_)}, cloud_folder{std::move(cloud_folder_)} {}
+VersionStore::VersionStore(fs::path root_, std::string cloud_folder_,
+                           std::shared_ptr<ReceiptGuard> guard_)
+    : root{LongPath(root_)}, cloud_folder{std::move(cloud_folder_)}, guard{std::move(guard_)} {}
 
 fs::path VersionStore::SentPath(std::string_view save_key) const {
     return SavePath(save_key) / "sent" / cloud_folder;
@@ -173,9 +174,20 @@ std::vector<std::string> VersionStore::ListSaves() const {
     return saves;
 }
 
-Status VersionStore::AddReceipt(std::string_view save_key, const Hash& id) {
+std::uint64_t VersionStore::CountLosses(std::string_view save_key) const {
+    std::scoped_lock lock{guard->mutex};
+    const auto it = guard->losses.find(save_key);
+    return it == guard->losses.end() ? 0 : it->second;
+}
+
+Status VersionStore::AddReceipt(std::string_view save_key, const Hash& id, std::uint64_t losses) {
     if (!IsSaveKey(save_key) || !IsHash(id)) {
         return Status::UnsafePath;
+    }
+    std::scoped_lock lock{guard->mutex};
+    if (const auto it = guard->losses.find(save_key);
+        losses != (it == guard->losses.end() ? 0 : it->second)) {
+        return Status::Interrupted;
     }
     return WriteFileAtomic(SentPath(save_key) / id, id);
 }
@@ -184,6 +196,8 @@ Status VersionStore::ForgetReceipts(std::string_view save_key) {
     if (!IsSaveKey(save_key)) {
         return Status::UnsafePath;
     }
+    std::scoped_lock lock{guard->mutex};
+    ++guard->losses[std::string{save_key}];
     std::error_code ec;
     fs::remove_all(SentPath(save_key), ec);
     return ec ? Status::IoError : Status::Success;

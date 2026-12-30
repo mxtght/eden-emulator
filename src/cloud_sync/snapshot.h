@@ -16,6 +16,9 @@ namespace CloudSync {
 /// Lists and hashes a save directory. A missing directory or one without progress is EmptySave.
 [[nodiscard]] Status ReadContents(const std::filesystem::path& directory, Contents* out_contents);
 
+/// Whether ReadContents would find an EmptySave, without reading the files. False when unsure.
+[[nodiscard]] bool HasNoProgress(const std::filesystem::path& directory);
+
 struct SnapshotRequest {
     std::string save_key;
     std::string device;
@@ -27,7 +30,8 @@ struct SnapshotRequest {
 };
 
 /// Records the save directory as a new version descending from the head, then moves the head to it.
-/// Returns Unchanged, along with the head, when the save still matches it.
+/// Returns Unchanged, along with the head, when the save still matches it. A save that changed
+/// outside of a game and became the latest version of another directory takes that version as head.
 /// An unreadable head does not prevent recording: the version then has no parent, which shows up as
 /// a conflict instead of losing progress.
 [[nodiscard]] Status TakeSnapshot(VersionStore& store, const std::filesystem::path& directory,

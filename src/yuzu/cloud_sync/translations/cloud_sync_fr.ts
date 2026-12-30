@@ -180,7 +180,7 @@ Les sauvegardes restent sur cet ordinateur et le cloud garde ce qu'il a. Eden ou
     </message>
     <message>
         <source>&lt;h3&gt;Protected folder&lt;/h3&gt;Enter the password chosen when this Eden folder was created.</source>
-        <translation>&lt;h3&gt;Dossier protégé&lt;/h3&gt;Entre le mot de passe choisi à la création de ce dossier Eden.</translation>
+        <translation>&lt;h3&gt;Dossier protégé&lt;/h3&gt;Saisir le mot de passe choisi à la création de ce dossier Eden.</translation>
     </message>
     <message>
         <source>Both values are needed.</source>

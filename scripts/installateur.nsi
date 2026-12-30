@@ -56,8 +56,8 @@ LangString TextWindows ${LANG_ENGLISH} "Windows 11, 64-bit, is required."
 LangString TextWindows ${LANG_FRENCH} "Windows 11 (64 bits) est nécessaire."
 LangString TextRunning ${LANG_ENGLISH} "Close Eden, then try again."
 LangString TextRunning ${LANG_FRENCH} "Fermer Eden, puis réessayer."
-LangString TextFolder ${LANG_ENGLISH} "This folder already holds another program. Choose another one."
-LangString TextFolder ${LANG_FRENCH} "Ce dossier contient déjà un autre programme. En choisir un autre."
+LangString TextFolder ${LANG_ENGLISH} "This folder is not empty. Choose another one."
+LangString TextFolder ${LANG_FRENCH} "Ce dossier n'est pas vide. En choisir un autre."
 LangString TextShortcut ${LANG_ENGLISH} "Desktop shortcut"
 LangString TextShortcut ${LANG_FRENCH} "Raccourci sur le bureau"
 
@@ -119,6 +119,8 @@ Section "${PRODUCT_NAME}"
       StrCpy $3 1
     ${EndIf}
     ExecWait '"$INSTDIR\uninst.exe" /S _?=$INSTDIR'
+    ; If the update stops here, this folder must still be accepted.
+    WriteRegStr HKCU "${PRODUCT_UNINST_KEY}" "InstallLocation" "$INSTDIR"
     ${If} $3 == 1
       SetOutPath "$INSTDIR"
       CreateShortCut "$DESKTOP\${PRODUCT_NAME}.lnk" "$INSTDIR\eden.exe"

@@ -89,6 +89,9 @@ REFUS = [
     (WORKTREE, P, r"$r = Set-Location -LiteralPath ..\..\..; ri * -r -fo"),
     (WORKTREE, B, "nohup env -C ../../.. rm -rf *"), (PRINCIPAL, P, "Remove-Item build,-x,Artefact -Recurse"),
     (PRINCIPAL, P, rf"$p=@{{Path='vide\*';Destination='{BK}'}}; Copy-Item @p"),
+    (PRINCIPAL, P, "$r +=Remove-Item Artefact -Recurse"), (PRINCIPAL, P, "$r -=Remove-Item Artefact -Recurse"),
+    (WORKTREE, P, "(Get-ChildItem $env:X).ForEach('Delete', $true)"), (WORKTREE, P, "(Get-ChildItem $env:X).ForEach(\"Delete\", $true)"),
+    (PRINCIPAL, P, "(gci Artefact -Recurse -File).ForEach('Delete')"),
     # Arguments rangés dans une variable.
     (PRINCIPAL, P, "$p = @{Path='Artefact'; Recurse=$true}; Remove-Item @p"),
     (WORKTREE, P, "$p = @{Path='..\\..\\..\\Artefact'; Recurse=$true}; Remove-Item @p"),
@@ -129,6 +132,7 @@ REFUS = [
 ]
 ACCEPTE = [
     (WORKTREE, B, "grep -rn rm src"), (WORKTREE, P, "$v = Get-Content a.txt"),
+    (WORKTREE, P, "$n +=1; $r +=Remove-Item build -Recurse"), (WORKTREE, P, "(gci build -File).ForEach('Name')"),
     (WORKTREE, P, "$r = Remove-Item build -Recurse"), (WORKTREE, P, "$r=Remove-Item build -Recurse; $n=1; $t=\"a=b\""),
     (WORKTREE, P, "$x -is [string]; [IO.Directory]::Delete('build', $true); [IO.File]::Delete('a.txt')"),
     (PRINCIPAL, P, "Remove-Item build,dist -Recurse -Force; Get-Content a, Artefact\\b"),

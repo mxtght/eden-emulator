@@ -320,6 +320,20 @@ TEST_CASE("CloudSync: a computer that lags behind sees a newer save", "[cloud_sy
     REQUIRE(Compare(other, three, load) == Relation::Diverged);
 }
 
+TEST_CASE("CloudSync: a file damaged after its check is recorded again",
+          "[cloud_sync][cloud_perte]") {
+    TemporarySave save;
+    FakeCloud cloud;
+    VersionStore store{save.StoreRoot(), "cloud"};
+    save.Write("a.bin", "one");
+    static_cast<void>(save.Snapshot(store));
+    TemporarySave::WriteTo(save.Blob("one"), "bad");
+    save.Write("b.bin", "two");
+    static_cast<void>(save.Snapshot(store));
+    REQUIRE(CloudTransfer{store, cloud}.UploadPending(SaveKey).uploaded == 2);
+    RequireCompleteCloud(cloud);
+}
+
 TEST_CASE("CloudSync: a version never sent does not pass for sent", "[cloud_sync][cloud_perte]") {
     TemporarySave save;
     FakeCloud cloud;

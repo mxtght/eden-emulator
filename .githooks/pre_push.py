@@ -42,14 +42,15 @@ def controler_commits(sha):
             nature = donnee_personnelle(ligne, noms)
             if nature:
                 raise Refus(f"commit {court} : {nature} dans le message.")
-        chemins = git("diff-tree", "-r", "--root", "--cc", "--no-commit-id", "--name-only", "-z", commit)
-        for fichier in filter(None, chemins.decode("utf-8", "replace").split("\0")):
-            nature = donnee_personnelle(fichier, noms)
+        lister = ("diff-tree", "-r", "--root", "--cc", "--no-commit-id", "--name-only", "-z")
+        # Retirer un fichier interdit reste permis. Un sous-dépôt ou un nom illisible compte aussi.
+        for fichier in filter(None, git(*lister, "--diff-filter=d", commit).decode("utf-8", "replace").split("\0")):
             interdit = fichier.lower().startswith(("secrets/", "artefact/")) and fichier not in (
                 "Secrets/README.md", "Secrets/.env.example", "Artefact/README.md")
-            # Un fichier absent du commit vient d'y être retiré : c'est permis.
-            if (interdit or FICHIERS_SECRETS.search(fichier)) and git_souple("cat-file", "-t", f"{commit}:{fichier}"):
+            if interdit or FICHIERS_SECRETS.search(fichier):
                 raise Refus(f"commit {court} : fichier interdit {fichier}.")
+        for fichier in filter(None, git(*lister, commit).decode("utf-8", "replace").split("\0")):
+            nature = donnee_personnelle(fichier, noms)
             if git_souple("cat-file", "-t", f"{commit}:{fichier}") == "blob":
                 contenu = git("cat-file", "blob", f"{commit}:{fichier}")
                 nature = nature or contenu_personnel(contenu, noms)

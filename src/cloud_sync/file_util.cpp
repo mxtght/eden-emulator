@@ -53,8 +53,15 @@ using FilePtr = std::unique_ptr<std::FILE, FileCloser>;
 
 FilePtr OpenForRead(const fs::path& path) {
 #ifdef _WIN32
-    // The emulator may still have the file open for writing.
-    return FilePtr{_wfsopen(path.c_str(), L"rb", _SH_DENYNO)};
+    // The emulator may still have the file open for writing. An antivirus or an indexer often holds
+    // a file for an instant.
+    for (int attempt = 0;; ++attempt) {
+        FilePtr file{_wfsopen(path.c_str(), L"rb", _SH_DENYNO)};
+        if (file || _doserrno != ERROR_SHARING_VIOLATION || attempt == 4) {
+            return file;
+        }
+        Sleep(5 << attempt);
+    }
 #else
     return FilePtr{std::fopen(path.c_str(), "rb")};
 #endif

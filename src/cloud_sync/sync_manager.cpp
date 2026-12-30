@@ -317,7 +317,8 @@ void SyncManager::UploadLoop(std::stop_token stop) {
         state.checking = upload_requests != request;
         uploads_changed.notify_all();
         const auto new_request = [this, request] { return upload_requests != request; };
-        if (total.cloud == CloudStatus::Success && upload_errors.empty()) {
+        // Something may still be waiting without any error, when a file could not be read.
+        if (total.cloud == CloudStatus::Success && upload_errors.empty() && pending == 0) {
             retry_delay = options.first_retry;
             uploads_changed.wait(lock, stop, new_request);
         } else {
@@ -452,8 +453,21 @@ LaunchPlan SyncManager::PrepareLaunch(std::string_view save_key,
             remote.heads.push_back(head);
         }
     }
+    const auto same_contents = [&](const Hash& id, const Version& version) {
+        const auto other = store.LoadVersion(save_key, id);
+        return other && other->contents == version.contents;
+    };
     if (status == Status::EmptySave) {
         plan.versions = std::move(remote.heads);
+        if (plan.versions.size() > 1) {
+            // The others are joined at the next launch, once this one is there.
+            const auto first = store.LoadVersion(save_key, plan.versions.front());
+            if (first && std::ranges::all_of(plan.versions, [&](const Hash& other) {
+                    return same_contents(other, *first);
+                })) {
+                plan.versions.resize(1);
+            }
+        }
         plan.action = plan.versions.empty()       ? nothing_to_choose
                       : plan.versions.size() == 1 ? LaunchAction::OfferRestore
                                                   : LaunchAction::Conflict;
@@ -466,26 +480,28 @@ LaunchPlan SyncManager::PrepareLaunch(std::string_view save_key,
         return relation == Relation::Same || relation == Relation::LocalNewer;
     });
     // The same save, recorded separately by several computers: there is nothing to choose.
-    if (const auto mine = store.LoadVersion(save_key, local)) {
+    if (auto mine = store.LoadVersion(save_key, local)) {
         std::vector<Hash> twins{local};
+        bool separate = false;
         for (const auto& other : remote.heads) {
-            const auto relation = Compare(local, other, load);
-            const auto theirs = store.LoadVersion(save_key, other);
-            if (relation != Relation::RemoteNewer && theirs && theirs->contents == mine->contents &&
-                twins.size() < MaxParents) {
+            if (twins.size() < MaxParents && same_contents(other, *mine)) {
+                separate |= Compare(local, other, load) != Relation::RemoteNewer;
                 twins.push_back(other);
             }
         }
-        Hash joined;
-        if (twins.size() > 1 &&
-            DeriveVersion(store, MakeRequest(save_key, Origin::Untracked), local, twins, &joined) ==
-                Status::Success &&
-            store.SetHead(save_key, directory, joined) == Status::Success) {
-            WakeUploads(1);
-            local = joined;
-            std::erase_if(remote.heads, [&twins](const Hash& other) {
-                return std::ranges::contains(twins, other);
-            });
+        // A single newer one is simply followed, see below.
+        if (separate || twins.size() > 2) {
+            // Only the parents change: launching a game must not make its save look more recent.
+            mine->parents = twins;
+            Hash joined;
+            if (store.AddVersion(*mine, &joined) == Status::Success &&
+                store.SetHead(save_key, directory, joined) == Status::Success) {
+                WakeUploads(1);
+                local = joined;
+                std::erase_if(remote.heads, [&twins](const Hash& other) {
+                    return std::ranges::contains(twins, other);
+                });
+            }
         }
     }
     if (remote.heads.empty()) {

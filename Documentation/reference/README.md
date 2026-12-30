@@ -10,4 +10,6 @@ Base : commit `b0af491727` de `eden-main` (alors nommée `master`), Windows 11, 
 
 Aucun test d'Eden ne bénéficie donc de l'exception aux 100 %.
 
+Les tests `CoreTiming*` se figent parfois avec ce même programme : 21 exécutions sur 7336 ([preuve](../journal/2026-12-30_2145_test-eden-fige.md)). Une suite figée reste un échec.
+
 `tests.json` donne le nombre minimal de tests réussis exigé par le verrou de validation.

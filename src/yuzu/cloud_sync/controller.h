@@ -98,8 +98,10 @@ private:
     /// The cloud did not answer during this launch: one warning is enough.
     bool cloud_skipped{};
     QFuture<void> scan;
-    /// The service started during a game.
+    /// Saves have to be read again once no game runs.
     bool scan_needed{};
+    /// The service started during a game, which opened its saves without it.
+    bool unfollowed{};
     /// A launch is being prepared.
     bool preparing{};
     /// Saves compared before the game that runs.

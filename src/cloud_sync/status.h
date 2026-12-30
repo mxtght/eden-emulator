@@ -18,6 +18,8 @@ enum class Status {
     UnsafePath,
     /// Reading or writing failed (full disk, permissions, file in use).
     IoError,
+    /// The save is a link to another disk: it cannot be replaced at once.
+    OtherDisk,
     /// Stored data does not match its hash, or is malformed.
     Corrupted,
     NotFound,

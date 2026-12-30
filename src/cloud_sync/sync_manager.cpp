@@ -529,7 +529,27 @@ SyncManager::ApplyResult SyncManager::Choose(std::string_view save_key,
             return {.local = snapshot};
         }
         std::erase(replaced, chosen);
-        const bool merge = replaced.size() > 1;
+        // Whether separate progress is brought together, or the user only goes to another version.
+        const auto load = [&](const Hash& id) { return store.LoadVersion(save_key, id); };
+        const bool merge =
+            replaced.size() > 1 || std::ranges::any_of(replaced, [&](const Hash& other) {
+                const auto relation = Compare(chosen, other, load);
+                return relation == Relation::Diverged || relation == Relation::Unknown;
+            });
+        // A version only has so many parents: bring them together step by step.
+        while (replaced.size() >= MaxParents) {
+            const auto end = replaced.begin() + (MaxParents - 1);
+            std::vector<Hash> some{replaced.begin(), end};
+            some.push_back(chosen);
+            Hash step;
+            if (const auto status = DeriveVersion(store, MakeRequest(save_key, Origin::Merge),
+                                                  chosen, std::move(some), &step);
+                status != Status::Success) {
+                return {.local = status};
+            }
+            replaced.erase(replaced.begin(), end);
+            replaced.push_back(std::move(step));
+        }
         // The chosen one is replaced as well, by its own copy: left out, it would compete with it.
         replaced.push_back(chosen);
         const auto status =

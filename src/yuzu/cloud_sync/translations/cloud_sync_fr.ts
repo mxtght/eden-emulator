@@ -274,6 +274,10 @@ L'utiliser quand même ?</translation>
         <translation>Une sauvegarde n'a pas pu être enregistrée : %1</translation>
     </message>
     <message>
+        <source>The game that runs was started without the synchronization. Its progress will be sent once you stop it: keep Eden open until then.</source>
+        <translation>Le jeu en cours a été lancé sans la synchronisation. Ta progression sera envoyée quand tu l'arrêteras : garde Eden ouvert d'ici là.</translation>
+    </message>
+    <message>
         <source>These profiles are not linked to the cloud, and their saves are not sent: %1. Use "Send Now" to link them.</source>
         <translation>Ces profils ne sont pas reliés au cloud et leurs sauvegardes ne sont pas envoyées : %1. Utilise « Envoyer maintenant » pour les relier.</translation>
     </message>
@@ -284,6 +288,10 @@ L'utiliser quand même ?</translation>
     <message>
         <source>Sending. Versions left: %1</source>
         <translation>Envoi en cours. Versions restantes : %1</translation>
+    </message>
+    <message>
+        <source>The game that runs is followed. The other saves will be checked once you stop it.</source>
+        <translation>Le jeu en cours est suivi. Les autres sauvegardes seront vérifiées quand tu l'arrêteras.</translation>
     </message>
     <message>
         <source>Checking what has to be sent...</source>
@@ -436,6 +444,12 @@ Tu peux jouer. Ta progression sera envoyée au retour de la connexion. Si un aut
     <message>
         <source>The game used a profile that is not linked to the cloud. This progress is only on this computer for now: it will be sent the next time you start the game.</source>
         <translation>Le jeu a utilisé un profil qui n'est pas relié au cloud. Cette progression n'est que sur cet ordinateur pour l'instant : elle sera envoyée au prochain lancement du jeu.</translation>
+    </message>
+    <message>
+        <source>Eden is looking for progress that was not sent yet.
+If you close now, it will be done the next time you open Eden.</source>
+        <translation>Eden recherche une progression pas encore envoyée.
+Si tu fermes maintenant, ce sera fait à la prochaine ouverture d'Eden.</translation>
     </message>
     <message>
         <source>Your last progress is being sent to the cloud.
@@ -678,6 +692,10 @@ Si tu réponds Non, tu devras choisir à nouveau quand les deux auront changé.<
     <message>
         <source>A file could not be read or written. Check the free space on the disk, and that no other program uses the save.</source>
         <translation>Un fichier n'a pas pu être lu ou écrit. Vérifie l'espace libre sur le disque et qu'aucun autre programme n'utilise la sauvegarde.</translation>
+    </message>
+    <message>
+        <source>This save is a link to another disk: Eden cannot replace it safely. Nothing was changed.</source>
+        <translation>Cette sauvegarde est un lien vers un autre disque : Eden ne peut pas la remplacer sans risque. Rien n'a été modifié.</translation>
     </message>
     <message>
         <source>The data is damaged, and was not used.</source>

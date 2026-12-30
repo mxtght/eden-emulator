@@ -146,6 +146,14 @@ void Text::NameButtons(QDialogButtonBox* box) {
     }
 }
 
+void Text::WidenButtons(const QWidget* window) {
+    for (auto* button : window->findChildren<QPushButton*>()) {
+        button->ensurePolished();
+        button->setMinimumWidth(button->sizeHint().width() +
+                                2 * button->fontMetrics().averageCharWidth());
+    }
+}
+
 QMessageBox::StandardButton Text::Ask(QWidget* parent, const QString& title,
                                       const QString& question,
                                       QMessageBox::StandardButtons buttons) {

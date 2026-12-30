@@ -76,6 +76,7 @@ ConnectDialog::ConnectDialog(QWidget* parent)
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
     connect(back, &QPushButton::clicked, this, &ConnectDialog::Back);
     connect(next, &QPushButton::clicked, this, &ConnectDialog::Next);
+    Text::WidenButtons(this);
     ShowPage(ServicePage);
 }
 

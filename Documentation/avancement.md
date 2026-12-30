@@ -16,12 +16,12 @@
 
 ## En cours
 
-- Étape 5 : validation vers `cloud-sync-test`. Treize versions ont été refusées en relecture (`ff5b8864ec`, `99fb354152`, puis `41f9fe2818`, `992bae068d`, `8a0053ae8d` et `b62464ba91` pour les seuls hooks, enfin `1450491d4d`, `d076ff3af6`, `1ad26ee579`, `eac18b3de8`, `00263fadde`, `85e08c7d09` et `dffff88fb9`) ; les défauts sont corrigés avec un test chacun, sauf ceux des fenêtres, essayés à la main, et le lien vers un autre disque, non essayé ([journal](journal/2026-12-30_0744_corrections-premiere-relecture.md)). La validation recommence depuis le début.
+- Étape 5 : validation vers `cloud-sync-test`. Quatorze versions ont été refusées en relecture (`ff5b8864ec`, `99fb354152`, puis `41f9fe2818`, `992bae068d`, `8a0053ae8d` et `b62464ba91` pour les seuls hooks, enfin `1450491d4d`, `d076ff3af6`, `1ad26ee579`, `eac18b3de8`, `00263fadde`, `85e08c7d09`, `dffff88fb9` et `834fce5d4c`) ; les défauts sont corrigés avec un test chacun, sauf ceux des fenêtres, essayés à la main, et le lien vers un autre disque, non essayé ([journal](journal/2026-12-30_0744_corrections-premiere-relecture.md)). La validation recommence depuis le début.
 - Installateur : fabriqué et essayé dans un dossier d'essai (installation, mise à jour, refus, lancement, désinstallation). Reste l'essai sur un Windows sans outil de développement, puis la fabrication depuis `cloud-sync-main` ([journal](journal/2026-12-30_1215_installateur-et-verrou.md)).
 
 ## À faire
 
-- Essais réels : les accès OneDrive et Backblaze sont prêts dans `Artefact/tests/essai_reel/` et `Secrets/.env`, aucun envoi essayé. Restent, avec le propriétaire : un vrai jeu qui sauvegarde pendant la partie ; l'écran de connexion Microsoft vu depuis un autre compte.
+- Essais réels : Backblaze réussi avec le moteur seul, sans et avec chiffrement ([journal](journal/2026-12-30_1540_relecture-834fce5d4c.md)). OneDrive : accès prêt dans `Artefact/tests/essai_reel/`, aucun envoi essayé. Restent, avec le propriétaire : un vrai jeu qui sauvegarde pendant la partie ; l'écran de connexion Microsoft vu depuis un autre compte.
 - Prévenir le propriétaire quand la clé et le bucket d'essai ne servent plus : il les supprimera lui-même.
 - Corriger `qt_review_lint.py --diff` sous Windows, avec un test, ou garder la commande de remplacement.
 - Étape 6 : validation, fusion vers `cloud-sync-main`.

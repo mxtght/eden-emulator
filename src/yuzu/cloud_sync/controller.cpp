@@ -645,9 +645,12 @@ Controller::Decision Controller::CheckSave(const std::string& save_key) {
     const auto result = RunTask(
         window, tr("Restoring the save..."), tr("Cancel"), [this] { service->CancelQuestions(); },
         [&] {
-            return choice->replaced.empty()
-                       ? manager->Update(save_key, directory, choice->version)
-                       : manager->Choose(save_key, directory, choice->version, choice->replaced);
+            if (choice->replaced.empty()) {
+                return manager->Update(save_key, directory, choice->version, check.plan.twins);
+            }
+            auto replaced = choice->replaced;
+            replaced.append_range(check.plan.twins);
+            return manager->Choose(save_key, directory, choice->version, std::move(replaced));
         });
     service->ResumeQuestions();
     if (Succeeded(result)) {

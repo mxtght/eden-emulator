@@ -34,6 +34,11 @@ bool Intersect(const Bits& a, const Bits& b) {
                                [&](std::size_t i) { return (a[i] & b[i]) != 0; });
 }
 
+bool Includes(const Bits& all, const Bits& some) {
+    return std::ranges::none_of(std::views::iota(std::size_t{0}, all.size()),
+                                [&](std::size_t i) { return (some[i] & ~all[i]) != 0; });
+}
+
 /// What a version holds, whoever recorded it and when.
 std::optional<Hash> HashContents(const Version& version) {
     return HashBytes(Serialize({.save_key = version.save_key, .contents = version.contents}));
@@ -41,7 +46,8 @@ std::optional<Hash> HashContents(const Version& version) {
 
 } // Anonymous namespace
 
-History::History(const std::vector<Hash>& versions, const VersionLoader& load) {
+History::History(const std::vector<Hash>& versions, const VersionLoader& load,
+                 const std::optional<Hash>& preferred) {
     std::vector<const Hash*> names;
     const auto add = [&](const Hash& id) {
         const auto [it, added] = indices.try_emplace(id, nodes.size());
@@ -64,55 +70,57 @@ History::History(const std::vector<Hash>& versions, const VersionLoader& load) {
         nodes[i].contents =
             known_contents.try_emplace(*contents, known_contents.size()).first->second;
         nodes[i].readable = true;
-        nodes[i].deliberate =
-            version->origin == Origin::Restore || version->origin == Origin::Merge;
         for (const auto& parent : version->parents) {
             const auto index = add(parent);
             nodes[i].parents.push_back(index);
-            nodes[index].children.push_back(i);
         }
     }
 
-    std::vector<std::vector<Index>> holders(known_contents.size());
+    contents_count = known_contents.size();
+
+    std::vector<std::vector<Index>> holders(contents_count);
     for (Index i = 0; i < nodes.size(); ++i) {
         if (nodes[i].readable) {
             holders[nodes[i].contents].push_back(i);
         }
     }
+    // Only computed for the versions that need it.
+    std::unordered_map<Index, Bits> known;
+    const auto know = [&](Index index) -> const Bits& {
+        const auto it = known.find(index);
+        return it != known.end()
+                   ? it->second
+                   : known.emplace(index, FindKnown(index, FindPast(index))).first->second;
+    };
     auto replaced = MakeBits(nodes.size());
     for (const auto& id : versions) {
         const auto index = indices.at(id);
         if (compared.contains(index)) {
             continue;
         }
-        Compared one{
-            .node = index, .past = Walk(index, &Node::parents), .same = MakeBits(nodes.size())};
-        const auto& node = nodes[index];
-        if (node.readable) {
-            for (const auto holder : holders[node.contents]) {
-                Set(one.same, holder);
-            }
+        Compared one{.node = index, .past = FindPast(index), .same = MakeBits(nodes.size())};
+        one.complete = nodes[index].readable;
+        for (Index i = 0; i < nodes.size() && one.complete; ++i) {
+            one.complete = nodes[i].readable || !Test(one.past, i);
         }
-        if (node.deliberate) {
-            for (const auto parent : node.parents) {
-                const auto after = Walk(parent, &Node::children);
-                std::ranges::transform(one.same, after, one.same.begin(), std::bit_and{});
+        if (one.complete) {
+            const auto& mine = known.try_emplace(index, FindKnown(index, one.past)).first->second;
+            for (const auto holder : holders[nodes[index].contents]) {
+                if (Includes(know(holder), mine)) {
+                    Set(one.same, holder);
+                }
             }
         }
         std::ranges::transform(replaced, one.past, replaced.begin(), std::bit_or{});
         compared.emplace(index, std::move(one));
     }
 
-    // Every computer goes through them in the same order: among identical ones
-    // the first stands for the others, and a choice of the user goes first.
     for (const auto& [index, one] : compared) {
         if (!Test(replaced, index)) {
             competing.push_back(index);
         }
     }
-    std::ranges::sort(competing, {}, [&](Index index) {
-        return std::pair<bool, const Hash&>{!nodes[index].deliberate, *names[index]};
-    });
+    std::ranges::sort(competing, {}, [&](Index index) -> const Hash& { return *names[index]; });
     const auto count = competing.size();
     std::vector<const Compared*> list;
     for (const auto index : competing) {
@@ -134,30 +142,39 @@ History::History(const std::vector<Hash>& versions, const VersionLoader& load) {
             }
         }
     }
-    auto listed = MakeBits(known_contents.size());
+    std::vector<std::size_t> left;
     for (std::size_t i = 0; i < count; ++i) {
-        const auto& node = nodes[competing[i]];
-        const bool is_replaced =
-            std::ranges::any_of(std::views::iota(std::size_t{0}, count), [&](std::size_t j) {
+        if (std::ranges::none_of(std::views::iota(std::size_t{0}, count), [&](std::size_t j) {
                 return Test(newer[i], j) && !Test(newer[j], i);
-            });
-        if (is_replaced || (node.readable && Test(listed, node.contents))) {
-            continue;
+            })) {
+            left.push_back(i);
         }
-        if (node.readable) {
-            Set(listed, node.contents);
+    }
+    if (preferred) {
+        std::ranges::stable_partition(
+            left, [&](std::size_t i) { return *names[competing[i]] == *preferred; });
+    }
+    std::unordered_map<std::size_t, std::size_t> listed;
+    for (const auto i : left) {
+        const auto& node = nodes[competing[i]];
+        const auto& id = *names[competing[i]];
+        if (!node.readable) {
+            latest.push_back(id);
+        } else if (const auto [it, first] = listed.try_emplace(node.contents, i); first) {
+            latest.push_back(id);
+        } else if (!IsCovered(*list[i], *list[it->second])) {
+            twins.push_back(id);
         }
-        latest.push_back(*names[competing[i]]);
     }
 }
 
-History::Bits History::Walk(Index start, std::vector<Index> Node::* next) const {
+History::Bits History::FindPast(Index start) const {
     auto found = MakeBits(nodes.size());
     std::vector<Index> pending{start};
     while (!pending.empty()) {
         const auto& node = nodes[pending.back()];
         pending.pop_back();
-        for (const auto index : node.*next) {
+        for (const auto index : node.parents) {
             if (!Test(found, index)) {
                 Set(found, index);
                 pending.push_back(index);
@@ -167,25 +184,24 @@ History::Bits History::Walk(Index start, std::vector<Index> Node::* next) const 
     return found;
 }
 
-bool History::IsOlder(const Compared& mine, const Compared& theirs) const {
-    return Test(theirs.past, mine.node) || Intersect(mine.same, theirs.past);
+History::Bits History::FindKnown(Index start, const Bits& past) const {
+    auto known = MakeBits(contents_count);
+    for (Index i = 0; i < nodes.size(); ++i) {
+        if (nodes[i].readable && (i == start || Test(past, i))) {
+            Set(known, nodes[i].contents);
+        }
+    }
+    return known;
 }
 
 bool History::IsCovered(const Compared& mine, const Compared& theirs) const {
-    const auto& a = nodes[mine.node];
-    const auto& b = nodes[theirs.node];
-    if (mine.node == theirs.node || (a.readable && b.readable && a.contents == b.contents)) {
-        return true;
-    }
-    return IsOlder(mine, theirs) && (Test(theirs.past, mine.node) || !IsOlder(theirs, mine));
+    return mine.node == theirs.node || Test(theirs.past, mine.node) ||
+           (mine.complete && theirs.complete &&
+            (Test(mine.same, theirs.node) || Intersect(mine.same, theirs.past)));
 }
 
 const History::Compared& History::Get(const Hash& id) const {
     return compared.at(indices.at(id));
-}
-
-bool History::Descends(const Hash& other, const Hash& id) const {
-    return Test(Get(other).past, Get(id).node);
 }
 
 bool History::SameContents(const Hash& id, const Hash& other) const {

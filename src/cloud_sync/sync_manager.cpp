@@ -329,7 +329,9 @@ void SyncManager::UploadLoop(std::stop_token stop) {
             retry_delay = options.first_retry;
             uploads_changed.wait(lock, stop, new_request);
         } else {
-            if (total.cloud == CloudStatus::Success && total.uploaded != 0) {
+            // Without its receipt, a version is sent again each time: that one must slow down.
+            if (total.cloud == CloudStatus::Success && upload_errors.empty() &&
+                total.uploaded != 0) {
                 // More came in the meantime: that is not a failure.
                 retry_delay = options.first_retry;
             }
@@ -447,55 +449,97 @@ LaunchPlan SyncManager::PrepareLaunch(std::string_view save_key,
     if (status != Status::EmptySave) {
         candidates.push_back(local);
     }
+    const bool has_save = status != Status::EmptySave;
     const History history{candidates,
-                          [&](const Hash& id) { return store.LoadVersion(save_key, id); }};
+                          [&](const Hash& id) { return store.LoadVersion(save_key, id); },
+                          has_save ? std::optional{local} : std::nullopt};
     plan.versions = history.Latest();
-    if (status == Status::EmptySave) {
+    plan.twins = history.Twins();
+    if (!has_save) {
         plan.action = plan.versions.empty()       ? nothing_to_choose
                       : plan.versions.size() == 1 ? LaunchAction::OfferRestore
                                                   : LaunchAction::Conflict;
         return plan;
     }
 
-    // Another computer has the same save, and chose it or has another past: what
-    // comes next must continue that one.
-    const auto follow = [&](const Hash& other) {
-        if (other != local && history.SameContents(local, other) &&
-            store.SetHead(save_key, directory, other) == Status::Success) {
-            local = other;
-        }
-    };
-    for (const auto& other : remote.heads) {
-        if (history.Descends(other, local)) {
-            follow(other);
-        }
+    // Another computer has the same save and knows more: what comes next must continue that one.
+    const auto better = std::ranges::find_if(plan.versions, [&](const Hash& other) {
+        return other != local && history.SameContents(local, other) &&
+               history.IsReplaced(local, other);
+    });
+    if (better != plan.versions.end() &&
+        store.SetHead(save_key, directory, *better) == Status::Success) {
+        local = *better;
     }
-    std::ranges::for_each(plan.versions, follow);
-    // One that is older than the local one is only still there if something else
-    // competes with it: leaving it out now would only delay the question.
-    std::erase_if(plan.versions,
-                  [&](const Hash& other) { return history.SameContents(local, other); });
-    if (plan.versions.empty()) {
+    const bool is_latest = std::ranges::contains(plan.versions, local);
+    if (is_latest && plan.versions.size() == 1) {
+        if (!plan.twins.empty()) {
+            // Nothing to choose, but what comes next must replace all of them.
+            Hash joined;
+            if (JoinTwins(save_key, local, plan.twins, &joined) == Status::Success &&
+                store.SetHead(save_key, directory, joined) == Status::Success) {
+                WakeUploads(1);
+            }
+        }
+        plan.versions.clear();
+        plan.twins.clear();
         plan.action = nothing_to_choose;
         return plan;
     }
     plan.local = local;
-    const bool replaces_local = std::ranges::any_of(
-        plan.versions, [&](const Hash& other) { return history.IsReplaced(local, other); });
+    const bool replaces_local =
+        !is_latest && std::ranges::any_of(plan.versions, [&](const Hash& other) {
+            return history.IsReplaced(local, other);
+        });
     if (plan.versions.size() == 1 && replaces_local) {
         plan.action = LaunchAction::Update;
         return plan;
     }
     plan.action = LaunchAction::Conflict;
-    if (!replaces_local) {
+    if (!is_latest && !replaces_local) {
         plan.versions.push_back(local);
     }
     return plan;
 }
 
+Status SyncManager::RecordChoice(const SnapshotRequest& request, const Hash& chosen,
+                                 std::vector<Hash> replaced, Hash* out_id) {
+    // A version only has so many parents: bring them together step by step.
+    while (replaced.size() >= MaxParents) {
+        const auto end = replaced.begin() + (MaxParents - 1);
+        std::vector<Hash> some{replaced.begin(), end};
+        some.push_back(chosen);
+        auto step_request = request;
+        step_request.origin = Origin::Merge;
+        Hash step;
+        if (const auto status = DeriveVersion(store, step_request, chosen, std::move(some), &step);
+            status != Status::Success) {
+            return status;
+        }
+        replaced.erase(replaced.begin(), end);
+        replaced.push_back(std::move(step));
+    }
+    // The chosen one is replaced as well, by its own copy: left out, it would compete with it.
+    replaced.push_back(chosen);
+    return DeriveVersion(store, request, chosen, std::move(replaced), out_id);
+}
+
+Status SyncManager::JoinTwins(std::string_view save_key, const Hash& version,
+                              const std::vector<Hash>& twins, Hash* out_id) {
+    const auto loaded = store.LoadVersion(save_key, version);
+    if (!loaded) {
+        return Status::NotFound;
+    }
+    // This is not progress: it must not look more recent than what was played.
+    auto request = MakeRequest(save_key, Origin::Merge);
+    request.created = loaded->created;
+    return RecordChoice(request, version, twins, out_id);
+}
+
 SyncManager::ApplyResult SyncManager::Update(std::string_view save_key,
                                              const std::filesystem::path& directory,
-                                             const Hash& version) {
+                                             const Hash& found, const std::vector<Hash>& twins) {
+    auto version = found;
     {
         std::scoped_lock lock{sessions_mutex};
         if (sessions.contains(save_key)) {
@@ -509,6 +553,13 @@ SyncManager::ApplyResult SyncManager::Update(std::string_view save_key,
         if (result.cloud != CloudStatus::Success || result.local != Status::Success) {
             return {.cloud = result.cloud, .local = result.local};
         }
+    }
+    if (!twins.empty()) {
+        if (const auto status = JoinTwins(save_key, found, twins, &version);
+            status != Status::Success) {
+            return {.local = status};
+        }
+        WakeUploads(1);
     }
     // A game may have started during the download. None can open its save during
     // the replacement.
@@ -564,26 +615,9 @@ SyncManager::ApplyResult SyncManager::Choose(std::string_view save_key,
                 const auto relation = Compare(chosen, other, load);
                 return relation == Relation::Diverged || relation == Relation::Unknown;
             });
-        // A version only has so many parents: bring them together step by step.
-        while (replaced.size() >= MaxParents) {
-            const auto end = replaced.begin() + (MaxParents - 1);
-            std::vector<Hash> some{replaced.begin(), end};
-            some.push_back(chosen);
-            Hash step;
-            if (const auto status = DeriveVersion(store, MakeRequest(save_key, Origin::Merge),
-                                                  chosen, std::move(some), &step);
-                status != Status::Success) {
-                return {.local = status};
-            }
-            replaced.erase(replaced.begin(), end);
-            replaced.push_back(std::move(step));
-        }
-        // The chosen one is replaced as well, by its own copy: left out, it would
-        // compete with it.
-        replaced.push_back(chosen);
         const auto status =
-            DeriveVersion(store, MakeRequest(save_key, merge ? Origin::Merge : Origin::Restore),
-                          chosen, std::move(replaced), &derived);
+            RecordChoice(MakeRequest(save_key, merge ? Origin::Merge : Origin::Restore), chosen,
+                         std::move(replaced), &derived);
         if (status != Status::Success) {
             return {.local = status};
         }

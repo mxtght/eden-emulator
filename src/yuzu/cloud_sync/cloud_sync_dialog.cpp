@@ -78,6 +78,7 @@ CloudSyncDialog::CloudSyncDialog(QWidget* parent, Controller& controller_)
             Refresh();
         }
     });
+    Text::WidenButtons(this);
     Refresh();
 }
 
@@ -143,6 +144,7 @@ HistoryDialog::HistoryDialog(QWidget* parent, Controller& controller_)
     connect(list, &QTreeWidget::itemSelectionChanged, this, &HistoryDialog::UpdateButtons);
     connect(restore, &QPushButton::clicked, this, &HistoryDialog::Restore);
     connect(copy, &QPushButton::clicked, this, &HistoryDialog::Copy);
+    Text::WidenButtons(this);
     UpdateButtons();
     // Once the window is there.
     QMetaObject::invokeMethod(this, &HistoryDialog::LoadSaves, Qt::QueuedConnection);

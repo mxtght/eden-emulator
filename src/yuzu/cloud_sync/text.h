@@ -31,6 +31,8 @@ public:
 
     /// Eden does not ship the translation of the standard buttons.
     static void NameButtons(QDialogButtonBox* box);
+    /// The themes of Eden leave no room around the text of a button.
+    static void WidenButtons(const QWidget* window);
     /// The Enter key never means yes when there is a No.
     static QMessageBox::StandardButton Ask(QWidget* parent, const QString& title,
                                            const QString& question,

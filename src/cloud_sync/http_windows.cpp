@@ -26,9 +26,12 @@ namespace CloudSync {
 namespace {
 
 constexpr int ConnectTimeoutMs = 10000;
-/// Longest silence accepted while sending or receiving.
+/// For one block. A slow connection needs time: giving up means starting the file again.
+constexpr int SendTimeoutMs = 120000;
+/// Longest silence accepted while receiving.
 constexpr int IdleTimeoutMs = 30000;
-constexpr std::size_t BufferSize = 64 * 1024;
+/// Each block waits for the previous one: small ones made a distant service ten times slower.
+constexpr std::size_t BufferSize = 512 * 1024;
 
 std::wstring Widen(std::string_view text) {
     const int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(),
@@ -74,7 +77,7 @@ public:
         : session{WinHttpOpen(L"Eden-Cloud-Sync/1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                               WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC)} {
         if (session.Get()) {
-            WinHttpSetTimeouts(session.Get(), ConnectTimeoutMs, ConnectTimeoutMs, IdleTimeoutMs,
+            WinHttpSetTimeouts(session.Get(), ConnectTimeoutMs, ConnectTimeoutMs, SendTimeoutMs,
                                IdleTimeoutMs);
             DWORD protocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
             WinHttpSetOption(session.Get(), WINHTTP_OPTION_SECURE_PROTOCOLS, &protocols,

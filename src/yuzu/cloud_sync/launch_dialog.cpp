@@ -127,6 +127,7 @@ LaunchDialog::LaunchDialog(QWidget* parent, CloudSync::Service& service, SyncMan
         break;
     }
     add_button(tr("Cancel Launch"), [this] { reject(); });
+    Text::WidenButtons(this);
 }
 
 } // namespace CloudSyncUi

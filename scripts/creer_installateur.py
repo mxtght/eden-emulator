@@ -73,7 +73,7 @@ def verifier_compilation(modifications, cache):
     if modifications.strip():
         raise Refus("des fichiers suivis par Git sont modifiés : commiter, puis recommencer.")
     reglage = re.search(r"^YUZU_BUILD_PRESET:\w+=(.*)$", cache, re.M)
-    if not reglage or reglage.group(1).strip() not in ("custom", "generic") or re.search(r"[-/](?:march|mtune|arch)[=:]", cache):
+    if not reglage or reglage.group(1).strip() not in ("custom", "generic") or re.search(r"[-/](?:march|mtune|mcpu|arch)[=:]|-m(?:avx|bmi|fma|sse4)", cache):
         raise Refus("compilation réservée à certains processeurs. Relancer scripts/compiler.py --reconfigurer.")
 
 

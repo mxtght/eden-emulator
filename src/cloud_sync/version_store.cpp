@@ -69,9 +69,11 @@ Status VersionStore::AddBlobData(std::string_view data, const FileDigest& expect
 }
 
 bool VersionStore::HasBlob(const FileDigest& digest) {
-    if (verified.contains(digest.hash)) {
-        return true;
-    }
+    return verified.contains(digest.hash) || CheckBlob(digest);
+}
+
+bool VersionStore::CheckBlob(const FileDigest& digest) {
+    verified.erase(digest.hash);
     if (!IsHash(digest.hash) || !Matches(BlobPath(digest.hash), digest)) {
         return false;
     }

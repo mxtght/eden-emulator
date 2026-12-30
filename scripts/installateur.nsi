@@ -58,6 +58,8 @@ LangString TextRunning ${LANG_ENGLISH} "Close Eden, then try again."
 LangString TextRunning ${LANG_FRENCH} "Fermer Eden, puis réessayer."
 LangString TextFolder ${LANG_ENGLISH} "This folder is not empty. Choose another one."
 LangString TextFolder ${LANG_FRENCH} "Ce dossier n'est pas vide. En choisir un autre."
+LangString TextInstalled ${LANG_ENGLISH} "${PRODUCT_NAME} is already installed in another folder:$\r$\n$1$\r$\n$\r$\nUpdate it there, or uninstall it first."
+LangString TextInstalled ${LANG_FRENCH} "${PRODUCT_NAME} est déjà installé dans un autre dossier :$\r$\n$1$\r$\n$\r$\nLe mettre à jour dans ce dossier, ou le désinstaller d'abord."
 LangString TextShortcut ${LANG_ENGLISH} "Desktop shortcut"
 LangString TextShortcut ${LANG_FRENCH} "Raccourci sur le bureau"
 
@@ -72,6 +74,13 @@ FunctionEnd
 ; Removing this version later must not remove another Eden, installed there before.
 Function CheckFolder
   ReadRegStr $1 HKCU "${PRODUCT_UNINST_KEY}" "InstallLocation"
+  ; Only one can be listed by Windows: the other would stay forgotten on the disk.
+  ${If} $1 != ""
+  ${AndIf} $1 != $INSTDIR
+  ${AndIf} ${FileExists} "$1\uninst.exe"
+    MessageBox MB_ICONEXCLAMATION "$(TextInstalled)" /SD IDOK
+    Abort
+  ${EndIf}
   ${If} $1 != $INSTDIR
   ${AndIf} ${FileExists} "$INSTDIR\*.*"
     FindFirst $0 $2 "$INSTDIR\*.*"

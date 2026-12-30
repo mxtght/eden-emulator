@@ -45,20 +45,27 @@ def controler_commits(sha):
         chemins = git("diff-tree", "-r", "--root", "--cc", "--no-commit-id", "--name-only", "-z", commit)
         for fichier in filter(None, chemins.decode("utf-8", "replace").split("\0")):
             nature = donnee_personnelle(fichier, noms)
+            interdit = fichier.lower().startswith(("secrets/", "artefact/")) and fichier not in (
+                "Secrets/README.md", "Secrets/.env.example", "Artefact/README.md")
+            # Un fichier absent du commit vient d'y être retiré : c'est permis.
+            if (interdit or FICHIERS_SECRETS.search(fichier)) and git_souple("cat-file", "-t", f"{commit}:{fichier}"):
+                raise Refus(f"commit {court} : fichier interdit {fichier}.")
             if git_souple("cat-file", "-t", f"{commit}:{fichier}") == "blob":
                 contenu = git("cat-file", "blob", f"{commit}:{fichier}")
                 nature = nature or contenu_personnel(contenu, noms)
             if nature:
                 raise Refus(f"commit {court}, {fichier} : {nature}.")
-        fichier = "?"
+        fichier, entete = "?", True
         for ligne in git("show", "--cc", "--format=", "--no-color", "--no-ext-diff", "--no-renames", "--unified=0", commit).decode(
                 "utf-8", "replace").split("\n"):
-            if ligne.startswith("+++ "):
-                fichier = ligne[6:].strip().strip('"')
-                interdit = fichier.lower().startswith(("secrets/", "artefact/")) and fichier not in (
-                    "Secrets/README.md", "Secrets/.env.example", "Artefact/README.md")
-                if ligne != "+++ /dev/null" and (interdit or FICHIERS_SECRETS.search(fichier)):
-                    raise Refus(f"commit {court} : fichier interdit {fichier}.")
+            # Dans un bloc, « +++ » est une ligne ajoutée qui commence par « ++ ».
+            if ligne.startswith("diff --"):
+                entete = True
+            elif ligne.startswith("@@"):
+                entete = False
+            elif entete:
+                if ligne.startswith("+++ "):
+                    fichier = ligne[6:].strip().strip('"')
             elif re.match(r" ?\+", ligne):
                 # Une fusion est affichée avec deux colonnes : seules ses lignes propres apparaissent.
                 texte = ligne.lstrip(" +")

@@ -48,6 +48,9 @@ public:
     }
     void Cancel() override {}
     void Resume() override {}
+    bool IsCancelled() const override {
+        return false;
+    }
 
 private:
     FakeBackblaze& cloud;

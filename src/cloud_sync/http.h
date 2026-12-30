@@ -48,6 +48,8 @@ public:
     virtual void Cancel() = 0;
     /// Thread safe. Accepts requests again.
     virtual void Resume() = 0;
+    /// Thread safe. For who waits for something else than an answer.
+    [[nodiscard]] virtual bool IsCancelled() const = 0;
 };
 
 /// Returns nothing on platforms that are not supported yet.

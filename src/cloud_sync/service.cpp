@@ -85,9 +85,9 @@ Status Service::SaveSettings(const Connection& connection, bool enabled) const {
 
 Status Service::SaveCredentials(const Connection& connection) const {
     const auto hidden = ProtectForUser(std::format(
-        "{{\"key_id\":{},\"key\":{},\"refresh_token\":{},\"master_key\":{}}}",
-        JsonString(connection.key.id), JsonString(connection.key.secret),
-        JsonString(connection.refresh_token),
+        "{{\"folder\":{},\"key_id\":{},\"key\":{},\"refresh_token\":{},\"master_key\":{}}}",
+        JsonString(connection.folder.id), JsonString(connection.key.id),
+        JsonString(connection.key.secret), JsonString(connection.refresh_token),
         connection.folder.master_key ? JsonString(ToHex(*connection.folder.master_key)) : "null"));
     return hidden ? WriteFileAtomic(root / CredentialsFile, *hidden) : Status::IoError;
 }
@@ -137,6 +137,10 @@ ServiceStatus Service::Start() {
     if (!key_id || !key || !refresh_token) {
         return status =
                    IsPlatformSupported() ? ServiceStatus::ConnectAgain : ServiceStatus::Unsupported;
+    }
+    if (credentials["folder"].String() != folder) {
+        // Stopped while changing folders: saves could go to one with the key of the other.
+        return status = ServiceStatus::ConnectAgain;
     }
     Connection connection{
         .kind = *service == KindName(ServiceKind::OneDrive) ? ServiceKind::OneDrive

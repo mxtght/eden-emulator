@@ -1013,3 +1013,54 @@ TEST_CASE("CloudSync: a game that erases its own save continues it", "[cloud_syn
     REQUIRE(manager.CloseSaves() == Status::Success);
     REQUIRE(manager.PrepareLaunch(SaveKey, save.Save()).action == LaunchAction::Play);
 }
+
+TEST_CASE("CloudSync: the same save recorded by two computers asks nothing", "[cloud_sync]") {
+    // The data of the emulator was copied by hand before connecting the second computer.
+    TemporarySave first;
+    TemporarySave second;
+    FakeCloud cloud;
+    auto options = Options(second);
+    options.device = "pc2";
+    SyncManager one{Options(first), cloud, cloud};
+    SyncManager two{options, cloud, cloud};
+    first.Write("a.bin", "50 hours");
+    second.Write("a.bin", "50 hours");
+    REQUIRE(one.RecordSave(SaveKey, first.Save()) == Status::Success);
+    REQUIRE(two.RecordSave(SaveKey, second.Save()) == Status::Success);
+    REQUIRE(one.WaitForUploads(Timeout));
+    REQUIRE(two.WaitForUploads(Timeout));
+
+    SECTION("Nothing else") {
+        for (int i = 0; i < 2; ++i) {
+            REQUIRE(two.PrepareLaunch(SaveKey, second.Save()).action == LaunchAction::Play);
+            REQUIRE(two.WaitForUploads(Timeout));
+            REQUIRE(one.PrepareLaunch(SaveKey, first.Save()).action == LaunchAction::Play);
+            REQUIRE(one.WaitForUploads(Timeout));
+        }
+        // Progress is then followed as usual.
+        first.Write("a.bin", "60 hours");
+        REQUIRE(one.RecordSave(SaveKey, first.Save()) == Status::Success);
+        REQUIRE(one.WaitForUploads(Timeout));
+        REQUIRE(two.PrepareLaunch(SaveKey, second.Save()).action == LaunchAction::Update);
+    }
+    SECTION("One of them went on") {
+        first.Write("a.bin", "60 hours");
+        REQUIRE(one.RecordSave(SaveKey, first.Save()) == Status::Success);
+        REQUIRE(one.WaitForUploads(Timeout));
+        const auto plan = two.PrepareLaunch(SaveKey, second.Save());
+        REQUIRE(plan.action == LaunchAction::Conflict);
+        REQUIRE(plan.versions.size() == 2);
+    }
+    SECTION("A third one has its own progress") {
+        TemporarySave third;
+        auto others = Options(third);
+        others.device = "pc3";
+        SyncManager three{others, cloud, cloud};
+        third.Write("a.bin", "20 hours");
+        REQUIRE(three.RecordSave(SaveKey, third.Save()) == Status::Success);
+        REQUIRE(three.WaitForUploads(Timeout));
+        const auto plan = two.PrepareLaunch(SaveKey, second.Save());
+        REQUIRE(plan.action == LaunchAction::Conflict);
+        REQUIRE(plan.versions.size() == 2);
+    }
+}

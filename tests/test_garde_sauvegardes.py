@@ -90,6 +90,7 @@ REFUS = [
     (WORKTREE, B, "nohup env -C ../../.. rm -rf *"), (PRINCIPAL, P, "Remove-Item build,-x,Artefact -Recurse"),
     (PRINCIPAL, P, rf"$p=@{{Path='vide\*';Destination='{BK}'}}; Copy-Item @p"),
     (PRINCIPAL, P, "$r +=Remove-Item Artefact -Recurse"), (PRINCIPAL, P, "$r -=Remove-Item Artefact -Recurse"),
+    (PRINCIPAL, P, "$r ??=Remove-Item Artefact -Recurse"),
     (WORKTREE, P, "(Get-ChildItem $env:X).ForEach('Delete', $true)"), (WORKTREE, P, "(Get-ChildItem $env:X).ForEach(\"Delete\", $true)"),
     (PRINCIPAL, P, "(gci Artefact -Recurse -File).ForEach('Delete')"),
     # Arguments rangés dans une variable.

@@ -56,7 +56,12 @@ public:
         cancelled = false;
     }
 
-    std::mutex mutex;
+    bool IsCancelled() const override {
+        std::scoped_lock lock{mutex};
+        return cancelled;
+    }
+
+    mutable std::mutex mutex;
     std::vector<HttpRequest> requests;
     /// Given instead of the real answers. An empty one lets the request through.
     std::vector<std::optional<HttpResponse>> next_answers;

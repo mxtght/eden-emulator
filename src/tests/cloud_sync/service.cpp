@@ -46,6 +46,9 @@ public:
     void Resume() override {
         cancelled = false;
     }
+    bool IsCancelled() const override {
+        return cancelled;
+    }
 
 private:
     FakeService& service;
@@ -408,6 +411,27 @@ TEST_CASE("CloudSync: saves a game used are remembered", "[cloud_sync]") {
             std::vector<std::string>{"device-0100000000001000", "device-0100000000002000"});
     REQUIRE_FALSE(service->ReadSaveKey("device-01"));
     REQUIRE_FALSE(service->ReadSaveKey(std::string(32, 'd') + "-0100000000001000"));
+}
+
+TEST_CASE("CloudSync: credentials only serve the folder they belong to", "[cloud_sync]") {
+    // The emulator was killed between writing the credentials and the settings of another folder.
+    TemporarySave computer;
+    FakeBackblaze cloud;
+    const auto encrypted = Connect(cloud, false, true);
+    auto other = encrypted;
+    other.directory = "b1/mine/Other/";
+    BackblazeProvider provider{cloud, other.key, other.directory};
+    REQUIRE(CreateFolder(provider, std::nullopt, &other.folder) == FolderStatus::Success);
+    REQUIRE(encrypted.folder.id != other.folder.id);
+    const auto settings = computer.root / "sync" / "settings.json";
+    const auto service = MakeService(computer, cloud);
+    REQUIRE(service->Enable(encrypted) == ServiceStatus::Running);
+    const auto previous = TemporarySave::ReadFrom(settings);
+    REQUIRE(service->Enable(other) == ServiceStatus::Running);
+    service->Stop();
+    TemporarySave::WriteTo(settings, previous);
+    REQUIRE(service->Start() == ServiceStatus::ConnectAgain);
+    REQUIRE(service->Enable(encrypted) == ServiceStatus::Running);
 }
 
 #endif

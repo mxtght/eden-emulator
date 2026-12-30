@@ -114,8 +114,10 @@ struct LaunchPlan {
 };
 
 struct SyncOptions {
-    /// Store and work directory. On the same volume as the saves, outside of them.
+    /// Where versions are kept.
     std::filesystem::path root;
+    /// Where replacements are prepared. On the same volume as the saves, outside of them.
+    std::filesystem::path work_root;
     std::string device;
     /// Identifies the folder used in the cloud, see VersionStore.
     std::string cloud_folder;
@@ -130,8 +132,9 @@ struct SyncOptions {
 /// Records and uploads saves in the background. Only one may exist per root directory.
 class SyncManager {
 public:
-    /// The provider must be thread safe and outlive the manager.
-    SyncManager(SyncOptions options, CloudProvider& provider);
+    /// uploads is used in the background, questions while the user waits. They may be the same one if
+    /// it is thread safe, and must outlive the manager.
+    SyncManager(SyncOptions options, CloudProvider& uploads, CloudProvider& questions);
     /// Records what is left. Does not wait for uploads: they resume next time.
     ~SyncManager();
 
@@ -195,7 +198,8 @@ private:
     [[nodiscard]] SnapshotRequest MakeRequest(std::string_view save_key, Origin origin) const;
 
     const SyncOptions options;
-    CloudProvider& provider;
+    CloudProvider& uploads;
+    CloudProvider& questions;
 
     /// Protects store and restorer.
     std::mutex store_mutex;

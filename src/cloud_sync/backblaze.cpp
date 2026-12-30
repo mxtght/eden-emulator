@@ -367,12 +367,15 @@ CloudStatus BackblazeBrowser::ListDirectories(std::string_view parent,
     if (const auto status = client.List(parent, &entries); status != CloudStatus::Success) {
         return status;
     }
-    out->clear();
+    // parent may come from *out.
+    std::vector<CloudDirectory> directories;
     for (auto& entry : entries) {
         if (entry.is_directory) {
-            out->push_back({std::format("{}{}/", parent, entry.name), std::move(entry.name)});
+            directories.push_back(
+                {std::format("{}{}/", parent, entry.name), std::move(entry.name)});
         }
     }
+    *out = std::move(directories);
     return CloudStatus::Success;
 }
 

@@ -11,9 +11,10 @@ namespace CloudSync {
 using SteadyClock = std::chrono::steady_clock;
 using SystemClock = std::chrono::system_clock;
 
-SyncManager::SyncManager(SyncOptions options_, CloudProvider& provider_)
-    : options{std::move(options_)}, provider{provider_}, store{options.root / "store", options.cloud_folder},
-      restorer{store, options.root / "work"}, unrecovered{restorer.Recover()} {
+SyncManager::SyncManager(SyncOptions options_, CloudProvider& uploads_, CloudProvider& questions_)
+    : options{std::move(options_)}, uploads{uploads_}, questions{questions_},
+      store{options.root / "store", options.cloud_folder},
+      restorer{store, options.work_root}, unrecovered{restorer.Recover()} {
     snapshot_thread = std::jthread{[this](std::stop_token stop) { SnapshotLoop(stop); }};
     upload_thread = std::jthread{[this](std::stop_token stop) { UploadLoop(stop); }};
 }
@@ -218,7 +219,7 @@ void SyncManager::SnapshotLoop(std::stop_token stop) {
 void SyncManager::UploadLoop(std::stop_token stop) {
     // Its own instance: a slow network must not prevent recording new versions.
     VersionStore upload_store{options.root / "store", options.cloud_folder};
-    CloudTransfer transfer{upload_store, provider};
+    CloudTransfer transfer{upload_store, uploads};
     auto retry_delay = options.first_retry;
 
     while (!stop.stop_requested()) {
@@ -292,7 +293,7 @@ LaunchPlan SyncManager::PrepareLaunch(std::string_view save_key,
     }
 
     CloudTransfer::RemoteState remote;
-    if (CloudTransfer{store, provider}.FetchHistory(save_key, &remote) != CloudStatus::Success) {
+    if (CloudTransfer{store, questions}.FetchHistory(save_key, &remote) != CloudStatus::Success) {
         plan.action = LaunchAction::CloudUnavailable;
         return plan;
     }
@@ -357,7 +358,7 @@ SyncManager::ApplyResult SyncManager::Update(std::string_view save_key,
     }
     std::scoped_lock lock{store_mutex};
     if (store.VerifyVersion(save_key, version) != Status::Success) {
-        const auto result = CloudTransfer{store, provider}.Download(save_key, version);
+        const auto result = CloudTransfer{store, questions}.Download(save_key, version);
         if (result.cloud != CloudStatus::Success || result.local != Status::Success) {
             return {.cloud = result.cloud, .local = result.local};
         }
@@ -381,7 +382,7 @@ SyncManager::ApplyResult SyncManager::Choose(std::string_view save_key,
     {
         std::scoped_lock lock{store_mutex};
         if (store.VerifyVersion(save_key, chosen) != Status::Success) {
-            const auto result = CloudTransfer{store, provider}.Download(save_key, chosen);
+            const auto result = CloudTransfer{store, questions}.Download(save_key, chosen);
             if (result.cloud != CloudStatus::Success || result.local != Status::Success) {
                 return {.cloud = result.cloud, .local = result.local};
             }

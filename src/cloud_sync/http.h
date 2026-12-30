@@ -43,8 +43,11 @@ public:
     /// Returns nothing when no complete answer was received.
     [[nodiscard]] virtual std::optional<HttpResponse> Send(const HttpRequest& request) = 0;
 
-    /// Thread safe. Aborts the current request and makes the next ones fail at once.
+    /// Thread safe. Aborts the current request and makes the next ones fail at once,
+    /// until Resume.
     virtual void Cancel() = 0;
+    /// Thread safe. Accepts requests again.
+    virtual void Resume() = 0;
 };
 
 /// Returns nothing on platforms that are not supported yet.

@@ -32,6 +32,7 @@ constexpr auto Timeout = 10s;
 
 SyncOptions Options(const TemporarySave& save, std::chrono::milliseconds idle = Never) {
     return {.root = save.root / "sync",
+            .work_root = save.root / "work",
             .device = "pc1",
             .cloud_folder = "cloud",
             .idle_delay = idle,
@@ -85,7 +86,7 @@ void SetFailure(FakeCloud& cloud, bool failing, CloudStatus status = CloudStatus
 TEST_CASE("CloudSync: a commit reaches the cloud by itself", "[cloud_sync]") {
     TemporarySave save;
     FakeCloud cloud;
-    SyncManager manager{Options(save), cloud};
+    SyncManager manager{Options(save), cloud, cloud};
     const auto session = manager.OpenSave(SaveKey, save.Save());
     REQUIRE(session);
     PlayWrite(save, *session, "a.bin", "one");
@@ -108,13 +109,13 @@ TEST_CASE("CloudSync: a game that never commits is recorded", "[cloud_sync][clou
     TemporarySave save;
     FakeCloud cloud;
     SECTION("Once it stops writing") {
-        SyncManager manager{Options(save, 30ms), cloud};
+        SyncManager manager{Options(save, 30ms), cloud, cloud};
         const auto session = manager.OpenSave(SaveKey, save.Save());
         PlayWrite(save, *session, "a.bin", "one");
         REQUIRE(Eventually([&] { return CloudHistory(cloud, "a.bin").size() == 1; }));
     }
     SECTION("When it stops") {
-        SyncManager manager{Options(save), cloud};
+        SyncManager manager{Options(save), cloud, cloud};
         const auto session = manager.OpenSave(SaveKey, save.Save());
         PlayWrite(save, *session, "a.bin", "one");
         REQUIRE(manager.CloseSaves() == Status::Success);
@@ -124,13 +125,13 @@ TEST_CASE("CloudSync: a game that never commits is recorded", "[cloud_sync][clou
     SECTION("When the emulator closes, uploading next time") {
         SetFailure(cloud, true);
         {
-            SyncManager manager{Options(save), cloud};
+            SyncManager manager{Options(save), cloud, cloud};
             const auto session = manager.OpenSave(SaveKey, save.Save());
             PlayWrite(save, *session, "a.bin", "one");
         }
         REQUIRE(CloudHistory(cloud, "a.bin").empty());
         SetFailure(cloud, false);
-        SyncManager manager{Options(save), cloud};
+        SyncManager manager{Options(save), cloud, cloud};
         REQUIRE(manager.WaitForUploads(Timeout));
         REQUIRE(CloudHistory(cloud, "a.bin").size() == 1);
     }
@@ -139,7 +140,7 @@ TEST_CASE("CloudSync: a game that never commits is recorded", "[cloud_sync][clou
 TEST_CASE("CloudSync: nothing is recorded in the middle of a write", "[cloud_sync][cloud_perte]") {
     TemporarySave save;
     FakeCloud cloud;
-    SyncManager manager{Options(save, 1ms), cloud};
+    SyncManager manager{Options(save, 1ms), cloud, cloud};
     const auto session = manager.OpenSave(SaveKey, save.Save());
     {
         SaveSession::Modification modification{session.get()};
@@ -156,7 +157,7 @@ TEST_CASE("CloudSync: a game that writes all the time is still recorded consiste
           "[cloud_sync][cloud_perte]") {
     TemporarySave save;
     FakeCloud cloud;
-    SyncManager manager{Options(save), cloud};
+    SyncManager manager{Options(save), cloud, cloud};
     const auto session = manager.OpenSave(SaveKey, save.Save());
     // Both files always match when the game commits, and never do in between.
     for (int i = 0; i < 60; ++i) {
@@ -176,7 +177,7 @@ TEST_CASE("CloudSync: a slow or dead network never holds the game", "[cloud_sync
     TemporarySave save;
     FakeCloud cloud;
     SetFailure(cloud, true);
-    SyncManager manager{Options(save), cloud};
+    SyncManager manager{Options(save), cloud, cloud};
     const auto session = manager.OpenSave(SaveKey, save.Save());
     PlayWrite(save, *session, "a.bin", "one");
     manager.Commit(*session);
@@ -201,7 +202,7 @@ TEST_CASE("CloudSync: a slow or dead network never holds the game", "[cloud_sync
 TEST_CASE("CloudSync: a full disk is reported, then recovers", "[cloud_sync][cloud_perte]") {
     TemporarySave save;
     FakeCloud cloud;
-    SyncManager manager{Options(save), cloud};
+    SyncManager manager{Options(save), cloud, cloud};
     const auto session = manager.OpenSave(SaveKey, save.Save());
     PlayWrite(save, *session, "a.bin", "one");
     SetWriteBudgetForTesting(0);
@@ -225,13 +226,13 @@ TEST_CASE("CloudSync: decisions before a game starts", "[cloud_sync][cloud_perte
         REQUIRE(manager.CloseSaves() == Status::Success);
         REQUIRE(manager.WaitForUploads(Timeout));
     };
-    SyncManager one{Options(first), cloud};
+    SyncManager one{Options(first), cloud, cloud};
     REQUIRE(one.PrepareLaunch(SaveKey, first.Save()).action == LaunchAction::Play);
     play(first, one, "1");
     REQUIRE(one.PrepareLaunch(SaveKey, first.Save()).action == LaunchAction::Play);
 
     // A new computer.
-    SyncManager two{Options(second), cloud};
+    SyncManager two{Options(second), cloud, cloud};
     auto plan = two.PrepareLaunch(SaveKey, second.Save());
     REQUIRE(plan.action == LaunchAction::OfferRestore);
     REQUIRE(plan.versions.size() == 1);

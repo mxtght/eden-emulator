@@ -24,6 +24,10 @@ std::optional<bool> JsonValue::Bool() const {
     return yyjson_is_bool(value) ? std::optional{yyjson_get_bool(value)} : std::nullopt;
 }
 
+std::optional<std::uint64_t> JsonValue::Unsigned() const {
+    return yyjson_is_uint(value) ? std::optional{yyjson_get_uint(value)} : std::nullopt;
+}
+
 std::vector<JsonValue> JsonValue::Items() const {
     std::vector<JsonValue> items;
     yyjson_arr_iter it;

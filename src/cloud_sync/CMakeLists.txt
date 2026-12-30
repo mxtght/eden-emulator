@@ -2,13 +2,31 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 add_library(cloud_sync STATIC
+    backblaze.cpp
+    backblaze.h
+    cloud_browser.h
+    cloud_folder.cpp
+    cloud_folder.h
     cloud_provider.h
     cloud_transfer.cpp
     cloud_transfer.h
+    crypto.cpp
+    crypto.h
     file_util.cpp
     file_util.h
+    http.cpp
+    http.h
+    http_windows.cpp
+    json.cpp
+    json.h
+    onedrive.cpp
+    onedrive.h
+    platform.cpp
+    platform.h
     restorer.cpp
     restorer.h
+    service.cpp
+    service.h
     snapshot.cpp
     snapshot.h
     status.h
@@ -21,4 +39,7 @@ add_library(cloud_sync STATIC
 )
 
 create_target_directory_groups(cloud_sync)
-target_link_libraries(cloud_sync PRIVATE OpenSSL::Crypto PUBLIC Threads::Threads)
+target_link_libraries(cloud_sync PRIVATE OpenSSL::Crypto jacinth::jacinth PUBLIC Threads::Threads)
+if (WIN32)
+    target_link_libraries(cloud_sync PRIVATE crypt32 winhttp ws2_32)
+endif()

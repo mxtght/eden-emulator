@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include <initializer_list>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -25,6 +25,7 @@ public:
     [[nodiscard]] JsonValue operator[](std::string_view key) const;
     [[nodiscard]] std::optional<std::string> String() const;
     [[nodiscard]] std::optional<bool> Bool() const;
+    [[nodiscard]] std::optional<std::uint64_t> Unsigned() const;
     /// Empty unless this is an array.
     [[nodiscard]] std::vector<JsonValue> Items() const;
     /// Empty unless this is an object.

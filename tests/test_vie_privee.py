@@ -8,7 +8,7 @@ from tests.test_hooks_claude import HooksClaude
 from tests.test_publication import DEV, Publication
 
 sys.path.append(str(RACINE / "scripts"))
-from vie_privee import binaire, binaire_personnel, donnee_personnelle, noms_du_poste  # noqa: E402
+from vie_privee import binaire_personnel, contenu_personnel, donnee_personnelle, noms_du_poste  # noqa: E402
 
 lancer_hook = HooksClaude.lancer
 R = "--repo mxtght/eden-emulator"
@@ -33,6 +33,11 @@ class Fonctions(unittest.TestCase):
                     with self.subTest(mot=mot, codage=codage, debut=debut):
                         self.assertTrue(binaire_personnel(debut + mot.encode(codage) + b"\0\0", {"zorglub"}))
 
+    def test_texte_ancien(self):
+        for codage in ("cp1252", "cp850"):
+            self.assertTrue(contenu_personnel("note de zôrglüb\n".encode(codage), {"zorglub"}), codage)
+        self.assertFalse(contenu_personnel("été\n".encode("cp1252"), {"zorglub"}))
+
     def test_termes_composes_et_utf16(self):
         noms = {"jean zorglub"}
         for texte in ("Jean.Zorglub", "jean  zorglub", "JEAN-ZORGLUB"):
@@ -55,7 +60,7 @@ class Fonctions(unittest.TestCase):
         fautes, courant = [], "?"
         for nom in filter(None, git("diff", "--name-only", "--no-renames", "--diff-filter=d", "-z", base).decode().split("\0")):
             contenu = (RACINE / nom).read_bytes()
-            if donnee_personnelle(nom, noms) or (binaire(contenu) and binaire_personnel(contenu, noms)):
+            if donnee_personnelle(nom, noms) or contenu_personnel(contenu, noms):
                 fautes.append(nom)
         for ligne in git("diff", "--no-renames", "--no-ext-diff", "--unified=0", base).decode("utf-8", "replace").split("\n"):
             if ligne.startswith("+++ "):

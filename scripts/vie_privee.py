@@ -91,6 +91,17 @@ def table_simple(codage):
 ANCIENS_CODAGES = [table_simple(codage) for codage in ("cp1252", "cp850")]
 
 
+def contenu_personnel(contenu, noms):
+    """Tout ce que la lecture ligne par ligne en UTF-8 ne voit pas : binaires, et textes d'anciens outils Windows."""
+    if not binaire(contenu):
+        try:
+            contenu.decode("utf-8")
+            return None
+        except UnicodeDecodeError:
+            pass
+    return binaire_personnel(contenu, noms)
+
+
 def binaire_personnel(contenu, noms):
     """Termes personnels dans un fichier binaire (image, programme), quel que soit le codage du texte."""
     if contenu[:2] in (b"\xff\xfe", b"\xfe\xff"):

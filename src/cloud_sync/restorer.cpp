@@ -93,6 +93,7 @@ Status Restorer::Restore(const RestoreRequest& given) {
     const auto target = fs::canonical(LongPath(given.save_directory), link_error);
     request.save_directory = LongPath(link_error ? given.save_directory : target);
     // Nothing can be exchanged at once between two disks.
+    fs::create_directories(work_root, link_error);
     const auto here = fs::weakly_canonical(work_root, link_error);
     if (!link_error && here.has_root_name() && target.has_root_name() &&
         here.root_name() != target.root_name()) {

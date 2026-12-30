@@ -274,7 +274,11 @@ void Controller::Update() {
         ScanSaves();
         unfollowed = is_game_running();
     } else if (scan_needed && !preparing && !is_game_running()) {
-        ScanSaves();
+        // A question before the game starts is not the end of the game.
+        const auto* question = QApplication::activeModalWidget();
+        if (!question || qobject_cast<const CloudSyncDialog*>(question)) {
+            ScanSaves();
+        }
     }
     const bool enabled = IsEnabled();
     label->setVisible(enabled);
@@ -370,8 +374,8 @@ bool Controller::AskToPlayAnyway(const QString& text) {
     auto* play = box.addButton(tr("Play Anyway"), QMessageBox::AcceptRole);
     box.addButton(QMessageBox::Cancel);
     Text::NameButtons(box.findChild<QDialogButtonBox*>());
-    Text::NameButtons(box.findChild<QDialogButtonBox*>());
-    box.setDefaultButton(play);
+    // The Enter key never accepts a warning.
+    box.setDefaultButton(QMessageBox::Cancel);
     box.exec();
     return box.clickedButton() == play;
 }
@@ -487,8 +491,14 @@ bool Controller::PrepareLaunch(std::uint64_t title) {
     } done{preparing};
     StartService();
     if (scan.isRunning()) {
-        // Reading other saves would slow down the game.
-        StopScan();
+        // Reading other saves would slow down the game. The one being read is finished first.
+        scan.cancel();
+        RunTask(
+            window, tr("Reading the saves of this computer..."), {}, [] {},
+            [this] {
+                scan.waitForFinished();
+                return true;
+            });
         scan_needed = true;
     }
     if (!IsEnabled() || title < FirstGameTitle) {

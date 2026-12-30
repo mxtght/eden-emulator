@@ -81,6 +81,25 @@ REFUSEES = (
     ("Bash", 'rm -rf "$RACINE/Artefact/sauvegardes-eden/2026"'),
     ("Bash", "python -c \"import shutil; shutil.rmtree('Artefact/sauvegardes-eden')\""),
     ("Bash", "mv Artefact ailleurs"),
+    ("PowerShell", "Get-ChildItem Artefact\\sauvegardes-eden -Recurse -File | ForEach-Object { Remove-Item $_.FullName }"),
+    ("PowerShell", "Get-ChildItem Artefact -Recurse -Filter *.dat | ForEach-Object { Remove-Item $_.FullName }"),
+    ("Bash", 'find Artefact/sauvegardes-eden -type f | while read -r f; do rm -f "$f"; done'),
+    ("Bash", 'for f in $(find Artefact -type f); do rm "$f"; done'),
+    ("Bash", "X=Artefact/sauvegardes-eden/a; rm $X"),
+    ("PowerShell", "Copy-Item x Artefact\\sauvegardes-eden\\a -Force -ErrorAction Stop"),
+    ("PowerShell", "Copy-Item x Artefact\\sauvegardes-eden -Recurse -Filter *.dat"),
+    ("PowerShell", "Copy-Item -Destination Artefact\\sauvegardes-eden -Path x -Recurse -Force"),
+    ("Bash", "cp -t Artefact/sauvegardes-eden x"),
+    ("Bash", "cp --target-directory=Artefact/sauvegardes-eden x"),
+    ("PowerShell", "Move-Item -Destination vieux -Path Artefact"),
+    ("PowerShell", "Move-Item Artefact vieux -ErrorAction Stop"),
+    ("PowerShell", "robocopy vide Artefact\\sauvegardes-eden /MIR"),
+    ("PowerShell", "robocopy vide Artefact /MIR"),
+    ("Bash", "rsync -a --delete vide/ Artefact/"),
+    ("PowerShell", "Expand-Archive a.zip -DestinationPath Artefact\\sauvegardes-eden -Force"),
+    ("Bash", "tar -xf a.tar -C Artefact/sauvegardes-eden"),
+    ("PowerShell", "[IO.Directory]::Delete('Artefact\\sauvegardes-eden', $true)"),
+    ("Bash", "node -e \"fs.rmSync('Artefact/sauvegardes-eden', {recursive: true})\""),
     ("PowerShell", "Remove-Item -Recurse -Force 'Artefact\\sauvegardes-eden'"),
     ("PowerShell", "Move-Item Artefact\\sauvegardes-eden ailleurs"),
 )
@@ -104,7 +123,11 @@ ACCEPTEES = (
     ("Bash", "ls -la Artefact/sauvegardes-eden; cp -r Artefact/sauvegardes-eden/2026 copie"),
     ("Bash", "cd Artefact/tests && rm -rf ./essai ../logs/vieux && find ../logs -name '*.log' -delete"),
     ("Bash", "rm -rf build/* && mv a.txt Artefact/logs/ && mv b.txt c.txt"),
-    ("Bash", 'rm -f "$FICHIER"; ls Artefact; python -c "print(1)"'),
+    ("Bash", 'cd build && rm -f "$FICHIER"; for f in *.tmp; do rm "$f"; done; python -c "print(1)"'),
+    ("PowerShell", "Copy-Item -Recurse Artefact\\sauvegardes-eden -Destination D:\\cle -Force -ErrorAction Stop"),
+    ("PowerShell", "Expand-Archive Artefact\\sauvegardes-eden\\a.zip -DestinationPath C:\\essai"),
+    ("PowerShell", "robocopy Artefact\\sauvegardes-eden D:\\cle /E; Move-Item a.txt b.txt -Force"),
+    ("Bash", "tar -xf Artefact/sauvegardes-eden/a.tar -C ../essai; python -c 'print(1)'"),
     ("PowerShell", "Remove-Item -Recurse -Force C:\\ailleurs\\build; cmd /c dir"),
     ("Bash", "cd build && ls *.o | xargs rm"),
     ("Bash", "rm -rf Artefact/tests/essai; git clean -fdxn; git clean -fd"),
@@ -163,6 +186,12 @@ class HooksClaude(DepotJetable):
         for cible in (self.depot, self.depot.parent, self.depot / "Artefact" / "logs" / ".."):
             commande = {"command": f'rm -rf "{cible.as_posix()}"'}
             self.assertEqual(self.outil("Bash", commande, cwd=self.worktree).returncode, 2, cible)
+        racine = self.depot.as_posix()
+        for nom, texte in (
+            ("Bash", f'find "{racine}" -name "*.dat" | xargs rm -f'), ("Bash", f'ls -d "{racine}"/* | xargs rm -rf'),
+            ("PowerShell", f'Get-ChildItem "{self.depot}" | Remove-Item -Recurse -Force'),
+        ):
+            self.assertEqual(self.outil(nom, {"command": texte}, cwd=self.worktree).returncode, 2, texte)
         commande = {"command": f'rm -rf "{(self.depot / "build").as_posix()}"; rm -rf build/*; find . -name x -delete'}
         resultat = self.outil("Bash", commande, cwd=self.worktree)
         self.assertEqual(resultat.returncode, 0, resultat.stderr)

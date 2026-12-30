@@ -4,7 +4,7 @@ import subprocess
 import sys
 
 from commun import commit_eden, fusion_en_cours, git, preparer_sorties, refuser
-from personnel import ListeAbsente, binaire, binaire_personnel, donnee_personnelle, noms_du_poste
+from personnel import ListeAbsente, contenu_personnel, donnee_personnelle, noms_du_poste
 
 EXCEPTIONS = {"Secrets/README.md", "Secrets/.env.example", "Artefact/README.md"}
 DOSSIER_JOURNAL = "Documentation/journal/"
@@ -93,10 +93,9 @@ def controler(changements, fusion):
             continue
         objet = git("ls-files", "-s", "-z", "--", f":(top,literal){chemin}").decode("utf-8", "replace")
         contenu = b"" if objet.startswith("160000") else git("show", f":{chemin}")
-        personnel = (donnee_personnelle(chemin, noms) if eden is None else None) or (
-            binaire_personnel(contenu, noms) if binaire(contenu) else None)
+        personnel = (donnee_personnelle(chemin, noms) if eden is None else None) or contenu_personnel(contenu, noms)
         if personnel:
-            problemes.append(f"{chemin} (nom du fichier ou contenu binaire) : {personnel}. Le fork est public.")
+            problemes.append(f"{chemin} (nom du fichier, contenu binaire ou ancien codage) : {personnel}. Le fork est public.")
         for numero, ligne in lignes_ajoutees(chemin):
             if eden and ligne in eden:
                 continue

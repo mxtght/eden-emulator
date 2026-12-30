@@ -9,7 +9,7 @@ sys.path.append(str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from commun import git, git_souple, preparer_sorties  # noqa: E402
 from commit_msg import mention  # noqa: E402
-from personnel import NOREPLY, ListeAbsente, binaire, binaire_personnel, donnee_personnelle, noms_du_poste  # noqa: E402
+from personnel import NOREPLY, ListeAbsente, contenu_personnel, donnee_personnelle, noms_du_poste  # noqa: E402
 from pre_commit import FICHIERS_SECRETS, type_de_secret  # noqa: E402
 from validation import DEV, FORK, MAIN, TEST, URL_EDEN, Refus, est_ancetre, verifier_dev  # noqa: E402
 
@@ -47,7 +47,7 @@ def controler_commits(sha):
             nature = donnee_personnelle(fichier, noms)
             if git_souple("cat-file", "-t", f"{commit}:{fichier}") == "blob":
                 contenu = git("cat-file", "blob", f"{commit}:{fichier}")
-                nature = nature or (binaire_personnel(contenu, noms) if binaire(contenu) else None)
+                nature = nature or contenu_personnel(contenu, noms)
             if nature:
                 raise Refus(f"commit {court}, {fichier} : {nature}.")
         fichier = "?"

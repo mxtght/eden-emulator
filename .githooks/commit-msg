@@ -1,0 +1,2 @@
+#!/bin/sh
+exec sh scripts/lancer-python.sh .githooks/commit_msg.py "$@"

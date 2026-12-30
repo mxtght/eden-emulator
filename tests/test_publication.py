@@ -112,6 +112,9 @@ class Publication(DepotJetable):
         for chemin, texte, message, extrait in (
             ("a.txt", "p@" + "fournisseur.fr\n", None, "adresse e-mail"),
             ("Artefact/x.log", "x\n", None, "fichier interdit"),
+            ("Secrets/cle.pfx", "\0x", None, "fichier interdit"), ("Artefact/sauve.bin", "\0x", None, "fichier interdit"),
+            ("Secrets/clé.txt", "x\n", None, "fichier interdit"), ("a/clé.pfx", "\0x", None, "fichier interdit"),
+            ("a.txt", "++ AKIA" + "Q" * 16 + "\n", None, "clé AWS"), ("a.txt", "++ p@" + "fournisseur.fr\n", None, "adresse e-mail"),
             ("a.txt", "AKIA" + "Q" * 16 + "\n", None, "clé AWS"),
             ("a.txt", "x\n", "feat: x\n\nCo-Authored-By: Claude", "mention interdite"),
         ):

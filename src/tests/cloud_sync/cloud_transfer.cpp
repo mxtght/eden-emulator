@@ -319,3 +319,35 @@ TEST_CASE("CloudSync: a computer that lags behind sees a newer save", "[cloud_sy
     REQUIRE(remote.heads.size() == 2);
     REQUIRE(Compare(other, three, load) == Relation::Diverged);
 }
+
+TEST_CASE("CloudSync: a version never sent does not pass for sent", "[cloud_sync][cloud_perte]") {
+    TemporarySave save;
+    FakeCloud cloud;
+    VersionStore store{save.StoreRoot(), "cloud"};
+    CloudTransfer transfer{store, cloud};
+    save.Write("a.bin", "one");
+    static_cast<void>(save.Snapshot(store));
+    REQUIRE(transfer.UploadPending(SaveKey).uploaded == 1);
+    save.Write("b.bin", "two");
+    const auto id = save.Snapshot(store);
+
+    SECTION("Its file cannot be read for a moment") {
+        // Already checked once: the store believes that it is there.
+        TemporarySave::WriteTo(save.Blob("two"), "bad");
+        const auto result = transfer.Download(SaveKey, id);
+        REQUIRE((result.cloud != CloudStatus::Success || result.local != Status::Success));
+        REQUIRE(store.ListPending(SaveKey) == std::vector{id});
+        TemporarySave::WriteTo(save.Blob("two"), "two");
+    }
+    SECTION("The cloud has its damaged file") {
+        TemporarySave::WriteTo(save.Blob("one"), "bad");
+        const auto result = transfer.Download(SaveKey, id);
+        REQUIRE(result.cloud == CloudStatus::Success);
+        REQUIRE(result.local == Status::Success);
+        REQUIRE(store.VerifyVersion(SaveKey, id) == Status::Success);
+        REQUIRE(store.ListPending(SaveKey) == std::vector{id});
+    }
+    REQUIRE(transfer.UploadPending(SaveKey).uploaded == 1);
+    REQUIRE(store.ListPending(SaveKey).empty());
+    RequireCompleteCloud(cloud);
+}

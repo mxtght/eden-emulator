@@ -44,6 +44,8 @@ public:
 
     /// Checks that a blob is there and intact.
     [[nodiscard]] bool HasBlob(const FileDigest& digest);
+    /// Same, but always reads the disk: a blob may be damaged after it was checked.
+    [[nodiscard]] bool CheckBlob(const FileDigest& digest);
 
     /// Reads a whole blob, checking its hash.
     [[nodiscard]] Status ReadBlob(const FileDigest& digest, std::string* out_data) const;

@@ -465,6 +465,29 @@ LaunchPlan SyncManager::PrepareLaunch(std::string_view save_key,
         const auto relation = Compare(local, other, load);
         return relation == Relation::Same || relation == Relation::LocalNewer;
     });
+    // The same save, recorded separately by several computers: there is nothing to choose.
+    if (const auto mine = store.LoadVersion(save_key, local)) {
+        std::vector<Hash> twins{local};
+        for (const auto& other : remote.heads) {
+            const auto relation = Compare(local, other, load);
+            const auto theirs = store.LoadVersion(save_key, other);
+            if (relation != Relation::RemoteNewer && theirs && theirs->contents == mine->contents &&
+                twins.size() < MaxParents) {
+                twins.push_back(other);
+            }
+        }
+        Hash joined;
+        if (twins.size() > 1 &&
+            DeriveVersion(store, MakeRequest(save_key, Origin::Untracked), local, twins, &joined) ==
+                Status::Success &&
+            store.SetHead(save_key, directory, joined) == Status::Success) {
+            WakeUploads(1);
+            local = joined;
+            std::erase_if(remote.heads, [&twins](const Hash& other) {
+                return std::ranges::contains(twins, other);
+            });
+        }
+    }
     if (remote.heads.empty()) {
         plan.action = nothing_to_choose;
         return plan;

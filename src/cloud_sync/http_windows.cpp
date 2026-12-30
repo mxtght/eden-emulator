@@ -97,9 +97,14 @@ public:
         state.cancelled = false;
     }
 
+    bool IsCancelled() const override {
+        std::scoped_lock lock{state.mutex};
+        return state.cancelled;
+    }
+
 private:
     struct State {
-        std::mutex mutex;
+        mutable std::mutex mutex;
         std::condition_variable changed;
         bool cancelled{};
         /// The pending operation ended.

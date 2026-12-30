@@ -158,16 +158,26 @@ OneDriveAccount::OneDriveAccount(std::string refresh_token_,
     : refresh_token{std::move(refresh_token_)}, on_new_token{std::move(on_new_token_)} {}
 
 CloudStatus OneDriveAccount::GetToken(HttpTransport& transport, std::string* out_token) {
-    std::scoped_lock lock{mutex};
+    std::unique_lock lock{mutex};
+    while (renewing) {
+        if (transport.IsCancelled()) {
+            return CloudStatus::Unavailable;
+        }
+        renewed.wait_for(lock, std::chrono::milliseconds{50});
+    }
     const auto now = std::chrono::steady_clock::now();
     if (access_token.empty() || now >= expires) {
         Tokens tokens;
-        const auto status = RequestTokens(transport,
-                                          FormEncode({{"client_id", ClientId},
-                                                      {"scope", Scope},
-                                                      {"refresh_token", refresh_token},
-                                                      {"grant_type", "refresh_token"}}),
-                                          &tokens);
+        auto body = FormEncode({{"client_id", ClientId},
+                                {"scope", Scope},
+                                {"refresh_token", refresh_token},
+                                {"grant_type", "refresh_token"}});
+        renewing = true;
+        lock.unlock();
+        const auto status = RequestTokens(transport, std::move(body), &tokens);
+        lock.lock();
+        renewing = false;
+        renewed.notify_all();
         if (status != CloudStatus::Success) {
             return status;
         }

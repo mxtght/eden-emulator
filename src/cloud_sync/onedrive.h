@@ -4,6 +4,7 @@
 #pragma once
 
 #include <chrono>
+#include <condition_variable>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -47,12 +48,16 @@ public:
     OneDriveAccount(std::string refresh_token,
                     std::function<void(const std::string&)> on_new_token);
 
+    /// Threads share one renewal. Each of them can give up by cancelling its own transport.
     [[nodiscard]] CloudStatus GetToken(HttpTransport& transport, std::string* out_token);
     /// The service refused this token.
     void Forget(std::string_view token);
 
 private:
     std::mutex mutex;
+    std::condition_variable renewed;
+    /// A thread is asking for a new token, without holding the mutex.
+    bool renewing{};
     std::string refresh_token;
     std::function<void(const std::string&)> on_new_token;
     std::string access_token;

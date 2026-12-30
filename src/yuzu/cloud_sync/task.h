@@ -15,6 +15,14 @@
 
 namespace CloudSyncUi {
 
+/// Without this, Escape hides the window: the others could be used before the end of the work.
+class WaitingDialog final : public QProgressDialog {
+public:
+    using QProgressDialog::QProgressDialog;
+
+    void reject() override {}
+};
+
 /// Runs work on another thread behind a small window, and returns its result. cancel is called if
 /// the user gives up: work then has to end soon. Every other window is blocked from the start, so
 /// that nothing can happen in the middle of what the caller does.
@@ -22,7 +30,7 @@ template <typename Work>
 auto RunTask(QWidget* parent, const QString& text, const QString& cancel_text,
              const std::function<void()>& cancel, Work&& work) {
     using Result = std::invoke_result_t<Work>;
-    QProgressDialog progress{text, cancel_text, 0, 0, parent};
+    WaitingDialog progress{text, cancel_text, 0, 0, parent};
     progress.setWindowTitle(QObject::tr("Cloud Save Sync"));
     progress.setWindowModality(Qt::ApplicationModal);
     // Shown at once to block the others, but quick answers do not make a window flash.

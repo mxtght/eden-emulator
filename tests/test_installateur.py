@@ -22,7 +22,8 @@ class Revision(unittest.TestCase):
         verifier = creer_installateur.verifier_compilation
         verifier("", "A:STRING=x\nYUZU_BUILD_PRESET:STRING=custom\n")
         for modifications, cache in ((" M src/a.cpp", "YUZU_BUILD_PRESET:STRING=custom"), ("", "YUZU_BUILD_PRESET:STRING=native"),
-                                     ("", "YUZU_BUILD_PRESET:STRING=custom\nCMAKE_CXX_FLAGS:STRING=-march=native"), ("", "")):
+                                     ("", "YUZU_BUILD_PRESET:STRING=custom\nCMAKE_CXX_FLAGS:STRING=-march=native"),
+                                     ("", "YUZU_BUILD_PRESET:STRING=custom\nCMAKE_CXX_FLAGS:STRING=/O2 -mavx2"), ("", "")):
             with self.assertRaises(creer_installateur.Refus):
                 verifier(modifications, cache)
 

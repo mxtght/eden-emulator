@@ -150,6 +150,8 @@ CloudStatus CloudTransfer::FetchHistory(std::string_view save_key, RemoteState* 
 }
 
 CloudTransfer::DownloadResult CloudTransfer::Download(std::string_view save_key, const Hash& id) {
+    // Repairing a version that was never sent does not send it.
+    const bool never_sent = std::ranges::contains(store.ListPending(save_key), id);
     auto version = store.LoadVersion(save_key, id);
     if (!version) {
         std::string text;
@@ -166,7 +168,7 @@ CloudTransfer::DownloadResult CloudTransfer::Download(std::string_view save_key,
         }
     }
     for (const auto& file : version->contents.files) {
-        if (store.HasBlob(file.digest)) {
+        if (store.CheckBlob(file.digest)) {
             continue;
         }
         std::string data;
@@ -182,7 +184,10 @@ CloudTransfer::DownloadResult CloudTransfer::Download(std::string_view save_key,
     if (const auto added = store.AddVersion(*version, &stored); added != Status::Success) {
         return {.local = added};
     }
-    return {.local = stored == id ? store.AddReceipt(save_key, id) : Status::Corrupted};
+    if (stored != id) {
+        return {.local = Status::Corrupted};
+    }
+    return {.local = never_sent ? Status::Success : store.AddReceipt(save_key, id)};
 }
 
 } // namespace CloudSync

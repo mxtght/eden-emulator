@@ -2,7 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <algorithm>
+#include <chrono>
+#include <condition_variable>
+#include <future>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -358,4 +362,56 @@ TEST_CASE("CloudSync: signing in to OneDrive", "[cloud_sync]") {
     REQUIRE(token == "r2");
     REQUIRE(fake.requests.back().body.find("code_verifier=" + login->verifier) !=
             std::string::npos);
+}
+
+TEST_CASE("CloudSync: a stuck sign-in does not hold who gives up", "[cloud_sync]") {
+    /// The network stops answering in the middle of a request.
+    class StuckTransport final : public HttpTransport {
+    public:
+        std::optional<HttpResponse> Send(const HttpRequest&) override {
+            std::unique_lock lock{mutex};
+            asked = true;
+            changed.notify_all();
+            changed.wait(lock, [this] { return cancelled; });
+            return std::nullopt;
+        }
+        void Cancel() override {
+            std::scoped_lock lock{mutex};
+            cancelled = true;
+            changed.notify_all();
+        }
+        void Resume() override {}
+        bool IsCancelled() const override {
+            std::scoped_lock lock{mutex};
+            return cancelled;
+        }
+        void WaitUntilAsked() {
+            std::unique_lock lock{mutex};
+            changed.wait(lock, [this] { return asked; });
+        }
+
+    private:
+        mutable std::mutex mutex;
+        std::condition_variable changed;
+        bool asked{};
+        bool cancelled{};
+    };
+    OneDriveAccount account{"r1", {}};
+    StuckTransport uploads;
+    StuckTransport questions;
+    auto upload = std::async(std::launch::async, [&] {
+        std::string token;
+        return account.GetToken(uploads, &token);
+    });
+    uploads.WaitUntilAsked();
+    auto question = std::async(std::launch::async, [&] {
+        std::string token;
+        return account.GetToken(questions, &token);
+    });
+    questions.Cancel();
+    const bool free = question.wait_for(std::chrono::seconds{5}) == std::future_status::ready;
+    uploads.Cancel();
+    REQUIRE(free);
+    REQUIRE(question.get() == CloudStatus::Unavailable);
+    REQUIRE(upload.get() == CloudStatus::Unavailable);
 }

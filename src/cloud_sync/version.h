@@ -87,17 +87,4 @@ using VersionLoader = std::function<std::optional<Version>(const Hash&)>;
 /// Compares two versions through their ancestry only.
 [[nodiscard]] Relation Compare(const Hash& local, const Hash& remote, const VersionLoader& load);
 
-/// The user chose this save, rather than playing it.
-[[nodiscard]] bool IsDeliberate(Origin origin);
-
-/// Identifies what a version holds, whoever recorded it and when.
-[[nodiscard]] std::optional<Hash> HashContents(const Version& version);
-using ContentsLoader = std::function<std::optional<Hash>(const Hash&)>;
-
-/// Same as Compare, but also recognizes a save recorded separately by several computers: one that
-/// holds what the other already went through is older. Going back on purpose is progress too: it
-/// is only older than the same choice, made knowing as much.
-[[nodiscard]] Relation CompareProgress(const Hash& local, const Hash& remote,
-                                       const VersionLoader& load, const ContentsLoader& contents);
-
 } // namespace CloudSync

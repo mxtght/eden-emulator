@@ -115,6 +115,9 @@ struct LaunchPlan {
     LaunchAction action{};
     /// Update, OfferRestore: the only entry is the version to use. Conflict: the choices.
     std::vector<Hash> versions;
+    /// They hold the same save as one of the versions, and are not worth a question. Must be given
+    /// back with the answer: left out, they would compete with it later.
+    std::vector<Hash> twins;
     /// Update, Conflict: the version found on this computer, if any. A conflict also lists it in
     /// versions, unless one of them already contains it.
     std::optional<Hash> local;
@@ -209,7 +212,8 @@ public:
     /// without any copy: the user must have been told. Refused with ChangedDuringCopy when it holds
     /// progress recorded nowhere: call PrepareLaunch again.
     [[nodiscard]] ApplyResult Update(std::string_view save_key,
-                                     const std::filesystem::path& directory, const Hash& version);
+                                     const std::filesystem::path& directory, const Hash& version,
+                                     const std::vector<Hash>& twins = {});
 
     /// Settles a conflict, goes back to an older version, or makes the local version win over a
     /// newer one. The versions in replaced and the current save stay available, but are seen as
@@ -256,6 +260,13 @@ private:
     void WakeUploads(std::size_t new_versions, std::chrono::steady_clock::time_point since =
                                                    std::chrono::steady_clock::now());
     [[nodiscard]] SnapshotRequest MakeRequest(std::string_view save_key, Origin origin) const;
+    /// Records the contents of chosen again, as what replaces all the others. store_mutex must be
+    /// held, as below.
+    [[nodiscard]] Status RecordChoice(const SnapshotRequest& request, const Hash& chosen,
+                                      std::vector<Hash> replaced, Hash* out_id);
+    /// The same save as version, that also replaces its twins.
+    [[nodiscard]] Status JoinTwins(std::string_view save_key, const Hash& version,
+                                   const std::vector<Hash>& twins, Hash* out_id);
 
     const SyncOptions options;
     CloudProvider& uploads;

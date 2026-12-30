@@ -14,6 +14,8 @@ add_library(cloud_sync STATIC
     crypto.h
     file_util.cpp
     file_util.h
+    history.cpp
+    history.h
     http.cpp
     http.h
     http_windows.cpp

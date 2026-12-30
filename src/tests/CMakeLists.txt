@@ -9,7 +9,9 @@ add_executable(tests
     cloud_sync/cloud_transfer.cpp
     cloud_sync/fake_cloud.h
     cloud_sync/fake_services.h
+    cloud_sync/history.cpp
     cloud_sync/platform.cpp
+    cloud_sync/real_service.cpp
     cloud_sync/restorer.cpp
     cloud_sync/service.cpp
     cloud_sync/services.cpp

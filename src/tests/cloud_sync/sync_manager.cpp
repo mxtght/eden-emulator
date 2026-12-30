@@ -1182,6 +1182,142 @@ TEST_CASE("CloudSync: the same save recorded by two computers asks nothing", "[c
     }
 }
 
+TEST_CASE("CloudSync: a settled conflict stays settled", "[cloud_sync][cloud_perte]") {
+    FakeCloud cloud;
+    TemporarySave first;
+    TemporarySave second;
+    TemporarySave third;
+    const auto options = [](const TemporarySave& save, std::string device) {
+        auto result = Options(save);
+        result.device = std::move(device);
+        return result;
+    };
+    SyncManager one{options(first, "pc1"), cloud, cloud};
+    SyncManager two{options(second, "pc2"), cloud, cloud};
+    SyncManager three{options(third, "pc3"), cloud, cloud};
+    const auto play = [](SyncManager& manager, const TemporarySave& save, std::string_view data) {
+        save.Write("a.bin", data);
+        REQUIRE(manager.RecordSave(SaveKey, save.Save()) == Status::Success);
+        REQUIRE(manager.WaitForUploads(Timeout));
+    };
+    const auto connect = [&cloud](bool connected) {
+        std::scoped_lock lock{cloud.mutex};
+        cloud.calls_before_failure = connected ? -1 : 0;
+    };
+    const auto choose = [](SyncManager& manager, const TemporarySave& save, std::string_view data) {
+        const auto plan = manager.PrepareLaunch(SaveKey, save.Save());
+        REQUIRE(plan.action == LaunchAction::Conflict);
+        std::vector<VersionInfo> history;
+        REQUIRE(manager.GetHistory(SaveKey, &history, nullptr, save.Save()) ==
+                CloudStatus::Success);
+        const VersionStore store{save.root / "sync" / "store", "cloud"};
+        const auto digest = HashBytes(data);
+        const auto chosen = std::ranges::find_if(plan.versions, [&](const Hash& id) {
+            return store.LoadVersion(SaveKey, id)->contents.files.at(0).digest.hash == digest;
+        });
+        REQUIRE(chosen != plan.versions.end());
+        auto replaced = plan.versions;
+        std::erase(replaced, *chosen);
+        replaced.append_range(plan.twins);
+        REQUIRE(manager.Choose(SaveKey, save.Save(), *chosen, replaced).local == Status::Success);
+        REQUIRE(manager.WaitForUploads(Timeout));
+        REQUIRE(save.Read("a.bin") == data);
+    };
+
+    SECTION("Even without the network") {
+        play(one, first, "20 hours");
+        play(two, second, "30 hours");
+        const bool exported = GENERATE(false, true);
+        if (exported) {
+            // The other save is then complete on this computer.
+            const auto plan = two.PrepareLaunch(SaveKey, second.Save());
+            for (const auto& id : plan.versions) {
+                if (id != plan.local) {
+                    REQUIRE(two.Export(SaveKey, id, second.root / "copy").local == Status::Success);
+                }
+            }
+        }
+        choose(one, first, "30 hours");
+        REQUIRE(two.PrepareLaunch(SaveKey, second.Save()).action == LaunchAction::Play);
+        connect(false);
+        REQUIRE(two.PrepareLaunch(SaveKey, second.Save()).action == LaunchAction::CloudUnavailable);
+        second.Write("a.bin", "31 hours");
+        REQUIRE(two.RecordSave(SaveKey, second.Save()) == Status::Success);
+        connect(true);
+        two.RetryUploads();
+        REQUIRE(two.WaitForUploads(Timeout));
+        REQUIRE(two.PrepareLaunch(SaveKey, second.Save()).action == LaunchAction::Play);
+        REQUIRE(one.PrepareLaunch(SaveKey, first.Save()).action == LaunchAction::Update);
+    }
+    SECTION("Even when two computers settled another one toward the same save") {
+        TemporarySave fourth;
+        SyncManager four{options(fourth, "pc4"), cloud, cloud};
+        play(one, first, "30 hours");
+        play(two, second, "30 hours");
+        play(three, third, "10 hours");
+        // Neither of them sees what the other one settles.
+        REQUIRE(one.PrepareLaunch(SaveKey, first.Save()).action == LaunchAction::Conflict);
+        connect(false);
+        second.Write("a.bin", "12 hours");
+        REQUIRE(two.RecordSave(SaveKey, second.Save()) == Status::Success);
+        second.Write("a.bin", "30 hours");
+        REQUIRE(two.RecordSave(SaveKey, second.Save()) == Status::Success);
+        connect(true);
+        choose(one, first, "30 hours");
+        two.RetryUploads();
+        REQUIRE(two.WaitForUploads(Timeout));
+        play(four, fourth, "40 hours");
+        const bool mine = GENERATE(false, true);
+        choose(four, fourth, mine ? "40 hours" : "30 hours");
+        REQUIRE(four.PrepareLaunch(SaveKey, fourth.Save()).action == LaunchAction::Play);
+        for (const auto& [manager, save] : {std::pair{&one, &first}, std::pair{&two, &second}}) {
+            REQUIRE(manager->PrepareLaunch(SaveKey, save->Save()).action ==
+                    (mine ? LaunchAction::Update : LaunchAction::Play));
+        }
+    }
+}
+
+TEST_CASE("CloudSync: progress replaced by hand on one computer is not hidden",
+          "[cloud_sync][cloud_perte]") {
+    FakeCloud cloud;
+    TemporarySave first;
+    TemporarySave second;
+    auto options = Options(second);
+    options.device = "pc2";
+    SyncManager one{Options(first), cloud, cloud};
+    SyncManager two{options, cloud, cloud};
+    const auto play = [](SyncManager& manager, const TemporarySave& save, std::string_view data) {
+        save.Write("a.bin", data);
+        REQUIRE(manager.RecordSave(SaveKey, save.Save()) == Status::Success);
+        REQUIRE(manager.WaitForUploads(Timeout));
+    };
+    play(one, first, "10 hours");
+    play(two, second, "10 hours");
+    play(two, second, "15 hours");
+    play(two, second, "10 hours");
+    play(one, first, "20 hours");
+    // Only the second computer went through the 15 hours: the 20 hours do not continue them.
+    REQUIRE(two.PrepareLaunch(SaveKey, second.Save()).action == LaunchAction::Conflict);
+    REQUIRE(one.PrepareLaunch(SaveKey, first.Save()).action == LaunchAction::Conflict);
+}
+
+TEST_CASE("CloudSync: a version without its receipt is not sent in a loop", "[cloud_sync]") {
+    TemporarySave save;
+    FakeCloud cloud;
+    auto options = Options(save);
+    options.last_retry = 1h;
+    // A file where the directory of the receipts should be.
+    TemporarySave::WriteTo(options.root / "store" / "saves" / SaveKey / "sent", "");
+    SyncManager manager{options, cloud, cloud};
+    save.Write("a.bin", "50 hours");
+    REQUIRE(manager.RecordSave(SaveKey, save.Save()) == Status::Success);
+    std::this_thread::sleep_for(1500ms);
+    REQUIRE_FALSE(CloudHistory(cloud, "a.bin").empty());
+    REQUIRE(manager.GetState().local != Status::Success);
+    // 10 ms, 20 ms, 40 ms...: eight attempts at most, instead of a hundred.
+    REQUIRE(CloudHistory(cloud, "a.bin").size() < 12);
+}
+
 TEST_CASE("CloudSync: any use of several computers", "[cloud_sync][cloud_perte]") {
     struct Computer {
         Computer(int number, FakeCloud& cloud)
@@ -1219,6 +1355,16 @@ TEST_CASE("CloudSync: any use of several computers", "[cloud_sync][cloud_perte]"
                 }
             }
         }
+    };
+    // Everything that was played is in the past of the given versions themselves. That another
+    // computer went through it with the same save is not enough: nobody would be told.
+    const auto know_everything = [&](const std::vector<Hash>& versions) {
+        std::set<std::string> known;
+        for (const auto& id : versions) {
+            known.insert_range(passed.at(id));
+        }
+        return std::ranges::all_of(held,
+                                   [&](const auto& one) { return known.contains(one.second); });
     };
     // Everything that was played is in the past of the given saves, or of the same save elsewhere.
     const auto cover_everything = [&](const std::vector<std::string>& saves) {
@@ -1272,6 +1418,11 @@ TEST_CASE("CloudSync: any use of several computers", "[cloud_sync][cloud_perte]"
                 offered.push_back(held.at(id));
             }
             CAPTURE(offered);
+            if (plan.action != LaunchAction::Play) {
+                auto shown = plan.versions;
+                shown.append_range(plan.twins);
+                REQUIRE(know_everything(shown));
+            }
             // Never a question between two identical saves.
             REQUIRE(std::set<std::string>{offered.begin(), offered.end()}.size() == offered.size());
             const auto mine = empty ? std::string{} : computer.save.Read("a.bin");
@@ -1279,14 +1430,22 @@ TEST_CASE("CloudSync: any use of several computers", "[cloud_sync][cloud_perte]"
             case LaunchAction::Play:
                 // Nothing the user would not know about.
                 REQUIRE(cover_everything({mine}));
+                if (!empty) {
+                    std::optional<Hash> head;
+                    const VersionStore store{computer.options.root / "store",
+                                             computer.options.cloud_folder};
+                    REQUIRE(store.GetHead(SaveKey, directory, &head) == Status::Success);
+                    REQUIRE(know_everything({head.value()}));
+                }
                 break;
             case LaunchAction::Update:
             case LaunchAction::OfferRestore:
                 REQUIRE(offered.size() == 1);
                 REQUIRE(offered.front() != mine);
                 REQUIRE(cover_everything(offered));
-                REQUIRE(computer.manager.Update(SaveKey, directory, plan.versions.front()).local ==
-                        Status::Success);
+                REQUIRE(
+                    computer.manager.Update(SaveKey, directory, plan.versions.front(), plan.twins)
+                        .local == Status::Success);
                 REQUIRE(computer.save.Read("a.bin") == offered.front());
                 break;
             case LaunchAction::Conflict: {
@@ -1295,6 +1454,7 @@ TEST_CASE("CloudSync: any use of several computers", "[cloud_sync][cloud_perte]"
                 const auto chosen = pick(offered.size());
                 auto replaced = plan.versions;
                 replaced.erase(replaced.begin() + static_cast<std::ptrdiff_t>(chosen));
+                replaced.append_range(plan.twins);
                 REQUIRE(computer.manager.Choose(SaveKey, directory, plan.versions[chosen], replaced)
                             .local == Status::Success);
                 REQUIRE(computer.save.Read("a.bin") == offered[chosen]);

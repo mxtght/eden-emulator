@@ -51,8 +51,9 @@ QLineEdit* MakeSecret() {
 ConnectDialog::ConnectDialog(QWidget* parent)
     : QDialog(parent), transport{CreateHttpTransport()}, pages{new QStackedWidget},
       back{new QPushButton(tr("Back"))}, next{new QPushButton(tr("Next"))} {
-    setWindowTitle(tr("Connect to the Cloud"));
-    setMinimumSize(520, 420);
+    setWindowTitle(tr("Cloud Connection"));
+    // Not on the window: it would allow texts and buttons to be cut with a larger font.
+    pages->setMinimumSize(500, 360);
 
     // In the order of Page.
     pages->addWidget(MakeServicePage());
@@ -75,6 +76,7 @@ ConnectDialog::ConnectDialog(QWidget* parent)
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
     connect(back, &QPushButton::clicked, this, &ConnectDialog::Back);
     connect(next, &QPushButton::clicked, this, &ConnectDialog::Next);
+    Text::WidenButtons(this);
     ShowPage(ServicePage);
 }
 
@@ -83,20 +85,18 @@ ConnectDialog::~ConnectDialog() = default;
 QWidget* ConnectDialog::MakeServicePage() {
     auto* page = new QWidget;
     auto* layout = new QVBoxLayout(page);
-    layout->addWidget(MakeText(
-        tr("<h3>Where should your saves be kept?</h3>Eden connects by itself to the service you "
-           "choose. It does not need any other program, and does not talk to them.")));
+    layout->addWidget(MakeText(tr("<h3>Cloud service</h3>Eden connects directly to the selected "
+                                  "service. No additional software is required.")));
     use_backblaze = new QRadioButton(tr("Backblaze B2 (recommended)"));
     use_backblaze->setChecked(true);
     use_onedrive = new QRadioButton(tr("OneDrive"));
     layout->addWidget(use_backblaze);
-    layout->addWidget(MakeText(
-        tr("Made for backups. You create an account and an access key limited to one bucket.")));
+    layout->addWidget(MakeText(tr("Designed for backups. Requires an account and an access key "
+                                  "limited to a single bucket.")));
     layout->addWidget(use_onedrive);
     layout->addWidget(
-        MakeText(tr("Simpler if you already have a Microsoft account. Only personal accounts work. "
-                    "Microsoft will give Eden access to all of your OneDrive: Eden only uses the "
-                    "folder you choose.")));
+        MakeText(tr("Requires a personal Microsoft account. The permission requested by Microsoft "
+                    "covers the entire OneDrive; Eden only uses the selected folder.")));
     layout->addStretch();
     return page;
 }
@@ -104,22 +104,22 @@ QWidget* ConnectDialog::MakeServicePage() {
 QWidget* ConnectDialog::MakeKeyPage() {
     auto* page = new QWidget;
     auto* layout = new QVBoxLayout(page);
-    layout->addWidget(MakeText(
-        tr("<h3>Backblaze B2 key</h3><ol><li>Open <a "
-           "href=\"https://secure.backblaze.com/b2_buckets.htm\">your buckets</a> and create a "
-           "<b>private</b> one.</li><li>Open <a "
-           "href=\"https://secure.backblaze.com/app_keys.htm\">Application Keys</a> and add a key "
-           "with access to this bucket only, <b>Read and Write</b>, with <b>Allow List All Bucket "
-           "Names</b> checked.</li><li>Copy both values here. Backblaze shows the key only "
-           "once.</li></ol>")));
+    layout->addWidget(
+        MakeText(tr("<h3>Backblaze B2 key</h3><ol><li>Open the <a "
+                    "href=\"https://secure.backblaze.com/b2_buckets.htm\">Buckets</a> page and "
+                    "create a <b>private</b> bucket.</li><li>Open the <a "
+                    "href=\"https://secure.backblaze.com/app_keys.htm\">Application Keys</a> page "
+                    "and add a key limited to this bucket, with <b>Read and Write</b> access and "
+                    "<b>Allow List All Bucket Names</b> selected.</li><li>Enter both values below. "
+                    "Backblaze displays the key only once.</li></ol>")));
     auto* form = new QFormLayout;
     key_id = new QLineEdit;
     key_secret = MakeSecret();
     form->addRow(tr("keyID:"), key_id);
     form->addRow(tr("applicationKey:"), key_secret);
     layout->addLayout(form);
-    layout->addWidget(
-        MakeText(tr("Eden stores them encrypted: only your Windows account can read them.")));
+    layout->addWidget(MakeText(tr(
+        "These values are stored encrypted and can only be read by the current Windows account.")));
     layout->addStretch();
     return page;
 }
@@ -128,10 +128,9 @@ QWidget* ConnectDialog::MakeSignInPage() {
     auto* page = new QWidget;
     auto* layout = new QVBoxLayout(page);
     layout->addWidget(MakeText(tr(
-        "<h3>Sign in to OneDrive</h3>Your browser will open the page of Microsoft. Your password "
-        "is typed there: Eden never sees it.<br><br>You can take this access back at any time "
-        "from <a href=\"https://account.live.com/consent/Manage\">your Microsoft "
-        "account</a>.")));
+        "<h3>OneDrive sign-in</h3>Sign-in takes place on the Microsoft website, in the default "
+        "browser. The password is never shared with Eden.<br><br>Access can be revoked at any time "
+        "from the <a href=\"https://account.live.com/consent/Manage\">Microsoft account</a>.")));
     layout->addStretch();
     return page;
 }
@@ -139,10 +138,9 @@ QWidget* ConnectDialog::MakeSignInPage() {
 QWidget* ConnectDialog::MakeFolderPage() {
     auto* page = new QWidget;
     auto* layout = new QVBoxLayout(page);
-    layout->addWidget(MakeText(
-        tr("<h3>Eden folder</h3>A single folder holds the saves of all your games. If you already "
-           "use Cloud Save Sync, select its folder. Otherwise, go where you want it and create "
-           "it.")));
+    layout->addWidget(
+        MakeText(tr("<h3>Eden folder</h3>A single folder contains the saves of all games. Select "
+                    "an existing Eden folder, or create one in the desired location.")));
     folder_path = new QLabel;
     folder_path->setWordWrap(true);
     folder_path->setTextFormat(Qt::PlainText);
@@ -190,13 +188,13 @@ QWidget* ConnectDialog::MakePasswordPage() {
     auto* page = new QWidget;
     auto* layout = new QVBoxLayout(page);
     password_text = MakeText({});
-    encrypt = new QCheckBox(tr("Encrypt my saves before sending them"));
+    encrypt = new QCheckBox(tr("Encrypt saves before upload"));
     password = MakeSecret();
     password_again = MakeSecret();
-    understood = new QCheckBox(tr("I wrote this password down in a safe place"));
+    understood = new QCheckBox(tr("The password has been stored in a safe place"));
     password_form = new QFormLayout;
     password_form->addRow(tr("Password:"), password);
-    password_form->addRow(tr("Password again:"), password_again);
+    password_form->addRow(tr("Confirm password:"), password_again);
     layout->addWidget(password_text);
     layout->addWidget(encrypt);
     layout->addLayout(password_form);
@@ -216,8 +214,8 @@ void ConnectDialog::ShowPage(Page page) {
     back->setVisible(page != ServicePage);
     // The folder page has its own buttons.
     next->setVisible(page != FolderPage);
-    next->setText(page == PasswordPage ? tr("Start Synchronizing")
-                  : page == SignInPage ? tr("Open My Browser")
+    next->setText(page == PasswordPage ? tr("Enable Synchronization")
+                  : page == SignInPage ? tr("Open Browser")
                                        : tr("Next"));
     if (page == PasswordPage) {
         password->clear();
@@ -232,14 +230,10 @@ void ConnectDialog::ShowPage(Page page) {
         password_form->setRowVisible(password_again, creating);
         password_text->setText(
             creating
-                ? tr("<h3>Encryption</h3>Encrypted saves cannot be read by anyone else, not even "
-                     "by "
-                     "the cloud service.<br><br><b>If you lose this password, the saves kept in "
-                     "the "
-                     "cloud are lost too.</b> Nobody can recover it. The saves on this computer "
-                     "are "
-                     "never encrypted.")
-                : tr("<h3>Protected folder</h3>Enter the password chosen when this Eden folder was "
+                ? tr("<h3>Encryption</h3>Encrypted saves cannot be read without the password, "
+                     "including by the cloud service.<br><br><b>If the password is lost, the saves "
+                     "stored in the cloud cannot be recovered.</b> Local saves are not encrypted.")
+                : tr("<h3>Protected folder</h3>Enter the password set when this Eden folder was "
                      "created."));
     }
 }
@@ -279,7 +273,7 @@ void ConnectDialog::Next() {
         connection.key = {.id = key_id->text().trimmed().toStdString(),
                           .secret = key_secret->text().trimmed().toStdString()};
         if (connection.key.id.empty() || connection.key.secret.empty()) {
-            Fail(tr("Both values are needed."));
+            Fail(tr("Both values are required."));
             return;
         }
         browser = std::make_unique<BackblazeBrowser>(*transport, connection.key);
@@ -300,11 +294,11 @@ void ConnectDialog::SignIn() {
     const std::shared_ptr<LoginListener> listener = CreateLoginListener();
     const auto login = listener ? BeginOneDriveLogin(listener->Port()) : std::nullopt;
     if (!login || !QDesktopServices::openUrl(QUrl(QString::fromStdString(login->url)))) {
-        Fail(tr("Your browser could not be opened."));
+        Fail(tr("The browser could not be opened."));
         return;
     }
     std::stop_source stop;
-    const auto message = tr("You can close this page and go back to Eden.").toStdString();
+    const auto message = tr("Sign-in complete. This page can be closed.").toStdString();
     const auto cancel = [&] {
         stop.request_stop();
         transport->Cancel();
@@ -314,30 +308,29 @@ void ConnectDialog::SignIn() {
         CloudStatus status{CloudStatus::Rejected};
         std::string token;
     };
-    const auto answer =
-        RunTask(this, tr("Waiting for you to sign in, in your browser..."), tr("Cancel"), cancel,
-                [&]() -> Answer {
-                    while (const auto target = listener->Wait(stop.get_token(), message)) {
-                        if (const auto code = ReadOneDriveAnswer(*login, *target)) {
-                            Answer signed_in;
-                            signed_in.status =
-                                FinishOneDriveLogin(*transport, *login, *code, &signed_in.token);
-                            return signed_in;
-                        }
-                        // Browsers also ask for an icon.
-                        if (target->contains("error=")) {
-                            break;
-                        }
-                    }
-                    return {.refused = true};
-                });
+    const auto answer = RunTask(
+        this, tr("Waiting for sign-in in the browser..."), tr("Cancel"), cancel, [&]() -> Answer {
+            while (const auto target = listener->Wait(stop.get_token(), message)) {
+                if (const auto code = ReadOneDriveAnswer(*login, *target)) {
+                    Answer signed_in;
+                    signed_in.status =
+                        FinishOneDriveLogin(*transport, *login, *code, &signed_in.token);
+                    return signed_in;
+                }
+                // Browsers also ask for an icon.
+                if (target->contains("error=")) {
+                    break;
+                }
+            }
+            return {.refused = true};
+        });
     transport->Resume();
     activateWindow();
     if (stop.stop_requested()) {
         return;
     }
     if (answer.status != CloudStatus::Success) {
-        Fail(answer.refused ? tr("Microsoft did not give access to Eden.")
+        Fail(answer.refused ? tr("Access was not granted by Microsoft.")
                             : Text::Describe(answer.status));
         return;
     }
@@ -362,7 +355,7 @@ bool ConnectDialog::Browse() {
         std::vector<CloudDirectory> directories;
     };
     auto listing = RunTask(
-        this, tr("Reading your folders..."), tr("Cancel"), [this] { transport->Cancel(); },
+        this, tr("Loading folders..."), tr("Cancel"), [this] { transport->Cancel(); },
         [this] {
             Listing found;
             found.status = browser->ListDirectories(path.back().id, &found.directories);
@@ -372,15 +365,15 @@ bool ConnectDialog::Browse() {
     if (listing.status != CloudStatus::Success) {
         const bool wrong_key =
             listing.status == CloudStatus::Rejected && pages->currentIndex() == KeyPage;
-        Fail(wrong_key ? tr("Backblaze refused this key. Check both values, and that the key gives "
-                            "the access described here.")
+        Fail(wrong_key ? tr("The key was rejected by Backblaze. Check both values and the "
+                            "permissions of the key.")
                        : Text::Describe(listing.status));
         return false;
     }
     if (connection.kind == ServiceKind::Backblaze && path.size() == 1 &&
         listing.directories.empty()) {
-        Fail(tr("This key gives access to no private bucket. Anyone could read your saves in a "
-                "public one."));
+        Fail(tr("This key does not grant access to any private bucket. Public buckets are not "
+                "supported, as their contents can be read by anyone."));
         return false;
     }
     shown = std::move(listing.directories);
@@ -424,10 +417,9 @@ void ConnectDialog::UseFolder(const CloudDirectory& directory) {
     if (status == FolderStatus::Success) {
         const auto answer = Text::Ask(
             this, windowTitle(),
-            tr("This Eden folder is not encrypted: anyone who gets into your cloud account can "
-               "read "
-               "your saves. If you had chosen a password for it, someone changed it: do not go "
-               "on.\n\nUse it anyway?"),
+            tr("This Eden folder is not encrypted: its saves can be read by anyone with access to "
+               "the cloud account. If a password was previously set for this folder, its contents "
+               "have been altered and it should not be used.\n\nUse this folder?"),
             QMessageBox::Yes | QMessageBox::No);
         if (answer != QMessageBox::Yes) {
             return;
@@ -438,8 +430,8 @@ void ConnectDialog::UseFolder(const CloudDirectory& directory) {
     } else if (status == FolderStatus::PasswordNeeded) {
         ShowPage(PasswordPage);
     } else if (status == FolderStatus::NotFound) {
-        Fail(tr("\"%1\" is not an Eden folder. Open it if you want to create one inside, or create "
-                "one next to it.")
+        Fail(tr("\"%1\" is not an Eden folder. Open it to create an Eden folder inside, or create "
+                "one in the current location.")
                  .arg(QString::fromStdString(directory.name)));
     } else {
         Fail(Text::Describe(status));
@@ -496,15 +488,17 @@ void ConnectDialog::Finish() {
         secret = password->text().toStdString();
         if (creating) {
             if (password->text().size() < MinPasswordLength) {
-                Fail(tr("Choose a password of at least %1 characters.").arg(MinPasswordLength));
+                Fail(
+                    tr("The password must contain at least %1 characters.").arg(MinPasswordLength));
                 return;
             }
             if (password->text() != password_again->text()) {
-                Fail(tr("The two passwords are different."));
+                Fail(tr("The passwords do not match."));
                 return;
             }
             if (!understood->isChecked()) {
-                Fail(tr("Write the password down first: without it, the cloud saves are lost."));
+                Fail(tr("Confirm that the password has been stored in a safe place. Cloud saves "
+                        "cannot be recovered without it."));
                 return;
             }
         }

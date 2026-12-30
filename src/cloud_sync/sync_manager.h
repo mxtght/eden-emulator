@@ -260,9 +260,11 @@ private:
     void WakeUploads(std::size_t new_versions, std::chrono::steady_clock::time_point since =
                                                    std::chrono::steady_clock::now());
     [[nodiscard]] SnapshotRequest MakeRequest(std::string_view save_key, Origin origin) const;
-    /// Keeps a version read in the cloud whose files are all here already. store_mutex must be
-    /// held.
+    /// Keeps a version read in the cloud whose files are all here already. Whatever a directory
+    /// follows has to be kept: the history shows it even offline. store_mutex must be held.
     [[nodiscard]] Status Adopt(std::string_view save_key, const Hash& id);
+    [[nodiscard]] CloudTransfer::DownloadResult Download(VersionStore& view,
+                                                         std::string_view save_key, const Hash& id);
     /// Records the contents of chosen again, as what replaces all the others. store_mutex must be
     /// held, as below.
     [[nodiscard]] Status RecordChoice(const SnapshotRequest& request, const Hash& chosen,

@@ -538,9 +538,9 @@ Les sauvegardes présentes uniquement dans le cloud peuvent être absentes de la
     </message>
     <message>
         <source>%1
-The most recent cloud versions may be missing from the list.</source>
+Versions stored only in the cloud may be missing from the list.</source>
         <translation>%1
-Les versions les plus récentes du cloud peuvent être absentes de la liste.</translation>
+Les versions présentes uniquement dans le cloud peuvent être absentes de la liste.</translation>
     </message>
     <message>
         <source>Some cloud versions cannot be read and are not displayed.</source>

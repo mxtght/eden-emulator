@@ -370,6 +370,11 @@ Status SyncManager::RecordSave(std::string_view save_key, const std::filesystem:
     }
     if (status == Status::Success) {
         WakeUploads(1);
+    } else if (status == Status::Unchanged) {
+        // What is followed must be complete here, even if it was first read in the cloud.
+        if (const auto adopted = Adopt(save_key, id); adopted != Status::Success) {
+            status = adopted;
+        }
     }
     const bool recorded =
         status == Status::Success || status == Status::Unchanged || status == Status::EmptySave;
@@ -422,6 +427,10 @@ LaunchPlan SyncManager::PrepareLaunch(std::string_view save_key,
         plan.action = LaunchAction::LocalError;
         plan.error = status;
         return plan;
+    }
+    if (status == Status::Unchanged) {
+        // As in RecordSave. Tried again next time if it fails: the save itself is kept already.
+        static_cast<void>(Adopt(save_key, local));
     }
     // An older failure is over.
     ReportLocal(Status::Success, save_key);
@@ -516,7 +525,22 @@ Status SyncManager::Adopt(std::string_view save_key, const Hash& id) {
     if (const auto status = store.AddVersion(*version, &stored); status != Status::Success) {
         return status;
     }
-    return stored == id ? store.AddReceipt(save_key, id) : Status::Corrupted;
+    if (stored != id) {
+        return Status::Corrupted;
+    }
+    // Only its description was seen in the cloud. Sending it again makes sure that its files are
+    // there too.
+    WakeUploads(1);
+    return Status::Success;
+}
+
+CloudTransfer::DownloadResult SyncManager::Download(VersionStore& view, std::string_view save_key,
+                                                    const Hash& id) {
+    const auto result = CloudTransfer{view, questions}.Download(save_key, id);
+    if (result.to_send) {
+        WakeUploads(1);
+    }
+    return result;
 }
 
 Status SyncManager::RecordChoice(const SnapshotRequest& request, const Hash& chosen,
@@ -566,10 +590,12 @@ SyncManager::ApplyResult SyncManager::Update(std::string_view save_key,
     }
     std::scoped_lock lock{store_mutex};
     if (store.VerifyVersion(save_key, version) != Status::Success) {
-        const auto result = CloudTransfer{store, questions}.Download(save_key, version);
+        const auto result = Download(store, save_key, version);
         if (result.cloud != CloudStatus::Success || result.local != Status::Success) {
             return {.cloud = result.cloud, .local = result.local};
         }
+    } else if (const auto adopted = Adopt(save_key, version); adopted != Status::Success) {
+        return {.local = adopted};
     }
     if (!twins.empty()) {
         if (const auto status = JoinTwins(save_key, found, twins, &version);
@@ -606,7 +632,7 @@ SyncManager::ApplyResult SyncManager::Choose(std::string_view save_key,
     {
         std::scoped_lock lock{store_mutex};
         if (store.VerifyVersion(save_key, chosen) != Status::Success) {
-            const auto result = CloudTransfer{store, questions}.Download(save_key, chosen);
+            const auto result = Download(store, save_key, chosen);
             if (result.cloud != CloudStatus::Success || result.local != Status::Success) {
                 return {.cloud = result.cloud, .local = result.local};
             }
@@ -750,7 +776,7 @@ SyncManager::ApplyResult SyncManager::Export(std::string_view save_key, const Ha
     }
     VersionStore view{options.root / "store", options.cloud_folder};
     if (view.VerifyVersion(save_key, version) != Status::Success) {
-        const auto result = CloudTransfer{view, questions}.Download(save_key, version);
+        const auto result = Download(view, save_key, version);
         if (result.cloud != CloudStatus::Success || result.local != Status::Success) {
             return {.cloud = result.cloud, .local = result.local};
         }

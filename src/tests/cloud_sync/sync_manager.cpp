@@ -1285,6 +1285,99 @@ TEST_CASE("CloudSync: a settled conflict stays settled", "[cloud_sync][cloud_per
     }
 }
 
+TEST_CASE("CloudSync: a save made of files already here is kept after an update",
+          "[cloud_sync][cloud_perte]") {
+    FakeCloud cloud;
+    TemporarySave first;
+    TemporarySave second;
+    Hash newest;
+    {
+        SyncManager one{Options(first), cloud, cloud};
+        for (const auto* data : {"10 hours", "20 hours"}) {
+            first.Write("a.bin", data);
+            REQUIRE(one.RecordSave(SaveKey, first.Save()) == Status::Success);
+            REQUIRE(one.WaitForUploads(Timeout));
+        }
+        {
+            // The other computer goes back to what this one had before.
+            SyncManager two{Options(second), cloud, cloud};
+            const auto start = two.PrepareLaunch(SaveKey, second.Save());
+            REQUIRE(two.Update(SaveKey, second.Save(), start.versions.at(0)).local ==
+                    Status::Success);
+            second.Write("a.bin", "10 hours");
+            REQUIRE(two.RecordSave(SaveKey, second.Save()) == Status::Success);
+            REQUIRE(two.WaitForUploads(Timeout));
+        }
+        const auto plan = one.PrepareLaunch(SaveKey, first.Save());
+        REQUIRE(plan.action == LaunchAction::Update);
+        newest = plan.versions.at(0);
+        REQUIRE(one.Update(SaveKey, first.Save(), newest).local == Status::Success);
+        REQUIRE(one.WaitForUploads(Timeout));
+    }
+    cloud.calls_before_failure = 0;
+    SyncManager one{Options(first), cloud, cloud};
+    std::vector<VersionInfo> history;
+    REQUIRE(one.GetHistory(SaveKey, &history, nullptr, first.Save()) == CloudStatus::Unavailable);
+    REQUIRE(history.size() == 3);
+    REQUIRE(history.front().id == newest);
+    REQUIRE(history.front().current);
+    REQUIRE(history.front().in_cloud);
+    REQUIRE(history.front().on_this_computer);
+}
+
+TEST_CASE("CloudSync: files the cloud lost are sent again by who still has them",
+          "[cloud_sync][cloud_perte]") {
+    FakeCloud cloud;
+    TemporarySave first;
+    TemporarySave second;
+    const auto connect = [&cloud](bool connected) {
+        std::scoped_lock lock{cloud.mutex};
+        cloud.calls_before_failure = connected ? -1 : 0;
+    };
+    {
+        // More advanced, with the same files in the end.
+        SyncManager two{Options(second), cloud, cloud};
+        for (const auto* data : {"10 hours", "20 hours"}) {
+            second.Write("a.bin", data);
+            second.Write("b.bin", "settings");
+            REQUIRE(two.RecordSave(SaveKey, second.Save()) == Status::Success);
+            REQUIRE(two.WaitForUploads(Timeout));
+        }
+    }
+    const auto blob = std::format("blobs/{}", *HashBytes("settings"));
+    connect(false);
+    // The upload only starts again when asked to.
+    auto options = Options(first);
+    options.first_retry = options.last_retry = std::chrono::hours{1};
+    SyncManager one{options, cloud, cloud};
+    first.Write("b.bin", "settings");
+    SECTION("When the save is the same") {
+        first.Write("a.bin", "20 hours");
+    }
+    SECTION("When only some files are here") {
+        first.Write("a.bin", "5 hours");
+    }
+    REQUIRE(one.RecordSave(SaveKey, first.Save()) == Status::Success);
+    REQUIRE(Eventually([&] { return one.GetState().cloud == CloudStatus::Unavailable; }));
+    {
+        std::scoped_lock lock{cloud.mutex};
+        REQUIRE(cloud.objects.erase(blob) == 1);
+        cloud.calls_before_failure = -1;
+    }
+    const auto plan = one.PrepareLaunch(SaveKey, first.Save());
+    if (plan.action != LaunchAction::Play) {
+        REQUIRE(plan.action == LaunchAction::Conflict);
+        const auto other =
+            std::ranges::find_if(plan.versions, [&](const Hash& id) { return id != *plan.local; });
+        REQUIRE(other != plan.versions.end());
+        REQUIRE(one.Choose(SaveKey, first.Save(), *other, {*plan.local}).local == Status::Success);
+    }
+    one.RetryUploads();
+    REQUIRE(one.WaitForUploads(Timeout));
+    std::scoped_lock lock{cloud.mutex};
+    REQUIRE(cloud.objects.contains(blob));
+}
+
 TEST_CASE("CloudSync: the wrong folder does not make the history forget the right one",
           "[cloud_sync][cloud_perte]") {
     FakeCloud cloud;
@@ -1357,12 +1450,26 @@ TEST_CASE("CloudSync: the history does not forget the cloud when it stops answer
         REQUIRE(two.Choose(SaveKey, second.Save(), *theirs, {mine}).local == Status::Success);
         REQUIRE(two.WaitForUploads(Timeout));
         REQUIRE(one->PrepareLaunch(SaveKey, first.Save()).action == LaunchAction::Play);
+        REQUIRE(one->WaitForUploads(Timeout));
         connect(false);
         if (GENERATE(false, true)) {
             one.reset();
             one = std::make_unique<SyncManager>(Options(first), cloud, cloud);
         }
-        REQUIRE(one->RecordSave(SaveKey, first.Save()) == Status::Unchanged);
+        if (GENERATE(false, true)) {
+            // Older versions of Eden only kept its description.
+            VersionStore store{Options(first).root / "store", Options(first).cloud_folder};
+            std::optional<Hash> head;
+            REQUIRE(store.GetHead(SaveKey, first.Save(), &head) == Status::Success);
+            fs::rename(Options(first).root / "store" / "saves" / SaveKey / "versions" / *head,
+                       first.root / "held");
+        }
+        if (GENERATE(false, true)) {
+            REQUIRE(one->RecordSave(SaveKey, first.Save()) == Status::Unchanged);
+        } else {
+            REQUIRE(one->PrepareLaunch(SaveKey, first.Save()).action ==
+                    LaunchAction::CloudUnavailable);
+        }
         REQUIRE(one->GetHistory(SaveKey, &history, nullptr, first.Save()) ==
                 CloudStatus::Unavailable);
         const auto current = std::ranges::find_if(history, &VersionInfo::current);
@@ -1754,6 +1861,19 @@ TEST_CASE("CloudSync: any use of several computers", "[cloud_sync][cloud_perte]"
         }
         }
         study();
+        for (const auto& each : computers) {
+            // What a computer follows is complete there, and in the cloud.
+            const VersionStore store{each->options.root / "store", each->options.cloud_folder};
+            std::optional<Hash> head;
+            REQUIRE(store.GetHead(SaveKey, each->save.Save(), &head) == Status::Success);
+            if (head) {
+                CAPTURE(story);
+                REQUIRE(std::ranges::contains(store.ListVersions(SaveKey), *head));
+                REQUIRE(store.VerifyVersion(SaveKey, *head) == Status::Success);
+                REQUIRE(store.HasReceipt(SaveKey, *head));
+                REQUIRE(held.contains(*head));
+            }
+        }
     }
 }
 

@@ -56,6 +56,13 @@ def installer(nom, final, preparer):
     print(f"[installé]  {nom}")
 
 
+def fonctionne(programme):
+    try:
+        return subprocess.run([str(programme), "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+    except OSError:
+        return False
+
+
 def main():
     for flux in (sys.stdout, sys.stderr):
         flux.reconfigure(encoding="utf-8", errors="replace")
@@ -77,8 +84,9 @@ def main():
     # Un environnement virtuel contient son propre chemin : il se crée sur place.
     venv = outils / "venv"
     python = venv / "Scripts" / "python.exe"
-    if not all((venv / "Scripts" / f"{nom}.exe").is_file() for nom in ("cmake", "ninja")):
-        subprocess.run([sys.executable, "-m", "venv", str(venv)], check=True)
+    if not all(fonctionne(venv / "Scripts" / f"{nom}.exe") for nom in ("cmake", "ninja")):
+        # « --clear » : après un déplacement du projet, l'ancien garde ses anciens chemins.
+        subprocess.run([sys.executable, "-m", "venv", "--clear", str(venv)], check=True)
         subprocess.run([str(python), "-m", "pip", "install", "--quiet", "--disable-pip-version-check", *PIP], check=True)
         print("[installé]  cmake et ninja")
     else:

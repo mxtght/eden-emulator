@@ -5,6 +5,8 @@
 #include <array>
 #include <charconv>
 #include <format>
+#include <set>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 
@@ -16,6 +18,8 @@ namespace {
 
 constexpr std::string_view Header = "eden-save-version 1";
 constexpr std::size_t MaxParents = 64;
+/// Files are held in memory while they travel.
+constexpr std::uint64_t MaxFileSize = 2ULL * 1024 * 1024 * 1024;
 
 constexpr std::array OriginNames{
     std::pair{Origin::Commit, std::string_view{"commit"}},
@@ -52,11 +56,13 @@ std::string_view Take(std::string_view& text, char separator) {
 
 bool AreValid(const Contents& contents) {
     const auto safe = [](const auto& path) { return IsSafeRelativePath(path); };
+    const auto small = [](const FileEntry& file) { return file.digest.size <= MaxFileSize; };
     const auto strictly_sorted = [](const auto& range, auto projection) {
         return std::ranges::adjacent_find(range, std::ranges::greater_equal{}, projection) ==
                range.end();
     };
     return std::ranges::all_of(contents.files, safe, &FileEntry::path) &&
+           std::ranges::all_of(contents.files, small) &&
            std::ranges::all_of(contents.directories, safe) &&
            strictly_sorted(contents.files, &FileEntry::path) &&
            strictly_sorted(contents.directories, std::identity{});
@@ -91,15 +97,46 @@ Search FindAncestor(const Hash& start, const Hash& wanted, const VersionLoader& 
 } // Anonymous namespace
 
 bool IsSaveKey(std::string_view key) {
-    return IsKeyText(key);
+    // Windows would not let such a directory be used.
+    return IsKeyText(key) && IsSafeRelativePath(key);
+}
+
+std::vector<Hash> SortByAncestry(const ParentsOf& parents) {
+    std::unordered_map<Hash, std::vector<Hash>> children;
+    std::unordered_map<Hash, std::size_t> missing;
+    std::vector<Hash> sorted;
+    for (const auto& [id, list] : parents) {
+        const std::set<Hash> known{list.begin(), list.end()};
+        std::size_t count = 0;
+        for (const auto& parent : known) {
+            if (parents.contains(parent)) {
+                children[parent].push_back(id);
+                ++count;
+            }
+        }
+        if (count == 0) {
+            sorted.push_back(id);
+        } else {
+            missing[id] = count;
+        }
+    }
+    // A hash cannot contain itself: there is no cycle, and everything gets sorted.
+    for (std::size_t i = 0; i < sorted.size(); ++i) {
+        for (const auto& child : children[sorted[i]]) {
+            if (--missing[child] == 0) {
+                sorted.push_back(child);
+            }
+        }
+    }
+    return sorted;
 }
 
 std::string Serialize(const Version& version) {
-    const auto origin = std::ranges::find(OriginNames, version.origin,
-                                          &decltype(OriginNames)::value_type::first);
-    std::string text = std::format("{}\nsave {}\ndevice {}\ncreated {}\norigin {}\n", Header,
-                                   version.save_key, version.device, version.created,
-                                   origin->second);
+    const auto origin =
+        std::ranges::find(OriginNames, version.origin, &decltype(OriginNames)::value_type::first);
+    std::string text =
+        std::format("{}\nsave {}\ndevice {}\ncreated {}\norigin {}\n", Header, version.save_key,
+                    version.device, version.created, origin->second);
     for (const auto& parent : version.parents) {
         text += std::format("parent {}\n", parent);
     }
@@ -131,9 +168,9 @@ std::optional<Version> ParseVersion(std::string_view text) {
         return std::nullopt;
     }
     const auto time = ParseNumber<std::int64_t>(*created);
-    const auto known = std::ranges::find(OriginNames, *origin,
-                                         &decltype(OriginNames)::value_type::second);
-    if (!IsKeyText(*key) || !IsKeyText(*device) || !time || known == OriginNames.end()) {
+    const auto known =
+        std::ranges::find(OriginNames, *origin, &decltype(OriginNames)::value_type::second);
+    if (!IsSaveKey(*key) || !IsKeyText(*device) || !time || known == OriginNames.end()) {
         return std::nullopt;
     }
     version.save_key = *key;

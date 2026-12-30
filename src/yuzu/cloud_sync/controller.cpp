@@ -20,6 +20,7 @@
 #include <QRegularExpression>
 #include <QStatusBar>
 #include <QTranslator>
+#include <QtConcurrentRun>
 
 #include "core/core.h"
 #include "core/file_sys/vfs/vfs.h"
@@ -110,7 +111,42 @@ void Controller::Retranslate() {
 
 Controller::~Controller() {
     SetGlobalService(nullptr);
+    StopScan();
     service->Stop();
+}
+
+void Controller::StopScan() {
+    scan.cancel();
+    scan.waitForFinished();
+}
+
+void Controller::ScanSaves() {
+    const auto manager = service->GetManager();
+    scan_needed = manager && is_game_running();
+    if (!manager || scan_needed) {
+        return;
+    }
+    StopScan();
+    std::vector<std::string> profiles{{}};
+    for (const auto& profile : ListLocalProfiles()) {
+        profiles.push_back(profile.id);
+    }
+    std::vector<std::pair<std::string, std::filesystem::path>> found;
+    for (const auto& id : ::Service::FileSystem::ListSavesToSync(profiles)) {
+        if (auto key = service->GetSaveKey(id)) {
+            found.emplace_back(std::move(*key),
+                               ::Service::FileSystem::GetSyncedSavePath(*QtCommon::vfs, id));
+        }
+    }
+    scan = QtConcurrent::run([manager, found = std::move(found)](QPromise<void>& promise) {
+        for (const auto& [key, directory] : found) {
+            if (promise.isCanceled()) {
+                return;
+            }
+            // Failures are part of the state.
+            static_cast<void>(manager->RecordSave(key, directory));
+        }
+    });
 }
 
 void Controller::StartService() {
@@ -118,11 +154,14 @@ void Controller::StartService() {
     if (service && save_root == root) {
         if (service->GetStatus() == ServiceStatus::AlreadyRunning) {
             // The other window may be closed by now.
-            service->Start();
+            if (service->Start() == ServiceStatus::Running) {
+                ScanSaves();
+            }
         }
         return;
     }
     if (service) {
+        StopScan();
         service->Stop();
     }
     save_root = root;
@@ -130,8 +169,11 @@ void Controller::StartService() {
     service = std::make_shared<CloudSync::Service>(
         Common::FS::GetEdenPath(Common::FS::EdenPath::EdenDir) / "cloud_sync",
         root / "cloud_sync_work");
-    service->Start();
+    const auto status = service->Start();
     SetGlobalService(service);
+    if (status == ServiceStatus::Running) {
+        ScanSaves();
+    }
 }
 
 int Controller::RecordAllSaves() {
@@ -183,7 +225,10 @@ QString Controller::StateText(bool* out_needs_attention) const {
         }
         if (state.local != Status::Success) {
             attention = true;
-            text = tr("A save could not be recorded: %1").arg(Text::Describe(state.local));
+            text = (state.local_while_sending
+                        ? tr("A save could not be read to be sent. Eden will try again: %1")
+                        : tr("A save could not be recorded: %1"))
+                       .arg(Text::Describe(state.local));
         } else if (state.cloud == CloudStatus::Rejected || state.cloud == CloudStatus::NotFound) {
             attention = true;
             text = Text::Describe(state.cloud);
@@ -197,6 +242,8 @@ QString Controller::StateText(bool* out_needs_attention) const {
             text = tr("Offline. Versions waiting to be sent: %1").arg(waiting);
         } else if (waiting != 0) {
             text = tr("Sending. Versions left: %1").arg(waiting);
+        } else if (state.checking || scan.isRunning()) {
+            text = tr("Checking what has to be sent...");
         } else {
             text = tr("Everything is in the cloud.");
         }
@@ -208,8 +255,9 @@ QString Controller::StateText(bool* out_needs_attention) const {
 }
 
 void Controller::Update() {
-    if (service->GetStatus() == ServiceStatus::AlreadyRunning) {
-        service->Start();
+    if (service->GetStatus() == ServiceStatus::AlreadyRunning &&
+        service->Start() == ServiceStatus::Running) {
+        ScanSaves();
     }
     const bool enabled = IsEnabled();
     label->setVisible(enabled);
@@ -225,7 +273,8 @@ void Controller::Update() {
                        : state.cloud == CloudStatus::Unavailable
                            ? tr("Cloud: offline (%1 waiting)").arg(state.pending)
                        : state.pending != 0 ? tr("Cloud: sending (%1)").arg(state.pending)
-                                            : tr("Cloud: up to date"));
+                       : state.checking || scan.isRunning() ? tr("Cloud: checking")
+                                                            : tr("Cloud: up to date"));
         label->setToolTip(text);
         label->setStyleSheet(attention ? QStringLiteral("color: #d04040; font-weight: bold;")
                                        : QString{});
@@ -243,6 +292,7 @@ void Controller::Connect() {
     if (dialog.exec() != QDialog::Accepted || !dialog.Result()) {
         return;
     }
+    StopScan();
     const auto status = service->Enable(*dialog.Result());
     Update();
     if (status != ServiceStatus::Running) {
@@ -287,6 +337,7 @@ void Controller::SendEverything() {
 }
 
 void Controller::Disconnect() {
+    StopScan();
     const auto status = service->Disable();
     Update();
     if (status != ServiceStatus::Disabled) {
@@ -297,6 +348,7 @@ void Controller::Disconnect() {
 bool Controller::AskToPlayAnyway(const QString& text) {
     QMessageBox box{QMessageBox::Warning, tr("Cloud Save Sync"), text, QMessageBox::NoButton,
                     window};
+    box.setTextFormat(Qt::PlainText);
     auto* play = box.addButton(tr("Play Anyway"), QMessageBox::AcceptRole);
     box.addButton(QMessageBox::Cancel);
     Text::NameButtons(box.findChild<QDialogButtonBox*>());
@@ -573,6 +625,9 @@ void Controller::OnGameStopped() {
         return;
     }
     RecordLaunchedSaves();
+    if (scan_needed) {
+        ScanSaves();
+    }
     Update();
     const auto unlinked = service->TakeUnlinkedProfiles();
     if (!unlinked.empty()) {

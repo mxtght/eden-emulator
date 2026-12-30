@@ -47,8 +47,7 @@ bool AlreadyExists(const HttpResponse& response) {
 /// The answer describes what was stored.
 CloudStatus CheckStored(const HttpResponse& response, std::size_t size) {
     const JsonDocument json{response.body};
-    return json.Root()["size"].Unsigned() == size ? CloudStatus::Success
-                                                  : CloudStatus::Unavailable;
+    return json.Root()["size"].Unsigned() == size ? CloudStatus::Success : CloudStatus::Unavailable;
 }
 
 struct Tokens {
@@ -287,12 +286,12 @@ CloudStatus OneDriveClient::Upload(std::string_view root, std::string_view path,
             status = UploadInParts(root, path, data);
         } else {
             HttpResponse response;
-            status = Call({.method = "PUT",
-                           .url = ItemUrl(root, path, "content") +
-                                  "?@microsoft.graph.conflictBehavior=fail",
-                           .headers = {{"Content-Type", "application/octet-stream"}},
-                           .body = std::string{data}},
-                          &response);
+            status = Call(
+                {.method = "PUT",
+                 .url = ItemUrl(root, path, "content") + "?@microsoft.graph.conflictBehavior=fail",
+                 .headers = {{"Content-Type", "application/octet-stream"}},
+                 .body = std::string{data}},
+                &response);
             if (AlreadyExists(response)) {
                 return CloudStatus::Success;
             }
@@ -316,12 +315,12 @@ CloudStatus OneDriveClient::Upload(std::string_view root, std::string_view path,
 CloudStatus OneDriveClient::UploadInParts(std::string_view root, std::string_view path,
                                           std::string_view data) {
     HttpResponse response;
-    const auto status = Call(
-        {.method = "POST",
-         .url = ItemUrl(root, path, "createUploadSession"),
-         .headers = {{"Content-Type", std::string{Json}}},
-         .body = "{\"item\":{\"@microsoft.graph.conflictBehavior\":\"fail\"}}"},
-        &response);
+    const auto status =
+        Call({.method = "POST",
+              .url = ItemUrl(root, path, "createUploadSession"),
+              .headers = {{"Content-Type", std::string{Json}}},
+              .body = "{\"item\":{\"@microsoft.graph.conflictBehavior\":\"fail\"}}"},
+             &response);
     if (AlreadyExists(response)) {
         return CloudStatus::Success;
     }
@@ -506,9 +505,8 @@ CloudStatus OneDriveBrowser::CreateDirectory(std::string_view parent, std::strin
         });
         return result;
     };
-    const auto it = std::ranges::find_if(children, [&](const CloudDirectory& child) {
-        return lower(child.name) == lower(name);
-    });
+    const auto it = std::ranges::find_if(
+        children, [&](const CloudDirectory& child) { return lower(child.name) == lower(name); });
     if (it == children.end()) {
         return CloudStatus::Unavailable;
     }

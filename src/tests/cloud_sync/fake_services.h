@@ -104,13 +104,14 @@ protected:
             if (authorization != "Basic " + ToBase64("key:secret")) {
                 return {.status = 401, .body = R"({"code":"unauthorized"})"};
             }
-            return {.status = 200,
-                    .body = std::format(
-                        R"({{"accountId":"acc","authorizationToken":"t{}","apiInfo":{{"storageApi":{{)"
-                        R"("apiUrl":"https://api1.backblazeb2.com",)"
-                        R"("downloadUrl":"https://f1.backblazeb2.com",)"
-                        R"("allowed":{{"capabilities":[{}],"buckets":{}}}}}}}}})",
-                        token, capabilities, restricted_to.empty() ? "null" : restricted_to)};
+            return {
+                .status = 200,
+                .body = std::format(
+                    R"({{"accountId":"acc","authorizationToken":"t{}","apiInfo":{{"storageApi":{{)"
+                    R"("apiUrl":"https://api1.backblazeb2.com",)"
+                    R"("downloadUrl":"https://f1.backblazeb2.com",)"
+                    R"("allowed":{{"capabilities":[{}],"buckets":{}}}}}}}}})",
+                    token, capabilities, restricted_to.empty() ? "null" : restricted_to)};
         }
         const auto expected = std::format("t{}", token);
         if (url.starts_with("https://pod-1.backblaze.com/upload")) {
@@ -128,6 +129,18 @@ protected:
             return {.status = 401, .body = R"({"code":"expired_auth_token"})"};
         }
         if (url == "https://api1.backblazeb2.com/b2api/v4/b2_list_buckets") {
+            const JsonDocument asked{request.body};
+            const auto only = asked.Root()["bucketId"].String().value_or("");
+            if (!restricted_to.empty()) {
+                // A key limited to a bucket must name it.
+                if (only.empty()) {
+                    return {.status = 401, .body = R"({"code":"unauthorized"})"};
+                }
+                return {.status = 200,
+                        .body = std::format(R"({{"buckets":[{{"bucketId":"{}","bucketName":"mine",)"
+                                            R"("bucketType":"{}"}}]}})",
+                                            only, only == "b1" ? "allPrivate" : "allPublic")};
+            }
             return {.status = 200,
                     .body = R"({"buckets":[)"
                             R"({"bucketId":"b1","bucketName":"mine","bucketType":"allPrivate"},)"
@@ -145,7 +158,8 @@ protected:
             return it == files.end() ? HttpResponse{.status = 404}
                                      : HttpResponse{.status = 200, .body = it->second};
         }
-        constexpr std::string_view List = "https://api1.backblazeb2.com/b2api/v4/b2_list_file_names?";
+        constexpr std::string_view List =
+            "https://api1.backblazeb2.com/b2api/v4/b2_list_file_names?";
         if (url.starts_with(List)) {
             const auto query = url.substr(List.size());
             const auto prefix = Field(query, "prefix");
@@ -320,11 +334,11 @@ private:
         std::map<std::string, bool> entries;
         const auto add = [&](std::string_view path, bool folder) {
             const auto separator = path.rfind('/');
-            const auto parent =
-                separator == std::string_view::npos ? std::string_view{} : path.substr(0, separator);
+            const auto parent = separator == std::string_view::npos ? std::string_view{}
+                                                                    : path.substr(0, separator);
             if (!path.empty() && parent == directory) {
-                entries.emplace(path.substr(separator == std::string_view::npos ? 0 : separator + 1),
-                                folder);
+                entries.emplace(
+                    path.substr(separator == std::string_view::npos ? 0 : separator + 1), folder);
             }
         };
         for (const auto& [path, data] : files) {
@@ -343,10 +357,10 @@ private:
                                        "?$skiptoken=" + it->first);
                 break;
             }
-            list += std::format(R"({}{{"id":{},"name":{}{}}})", list.empty() ? "" : ",",
-                                JsonString("id-" + (directory.empty() ? "" : directory + '/') +
-                                           it->first),
-                                JsonString(it->first), it->second ? R"(,"folder":{})" : "");
+            list += std::format(
+                R"({}{{"id":{},"name":{}{}}})", list.empty() ? "" : ",",
+                JsonString("id-" + (directory.empty() ? "" : directory + '/') + it->first),
+                JsonString(it->first), it->second ? R"(,"folder":{})" : "");
         }
         return {.status = 200, .body = std::format(R"({{"value":[{}]{}}})", list, next)};
     }

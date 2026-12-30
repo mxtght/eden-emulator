@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <cstdlib>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -252,3 +253,27 @@ TEST_CASE("CloudSync: paths longer than Windows usually allows", "[cloud_sync][c
     REQUIRE(after == before);
     fs::remove_all(root);
 }
+
+#ifdef _WIN32
+TEST_CASE("CloudSync: a save that is a link stays one", "[cloud_sync][cloud_perte]") {
+    TemporarySave save;
+    save.Write("a.bin", "old");
+    VersionStore store{save.StoreRoot(), "cloud"};
+    const auto id = save.Snapshot(store);
+    save.Write("a.bin", "new");
+    static_cast<void>(save.Snapshot(store));
+    // As when the save is shared with another emulator.
+    const auto link = save.root / "link";
+    auto command =
+        L"cmd /c mklink /J \"" + link.native() + L"\" \"" + save.Save().native() + L"\" >nul";
+    REQUIRE(_wsystem(command.c_str()) == 0);
+    Restorer restorer{store, save.Work()};
+    auto request = RequestFor(save, id);
+    request.save_directory = link;
+    REQUIRE(restorer.Restore(request) == Status::Success);
+    REQUIRE(save.Read("a.bin") == "old");
+    REQUIRE(fs::equivalent(link, save.Save()));
+    REQUIRE(fs::remove(link));
+    REQUIRE(save.Read("a.bin") == "old");
+}
+#endif

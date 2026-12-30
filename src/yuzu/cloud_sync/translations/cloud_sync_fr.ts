@@ -211,8 +211,20 @@ Tes sauvegardes restent sur cet ordinateur et le cloud garde ce qu'il a. Eden ou
         <translation>Backblaze a refusé cette clé. Vérifie les deux valeurs, et que la clé donne bien l'accès décrit ici.</translation>
     </message>
     <message>
+        <source>This key gives access to no private bucket. Anyone could read your saves in a public one.</source>
+        <translation>Cette clé ne donne accès à aucun bucket privé. Dans un bucket public, n'importe qui pourrait lire tes sauvegardes.</translation>
+    </message>
+    <message>
         <source>Opening the folder...</source>
         <translation>Ouverture du dossier...</translation>
+    </message>
+    <message>
+        <source>This Eden folder is not encrypted: anyone who gets into your cloud account can read your saves. If you had chosen a password for it, someone changed it: do not go on.
+
+Use it anyway?</source>
+        <translation>Ce dossier Eden n'est pas chiffré : toute personne qui entre dans ton compte cloud peut lire tes sauvegardes. Si tu lui avais choisi un mot de passe, quelqu'un l'a modifié : ne continue pas.
+
+L'utiliser quand même ?</translation>
     </message>
     <message>
         <source>"%1" is not an Eden folder. Open it if you want to create one inside, or create one next to it.</source>
@@ -254,6 +266,10 @@ Tes sauvegardes restent sur cet ordinateur et le cloud garde ce qu'il a. Eden ou
         <translation>Lecture des sauvegardes de cet ordinateur...</translation>
     </message>
     <message>
+        <source>A save could not be read to be sent. Eden will try again: %1</source>
+        <translation>Une sauvegarde n'a pas pu être lue pour être envoyée. Eden va réessayer : %1</translation>
+    </message>
+    <message>
         <source>A save could not be recorded: %1</source>
         <translation>Une sauvegarde n'a pas pu être enregistrée : %1</translation>
     </message>
@@ -270,6 +286,10 @@ Tes sauvegardes restent sur cet ordinateur et le cloud garde ce qu'il a. Eden ou
         <translation>Envoi en cours. Versions restantes : %1</translation>
     </message>
     <message>
+        <source>Checking what has to be sent...</source>
+        <translation>Recherche de ce qu'il faut envoyer...</translation>
+    </message>
+    <message>
         <source>Everything is in the cloud.</source>
         <translation>Tout est dans le cloud.</translation>
     </message>
@@ -284,6 +304,10 @@ Tes sauvegardes restent sur cet ordinateur et le cloud garde ce qu'il a. Eden ou
     <message>
         <source>Cloud: sending (%1)</source>
         <translation>Cloud : envoi (%1)</translation>
+    </message>
+    <message>
+        <source>Cloud: checking</source>
+        <translation>Cloud : vérification</translation>
     </message>
     <message>
         <source>Cloud: up to date</source>
@@ -714,6 +738,10 @@ Si tu réponds Non, tu devras choisir à nouveau quand les deux auront changé.<
     <message>
         <source>Wrong password.</source>
         <translation>Mot de passe incorrect.</translation>
+    </message>
+    <message>
+        <source>This Eden folder is not encrypted, although you gave a password. Nothing was sent. To encrypt your saves, create another folder.</source>
+        <translation>Ce dossier Eden n'est pas chiffré, alors que tu as donné un mot de passe. Rien n'a été envoyé. Pour chiffrer tes sauvegardes, crée un autre dossier.</translation>
     </message>
     <message>
         <source>This Eden folder was made by a more recent version of Eden.</source>

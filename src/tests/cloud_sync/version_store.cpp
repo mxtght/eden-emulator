@@ -160,9 +160,7 @@ TEST_CASE("CloudSync: a version is never added before its files", "[cloud_sync][
     TemporarySave save;
     save.Write("a.bin", "data");
     VersionStore store{save.StoreRoot(), "cloud"};
-    Version version{.save_key = std::string{SaveKey},
-                    .device = "pc1",
-                    .contents = save.Current()};
+    Version version{.save_key = std::string{SaveKey}, .device = "pc1", .contents = save.Current()};
     Hash id;
     REQUIRE(store.AddVersion(version, &id) == Status::Corrupted);
     REQUIRE(store.ListVersions(SaveKey).empty());

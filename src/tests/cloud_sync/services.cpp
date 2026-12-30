@@ -124,8 +124,7 @@ TEST_CASE("CloudSync: services store and give back", "[cloud_sync][cloud_restaur
     }
 }
 
-TEST_CASE("CloudSync: a whole save goes through each service",
-          "[cloud_sync][cloud_restauration]") {
+TEST_CASE("CloudSync: a whole save goes through each service", "[cloud_sync][cloud_restauration]") {
     const bool onedrive = GENERATE(false, true);
     const bool encrypt = GENERATE(false, true);
     INFO("OneDrive: " << onedrive << ", encrypted: " << encrypt);
@@ -233,15 +232,23 @@ TEST_CASE("CloudSync: Backblaze refuses unusable keys", "[cloud_sync]") {
         REQUIRE(found.size() == 1);
         REQUIRE(found[0].id == "b1/mine/");
     }
+    SECTION("Key restricted to a public bucket") {
+        fake.restricted_to = R"([{"id":"b2","name":"open"}])";
+        BackblazeBrowser browser{fake, {"key", "secret"}};
+        REQUIRE(browser.ListDirectories("", &found) == CloudStatus::Success);
+        REQUIRE(found.empty());
+    }
     SECTION("Addresses that lead elsewhere") {
         for (const std::string url :
              {"http://api1.backblazeb2.com", "https://evil.example", "https://evilbackblazeb2.com",
               "https://evil.example#.backblazeb2.com", "https://a@127.0.0.1:.backblaze.com"}) {
             fake.next_answers = {HttpResponse{
                 .status = 200,
-                .body = R"({"accountId":"a","authorizationToken":"t","apiInfo":{"storageApi":{)"
-                        R"("downloadUrl":"https://f1.backblazeb2.com","apiUrl":")" +
-                        url + R"(","allowed":{"capabilities":["listFiles","readFiles","writeFiles"]}}}})"}};
+                .body =
+                    R"({"accountId":"a","authorizationToken":"t","apiInfo":{"storageApi":{)"
+                    R"("downloadUrl":"https://f1.backblazeb2.com","apiUrl":")" +
+                    url +
+                    R"(","allowed":{"capabilities":["listFiles","readFiles","writeFiles"]}}}})"}};
             BackblazeBrowser browser{fake, {"key", "secret"}};
             REQUIRE(browser.ListDirectories("", &found) == CloudStatus::Unavailable);
             REQUIRE(fake.requests.back().url.starts_with("https://api.backblazeb2.com/"));
@@ -270,8 +277,8 @@ TEST_CASE("CloudSync: choosing a directory", "[cloud_sync]") {
     if (onedrive) {
         provider = std::make_unique<OneDriveProvider>(*service.fake, service.account, created.id);
     } else {
-        provider = std::make_unique<BackblazeProvider>(*service.fake,
-                                                       BackblazeKey{"key", "secret"}, created.id);
+        provider = std::make_unique<BackblazeProvider>(*service.fake, BackblazeKey{"key", "secret"},
+                                                       created.id);
     }
     FolderInfo info;
     REQUIRE(CreateFolder(*provider, std::nullopt, &info) == FolderStatus::Success);

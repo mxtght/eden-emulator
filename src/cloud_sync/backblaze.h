@@ -39,9 +39,12 @@ public:
         bool is_directory{};
     };
     [[nodiscard]] CloudStatus List(std::string_view directory, std::vector<Entry>* out_entries);
+    /// Leaves out the public ones: anyone could read the saves.
     [[nodiscard]] CloudStatus ListBuckets(std::vector<CloudDirectory>* out);
 
 private:
+    [[nodiscard]] CloudStatus ListPrivateBuckets(const std::string& only,
+                                                 std::vector<CloudDirectory>* out);
     /// Sends a request with the account token, authorizing first when needed.
     [[nodiscard]] CloudStatus Call(HttpRequest request, bool download, HttpResponse* out);
     [[nodiscard]] CloudStatus RequestUploadUrl(std::string_view bucket_id);
@@ -56,7 +59,7 @@ private:
     std::string api_url;
     std::string download_url;
     /// Buckets the key is restricted to, if any.
-    std::vector<CloudDirectory> allowed_buckets;
+    std::vector<std::string> allowed_buckets;
 
     std::string upload_bucket;
     std::string upload_url;

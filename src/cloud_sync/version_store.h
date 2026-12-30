@@ -17,7 +17,7 @@
 namespace CloudSync {
 
 /// Far above any real save: only there to bound what damaged data can make us read.
-inline constexpr std::uint64_t MaxVersionSize = 64 * 1024 * 1024;
+inline constexpr std::uint64_t MaxVersionSize = 16 * 1024 * 1024;
 
 /// Append-only storage of save versions. It has no way to delete one, on purpose.
 ///
@@ -76,10 +76,12 @@ public:
     [[nodiscard]] Status ForgetReceipts(std::string_view save_key);
     [[nodiscard]] bool HasReceipt(std::string_view save_key, const Hash& id) const;
 
+    [[nodiscard]] std::size_t CountPending(std::string_view save_key) const;
     /// Complete versions without a receipt. Parents always come before their children.
     [[nodiscard]] std::vector<Hash> ListPending(std::string_view save_key) const;
 
-    /// Complete versions no other version descends from. More than one means that there is a conflict.
+    /// Complete versions no other version descends from. More than one means that there is a
+    /// conflict.
     [[nodiscard]] std::vector<Hash> ListHeads(std::string_view save_key) const;
 
     /// Empty when the save was never tracked. An unreadable head is reported as Corrupted.

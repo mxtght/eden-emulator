@@ -44,9 +44,8 @@ void RequireCompleteCloud(const FakeCloud& cloud) {
 
 Status RestoreInto(const TemporarySave& computer, VersionStore& store, const Hash& id) {
     Restorer restorer{store, computer.Work()};
-    return restorer.Restore({.save_key = std::string{SaveKey},
-                             .version = id,
-                             .save_directory = computer.Save()});
+    return restorer.Restore(
+        {.save_key = std::string{SaveKey}, .version = id, .save_directory = computer.Save()});
 }
 
 } // Anonymous namespace
@@ -285,8 +284,7 @@ TEST_CASE("CloudSync: damaged or hostile remote versions are skipped",
     REQUIRE(transfer.Download(SaveKey, *HashBytes(text)).local == Status::Corrupted);
 }
 
-TEST_CASE("CloudSync: a computer that lags behind sees a newer save",
-          "[cloud_sync][cloud_perte]") {
+TEST_CASE("CloudSync: a computer that lags behind sees a newer save", "[cloud_sync][cloud_perte]") {
     TemporarySave first;
     TemporarySave second;
     FakeCloud cloud;

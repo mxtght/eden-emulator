@@ -87,7 +87,11 @@ Status Restorer::CheckCurrent(const RestoreRequest& request) {
 
 Status Restorer::Restore(const RestoreRequest& given) {
     auto request = given;
-    request.save_directory = LongPath(given.save_directory);
+    // The save may be a link, for instance to the one of another emulator: replace what it leads
+    // to.
+    std::error_code link_error;
+    const auto target = fs::canonical(LongPath(given.save_directory), link_error);
+    request.save_directory = LongPath(link_error ? given.save_directory : target);
     const auto interrupted = [this](int step) { return before_step && !before_step(step); };
 
     const auto version = store.LoadVersion(request.save_key, request.version);
@@ -196,6 +200,10 @@ Status Restorer::RecoverOne(std::string_view save_key, const fs::path& work) {
     }
     // The journal goes first: without it, whatever remains is known to be useless.
     return Remove(paths.journal) && Remove(work) ? Status::Success : Status::IoError;
+}
+
+bool Restorer::IsInterrupted(std::string_view save_key) const {
+    return Exists(WorkPaths{work_root / save_key}.journal);
 }
 
 std::vector<std::string> Restorer::Recover() {

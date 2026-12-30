@@ -160,10 +160,10 @@ ServiceStatus Service::Enable(Connection connection) {
     }
     Stop();
     std::scoped_lock lock{mutex};
-    std::error_code ec;
-    fs::create_directories(root, ec);
-    if (device.empty()) {
-        device = ToHex(RandomBytes(8));
+    // Held while writing: the settings may be those of another emulator that runs.
+    auto file_lock = Prepare();
+    if (!file_lock) {
+        return status;
     }
     const auto previous = JsonDocument{ReadSmallFile(root / SettingsFile, MaxFileSize).value_or("")}
                               .Root()["folder"]
@@ -173,16 +173,33 @@ ServiceStatus Service::Enable(Connection connection) {
         profiles.clear();
     }
     // Credentials first: enabled settings always come with them.
-    if (ec || device.empty() || SaveCredentials(connection) != Status::Success ||
+    if (SaveCredentials(connection) != Status::Success ||
         SaveSettings(connection, true) != Status::Success) {
         return status = ServiceStatus::IoError;
     }
-    return status = Launch(std::move(connection));
+    return status = Launch(std::move(connection), std::move(file_lock));
 }
 
-ServiceStatus Service::Launch(Connection connection) {
+std::unique_ptr<FileLock> Service::Prepare() {
+    std::error_code ec;
+    fs::create_directories(root, ec);
+    if (device.empty()) {
+        device = ToHex(RandomBytes(8));
+    }
+    if (ec || device.empty()) {
+        status = ServiceStatus::IoError;
+        return nullptr;
+    }
+    auto file_lock = AcquireFileLock(root / "lock");
+    if (!file_lock) {
+        status = ServiceStatus::AlreadyRunning;
+    }
+    return file_lock;
+}
+
+ServiceStatus Service::Launch(Connection connection, std::unique_ptr<FileLock> file_lock) {
     auto next = std::make_shared<Running>();
-    next->lock = AcquireFileLock(root / "lock");
+    next->lock = file_lock ? std::move(file_lock) : AcquireFileLock(root / "lock");
     if (!next->lock) {
         return ServiceStatus::AlreadyRunning;
     }
@@ -237,6 +254,10 @@ ServiceStatus Service::Launch(Connection connection) {
 ServiceStatus Service::Disable() {
     Stop();
     std::scoped_lock lock{mutex};
+    const auto file_lock = Prepare();
+    if (!file_lock) {
+        return status;
+    }
     std::error_code ec;
     fs::remove(root / CredentialsFile, ec);
     if (ec || SaveSettings({}, false) != Status::Success) {

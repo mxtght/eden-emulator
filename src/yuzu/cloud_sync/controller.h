@@ -9,7 +9,9 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <vector>
 
+#include <QFuture>
 #include <QObject>
 #include <QTimer>
 
@@ -72,6 +74,10 @@ private:
     void StartService();
     /// Records every save of this computer. Returns how many could not be.
     [[nodiscard]] int RecordAllSaves();
+    /// Looks in the background for what changed while nobody was watching, for instance with
+    /// another version of Eden. Waits for the end of the game if there is one.
+    void ScanSaves();
+    void StopScan();
     /// Catches what the game changed without opening its save as expected.
     void RecordLaunchedSaves();
     void Update();
@@ -91,6 +97,9 @@ private:
     QTimer timer;
     /// The cloud did not answer during this launch: one warning is enough.
     bool cloud_skipped{};
+    QFuture<void> scan;
+    /// The service started during a game.
+    bool scan_needed{};
     /// A launch is being prepared.
     bool preparing{};
     /// Saves compared before the game that runs.

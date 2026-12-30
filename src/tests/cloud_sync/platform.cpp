@@ -117,15 +117,15 @@ TEST_CASE("CloudSync: requests are sent as they are", "[cloud_sync]") {
         {.method = "GET", .url = "http://127.0.0.1:1/", .headers = {{"A", "b\r\nC: d"}}}));
 }
 
-TEST_CASE("CloudSync: incomplete and oversized answers are noticed",
-          "[cloud_sync][cloud_perte]") {
+TEST_CASE("CloudSync: incomplete and oversized answers are noticed", "[cloud_sync][cloud_perte]") {
     const auto transport = CreateHttpTransport();
     SECTION("Cut halfway") {
         RawServer server{"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nhello"};
         REQUIRE_FALSE(transport->Send({.method = "GET", .url = server.url}));
     }
     SECTION("Cut halfway, in chunks") {
-        RawServer server{"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n5\r\nwo"};
+        RawServer server{
+            "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n5\r\nwo"};
         REQUIRE_FALSE(transport->Send({.method = "GET", .url = server.url}));
     }
     SECTION("Not HTTP") {
@@ -152,9 +152,8 @@ TEST_CASE("CloudSync: incomplete and oversized answers are noticed",
 TEST_CASE("CloudSync: a silent server can be given up on at once", "[cloud_sync]") {
     const auto transport = CreateHttpTransport();
     RawServer server{"", true};
-    auto pending = std::async(std::launch::async, [&] {
-        return transport->Send({.method = "GET", .url = server.url});
-    });
+    auto pending = std::async(
+        std::launch::async, [&] { return transport->Send({.method = "GET", .url = server.url}); });
     REQUIRE(pending.wait_for(200ms) == std::future_status::timeout);
     transport->Cancel();
     REQUIRE(pending.wait_for(5s) == std::future_status::ready);
@@ -176,8 +175,8 @@ TEST_CASE("CloudSync: the browser comes back after signing in", "[cloud_sync]") 
     REQUIRE(response->body.find("Terminé") != std::string::npos);
 
     std::stop_source stop;
-    auto stopped = std::async(std::launch::async,
-                              [&] { return listener->Wait(stop.get_token(), ""); });
+    auto stopped =
+        std::async(std::launch::async, [&] { return listener->Wait(stop.get_token(), ""); });
     stop.request_stop();
     REQUIRE(stopped.wait_for(5s) == std::future_status::ready);
     REQUIRE_FALSE(stopped.get());
@@ -186,11 +185,12 @@ TEST_CASE("CloudSync: the browser comes back after signing in", "[cloud_sync]") 
 TEST_CASE("CloudSync: a scanner reading the lock is not another emulator", "[cloud_sync]") {
     CloudSync::Test::TemporarySave computer;
     const auto path = computer.root / "lock";
-    { REQUIRE(AcquireFileLock(path)); }
-    const HANDLE scanner =
-        CreateFileW(path.c_str(), GENERIC_READ,
-                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_ALWAYS,
-                    FILE_ATTRIBUTE_NORMAL, nullptr);
+    {
+        REQUIRE(AcquireFileLock(path));
+    }
+    const HANDLE scanner = CreateFileW(path.c_str(), GENERIC_READ,
+                                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                       nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     REQUIRE(scanner != INVALID_HANDLE_VALUE);
     auto lock = AcquireFileLock(path);
     CHECK(lock);

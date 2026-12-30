@@ -250,6 +250,7 @@ void HistoryDialog::Restore() {
            "computers. The save in use stays in the history: you can go back to it too.")
             .arg(Text::Version(*version, service.GetDevice())),
         QMessageBox::Yes | QMessageBox::No, this};
+    question.setTextFormat(Qt::PlainText);
     Text::NameButtons(question.findChild<QDialogButtonBox*>());
     // As before any replacement.
     const auto current = std::ranges::find_if(versions, &VersionInfo::current);

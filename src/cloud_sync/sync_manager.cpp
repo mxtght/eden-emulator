@@ -5,7 +5,9 @@
 #include <functional>
 #include <set>
 #include <system_error>
+#include <unordered_map>
 #include <utility>
+#include <queue>
 
 #include "cloud_sync/sync_manager.h"
 
@@ -16,8 +18,9 @@ using SystemClock = std::chrono::system_clock;
 
 SyncManager::SyncManager(SyncOptions options_, CloudProvider& uploads_, CloudProvider& questions_)
     : options{std::move(options_)}, uploads{uploads_}, questions{questions_},
-      store{options.root / "store", options.cloud_folder},
-      restorer{store, options.work_root}, unrecovered{restorer.Recover()} {
+      store{options.root / "store", options.cloud_folder}, restorer{store, options.work_root},
+      unrecovered{restorer.Recover()} {
+    restorer.before_step = options.before_restore_step;
     snapshot_thread = std::jthread{[this](std::stop_token stop) { SnapshotLoop(stop); }};
     upload_thread = std::jthread{[this](std::stop_token stop) { UploadLoop(stop); }};
 }
@@ -53,7 +56,9 @@ void SyncManager::ShowLocalError() {
     if (errors.empty()) {
         state.local = Status::Success;
         state.local_save_key.clear();
+        state.local_while_sending = false;
     } else {
+        state.local_while_sending = record_errors.empty();
         state.local_save_key = errors.begin()->first;
         state.local = errors.begin()->second;
     }
@@ -66,6 +71,7 @@ void SyncManager::WakeUploads(std::size_t new_versions, SteadyClock::time_point 
             pending_since = since;
         }
         state.pending += new_versions;
+        state.checking = true;
         ++upload_requests;
     }
     uploads_changed.notify_all();
@@ -75,6 +81,11 @@ std::shared_ptr<SaveSession> SyncManager::OpenSave(std::string_view save_key,
                                                    const std::filesystem::path& directory) {
     std::scoped_lock lock{sessions_mutex};
     if (!IsSaveKey(save_key)) {
+        return nullptr;
+    }
+    if (std::ranges::contains(unrecovered, save_key)) {
+        // What the game does now would look like the continuation of the save that was replaced.
+        ReportLocal(Status::Interrupted, save_key);
         return nullptr;
     }
     // A game may open the same save several times: its changes must be counted together.
@@ -101,8 +112,8 @@ Status SyncManager::Record(SaveSession& session, std::uint64_t generation, Origi
         return status;
     }
     // An empty save is not an error, there is just nothing to keep.
-    const bool recorded = status == Status::Success || status == Status::Unchanged ||
-                          status == Status::EmptySave;
+    const bool recorded =
+        status == Status::Success || status == Status::Unchanged || status == Status::EmptySave;
     ReportLocal(recorded ? Status::Success : status, session.save_key);
     auto since = SteadyClock::now();
     if (recorded) {
@@ -217,16 +228,15 @@ void SyncManager::SnapshotLoop(std::stop_token stop) {
                 // Writes do not wake this thread up, to stay cheap: look for them regularly.
                 wake = now + options.idle_delay;
             }
-            sessions_changed.wait_until(lock, stop, wake,
-                                        [this, seen] { return commits != seen; });
+            sessions_changed.wait_until(lock, stop, wake, [this, seen] { return commits != seen; });
             continue;
         }
         lock.unlock();
         for (const auto& job : jobs) {
             const auto status = Record(*job.session, job.generation, job.origin);
             // Files that change without the game being involved also deserve a pause.
-            const bool disturbed = status == Status::ChangedDuringCopy &&
-                                   job.session->generation != job.generation;
+            const bool disturbed =
+                status == Status::ChangedDuringCopy && job.session->generation != job.generation;
             if (status == Status::Success || disturbed) {
                 postponed.erase(job.session->save_key);
             } else {
@@ -250,15 +260,26 @@ void SyncManager::UploadLoop(std::stop_token stop) {
             std::scoped_lock lock{state_mutex};
             request = upload_requests;
         }
-        CloudTransfer::UploadResult total;
+        // Known before the network answers: the user must not believe that everything was sent.
+        const auto saves = upload_store.ListSaves();
         std::size_t pending = 0;
+        for (const auto& save_key : saves) {
+            pending += upload_store.CountPending(save_key);
+        }
+        {
+            std::scoped_lock lock{state_mutex};
+            state.pending = pending;
+        }
+        pending = 0;
+        CloudTransfer::UploadResult total;
         std::map<std::string, Status, std::less<>> errors;
         if (!checked) {
-            // Sending to a folder that was emptied, or that has another key, would look like a success.
+            // Sending to a folder that was emptied, or that has another key, would look like a
+            // success.
             total.cloud = options.check_folder(false);
             checked = total.cloud == CloudStatus::Success;
         }
-        for (const auto& save_key : upload_store.ListSaves()) {
+        for (const auto& save_key : saves) {
             if (total.cloud == CloudStatus::Success && !stop.stop_requested()) {
                 const auto result = transfer.UploadPending(save_key);
                 total.cloud = result.cloud;
@@ -267,7 +288,7 @@ void SyncManager::UploadLoop(std::stop_token stop) {
                     errors.emplace(save_key, result.local);
                 }
             }
-            pending += upload_store.ListPending(save_key).size();
+            pending += upload_store.CountPending(save_key);
         }
 
         std::unique_lock lock{state_mutex};
@@ -287,15 +308,16 @@ void SyncManager::UploadLoop(std::stop_token stop) {
             checked = !options.check_folder;
         }
         uploads_done = request;
+        state.checking = upload_requests != request;
         uploads_changed.notify_all();
         const auto new_request = [this, request] { return upload_requests != request; };
-        if (total.cloud == CloudStatus::Success) {
+        if (total.cloud == CloudStatus::Success && upload_errors.empty()) {
             retry_delay = options.first_retry;
             uploads_changed.wait(lock, stop, new_request);
         } else {
             // A new version is worth an early attempt, except when the user has to act first.
-            const auto delay = total.cloud == CloudStatus::Rejected ? options.last_retry
-                                                                    : retry_delay;
+            const auto delay =
+                total.cloud == CloudStatus::Rejected ? options.last_retry : retry_delay;
             uploads_changed.wait_for(lock, stop, delay, new_request);
             retry_delay = std::min(retry_delay * 2, options.last_retry);
         }
@@ -304,17 +326,28 @@ void SyncManager::UploadLoop(std::stop_token stop) {
 
 Status SyncManager::RecordSave(std::string_view save_key, const std::filesystem::path& directory) {
     std::scoped_lock lock{store_mutex};
-    if (std::ranges::contains(unrecovered, save_key)) {
+    auto request = MakeRequest(save_key, Origin::Untracked);
+    request.still_unchanged = [this, save_key] {
+        std::scoped_lock sessions_lock{sessions_mutex};
+        return !sessions.contains(save_key);
+    };
+    if (IsUnrecovered(save_key)) {
+        ReportLocal(Status::Interrupted, save_key);
         return Status::Interrupted;
     }
+    if (!request.still_unchanged()) {
+        return Status::ChangedDuringCopy;
+    }
     Hash id;
-    const auto status =
-        TakeSnapshot(store, directory, MakeRequest(save_key, Origin::Untracked), &id);
+    const auto status = TakeSnapshot(store, directory, request, &id);
+    if (status == Status::ChangedDuringCopy) {
+        return status;
+    }
     if (status == Status::Success) {
         WakeUploads(1);
     }
-    const bool recorded = status == Status::Success || status == Status::Unchanged ||
-                          status == Status::EmptySave;
+    const bool recorded =
+        status == Status::Success || status == Status::Unchanged || status == Status::EmptySave;
     ReportLocal(recorded ? Status::Success : status, save_key);
     return status;
 }
@@ -343,7 +376,7 @@ LaunchPlan SyncManager::PrepareLaunch(std::string_view save_key,
                                       const std::filesystem::path& directory) {
     std::scoped_lock lock{store_mutex};
     LaunchPlan plan;
-    if (std::ranges::contains(unrecovered, save_key)) {
+    if (IsUnrecovered(save_key)) {
         plan.action = LaunchAction::LocalError;
         plan.error = Status::Interrupted;
         return plan;
@@ -367,7 +400,18 @@ LaunchPlan SyncManager::PrepareLaunch(std::string_view save_key,
         return plan;
     }
     plan.damaged = remote.damaged;
-    const auto load = [this, save_key](const Hash& id) { return store.LoadVersion(save_key, id); };
+    // The same ancestors are looked at again and again.
+    std::unordered_map<Hash, std::optional<Version>> loaded;
+    const auto load = [&](const Hash& id) {
+        const auto [it, added] = loaded.try_emplace(id);
+        if (added) {
+            it->second = store.LoadVersion(save_key, id);
+            if (it->second) {
+                it->second->contents = {};
+            }
+        }
+        return it->second;
+    };
     if (status == Status::EmptySave) {
         // Versions that were never sent count too.
         for (const auto& head : store.ListHeads(save_key)) {
@@ -400,6 +444,14 @@ LaunchPlan SyncManager::PrepareLaunch(std::string_view save_key,
     }
     if (remote.heads.size() == 1 &&
         Compare(local, remote.heads.front(), load) == Relation::RemoteNewer) {
+        const auto mine = store.LoadVersion(save_key, local);
+        const auto theirs = store.LoadVersion(save_key, remote.heads.front());
+        if (mine && theirs && mine->contents == theirs->contents &&
+            store.SetHead(save_key, remote.heads.front()) == Status::Success) {
+            // Another computer chose the save this one already has.
+            plan.action = LaunchAction::Play;
+            return plan;
+        }
         plan.action = LaunchAction::Update;
         plan.local = local;
         plan.versions = std::move(remote.heads);
@@ -440,6 +492,9 @@ SyncManager::ApplyResult SyncManager::Update(std::string_view save_key,
     }
     const auto status = restorer.Restore(
         {.save_key = std::string{save_key}, .version = version, .save_directory = directory});
+    if (restorer.IsInterrupted(save_key) && !std::ranges::contains(unrecovered, save_key)) {
+        unrecovered.emplace_back(save_key);
+    }
     WakeUploads(0);
     return {.local = status};
 }
@@ -473,10 +528,13 @@ SyncManager::ApplyResult SyncManager::Choose(std::string_view save_key,
         } else if (snapshot != Status::EmptySave) {
             return {.local = snapshot};
         }
+        std::erase(replaced, chosen);
         const bool merge = replaced.size() > 1;
-        const auto status = DeriveVersion(
-            store, MakeRequest(save_key, merge ? Origin::Merge : Origin::Restore), chosen,
-            std::move(replaced), &derived);
+        // The chosen one is replaced as well, by its own copy: left out, it would compete with it.
+        replaced.push_back(chosen);
+        const auto status =
+            DeriveVersion(store, MakeRequest(save_key, merge ? Origin::Merge : Origin::Restore),
+                          chosen, std::move(replaced), &derived);
         if (status != Status::Success) {
             return {.local = status};
         }
@@ -517,7 +575,8 @@ CloudStatus SyncManager::GetHistory(std::string_view save_key,
     static_cast<void>(view.GetHead(save_key, &head));
 
     out_versions->clear();
-    std::set<Hash> replaced;
+    std::map<Hash, std::vector<Hash>> parents;
+    std::map<Hash, std::size_t> replacements;
     for (const auto& id : all) {
         const auto version = view.LoadVersion(save_key, id);
         if (!version) {
@@ -534,27 +593,40 @@ CloudStatus SyncManager::GetHistory(std::string_view save_key,
         for (const auto& file : version->contents.files) {
             info.size += file.digest.size;
         }
-        replaced.insert(version->parents.begin(), version->parents.end());
+        const std::set<Hash> unique{version->parents.begin(), version->parents.end()};
+        parents.emplace(id, std::vector<Hash>{unique.begin(), unique.end()});
+        for (const auto& parent : unique) {
+            ++replacements[parent];
+        }
         out_versions->push_back(std::move(info));
     }
-    for (auto& info : *out_versions) {
-        info.latest = !replaced.contains(info.id);
-    }
-    // Clocks only decide how versions are presented, and never put one before what it replaces.
-    std::ranges::stable_sort(*out_versions, std::ranges::greater{}, &VersionInfo::created);
+    // Clocks only decide how versions are presented, and never put one before what replaces it.
+    const auto older = [out_versions](std::size_t a, std::size_t b) {
+        return (*out_versions)[a].created < (*out_versions)[b].created;
+    };
+    std::priority_queue<std::size_t, std::vector<std::size_t>, decltype(older)> ready{older};
+    std::map<Hash, std::size_t> positions;
     for (std::size_t i = 0; i < out_versions->size(); ++i) {
-        const auto newer = std::find_if(
-            out_versions->begin() + static_cast<std::ptrdiff_t>(i) + 1, out_versions->end(),
-            [&](const VersionInfo& other) {
-                const auto version = view.LoadVersion(save_key, other.id);
-                return version && std::ranges::contains(version->parents, (*out_versions)[i].id);
-            });
-        if (newer != out_versions->end()) {
-            const auto first = out_versions->begin() + static_cast<std::ptrdiff_t>(i);
-            std::rotate(first, newer, newer + 1);
-            --i;
+        auto& info = (*out_versions)[i];
+        positions.emplace(info.id, i);
+        info.latest = !replacements.contains(info.id);
+        if (info.latest) {
+            ready.push(i);
         }
     }
+    std::vector<VersionInfo> sorted;
+    while (!ready.empty()) {
+        const auto position = ready.top();
+        ready.pop();
+        for (const auto& parent : parents[(*out_versions)[position].id]) {
+            if (const auto it = positions.find(parent);
+                it != positions.end() && --replacements[parent] == 0) {
+                ready.push(it->second);
+            }
+        }
+        sorted.push_back(std::move((*out_versions)[position]));
+    }
+    *out_versions = std::move(sorted);
     return result;
 }
 
@@ -576,6 +648,16 @@ SyncManager::ApplyResult SyncManager::Export(std::string_view save_key, const Ha
     return {.local = loaded ? restorer.Export(*loaded, directory) : Status::Corrupted};
 }
 
+bool SyncManager::IsUnrecovered(std::string_view save_key) const {
+    std::scoped_lock lock{sessions_mutex};
+    return std::ranges::contains(unrecovered, save_key);
+}
+
+std::vector<std::string> SyncManager::UnrecoveredSaves() const {
+    std::scoped_lock lock{sessions_mutex};
+    return unrecovered;
+}
+
 SyncState SyncManager::GetState() const {
     std::scoped_lock lock{state_mutex};
     return state;
@@ -587,9 +669,8 @@ void SyncManager::RetryUploads() {
 
 bool SyncManager::WaitForUploads(std::chrono::milliseconds timeout) {
     std::unique_lock lock{state_mutex};
-    return uploads_changed.wait_for(lock, timeout, [this] {
-        return uploads_done == upload_requests && state.pending == 0;
-    });
+    return uploads_changed.wait_for(
+        lock, timeout, [this] { return uploads_done == upload_requests && state.pending == 0; });
 }
 
 } // namespace CloudSync

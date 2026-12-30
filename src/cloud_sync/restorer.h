@@ -29,13 +29,17 @@ public:
     /// work_root must be on the same volume as the saves, and outside of them.
     Restorer(VersionStore& store, std::filesystem::path work_root);
 
-    /// Makes no copy of the current contents. Refuses with ChangedDuringCopy when they hold progress
-    /// that is not the head of the store: replacing them would lose something nobody was told about.
+    /// Makes no copy of the current contents. Refuses with ChangedDuringCopy when they hold
+    /// progress that is not the head of the store: replacing them would lose something nobody was
+    /// told about.
     [[nodiscard]] Status Restore(const RestoreRequest& request);
 
     /// Finishes or cancels the restores a crash interrupted. Must run before any save is used.
     /// Returns the save keys that could not be recovered; their files are left untouched.
     [[nodiscard]] std::vector<std::string> Recover();
+
+    /// A replacement of this save was interrupted, and is still to be finished or cancelled.
+    [[nodiscard]] bool IsInterrupted(std::string_view save_key) const;
 
     /// Called before each step that changes the disk. Tests return false to simulate a crash.
     std::function<bool(int step)> before_step;
@@ -46,8 +50,7 @@ public:
 private:
     /// Success when replacing the directory loses nothing the store does not know.
     [[nodiscard]] Status CheckCurrent(const RestoreRequest& request);
-    [[nodiscard]] Status RecoverOne(std::string_view save_key,
-                                    const std::filesystem::path& work);
+    [[nodiscard]] Status RecoverOne(std::string_view save_key, const std::filesystem::path& work);
 
     VersionStore& store;
     std::filesystem::path work_root;

@@ -16,7 +16,7 @@
 
 ## En cours
 
-- Étape 5 : validation vers `cloud-sync-test`.
+- Étape 5 : validation vers `cloud-sync-test`. Une première relecture a refusé `ff5b8864ec` ; les défauts sont corrigés avec un test chacun, sauf ceux des fenêtres, essayés à la main ([journal](journal/2026-12-30_0744_corrections-premiere-relecture.md)). La validation recommence depuis le début.
 - Installateur : scripts écrits (`scripts/creer_installateur.py`, `scripts/installateur.nsi`), jamais assemblés. NSIS doit être téléchargé avec l'accord du propriétaire, puis épinglé dans `scripts/outils.py`.
 
 ## À faire
@@ -31,6 +31,11 @@
 - Un seul objet manquant dans le cloud n'est pas détecté avant une restauration.
 - Deux Eden ouverts sur les mêmes sauvegardes : risqué pendant une restauration.
 - Un jeu lancé depuis le menu HOME émulé n'est pas comparé au cloud avant son ouverture.
+
+- Un historique très long rend la première récupération lente, car chaque version est un fichier à télécharger.
+- « Garder cette version » crée d'abord la nouvelle version, puis remplace la sauvegarde : si le remplacement échoue, la version reste dans l'historique et le choix est proposé à nouveau.
+- Quelqu'un qui entre dans le compte cloud peut y ajouter des fichiers et remplir le disque du PC (chaque fichier est limité à 2 Gio).
+- Une sauvegarde partagée avec un autre émulateur par un lien est remplacée à travers le lien : les deux émulateurs voient la nouvelle.
 
 ## Blocages
 

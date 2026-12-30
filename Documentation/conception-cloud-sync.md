@@ -15,7 +15,7 @@ Statut : **validée par le propriétaire le 30 décembre 2026**. Le tableau « D
 
 Quatre conséquences :
 
-1. **Tampon.** Un fichier encore ouvert peut garder des données dans le tampon de `fwrite`. Un instantané pris au `Commit()` doit d'abord vider les fichiers ouverts, sinon il est incomplet.
+1. **Tampon.** Un fichier encore ouvert peut garder des données dans le tampon de `fwrite`. Quand la synchro est active, chaque écriture est donc vidée aussitôt, sinon un instantané pris au `Commit()` serait incomplet.
 2. **Pas de retour arrière.** Un crash pendant l'écriture laisse un dossier local à moitié écrit. La dernière version validée sert alors de secours.
 3. **Profils.** L'identifiant d'utilisateur est créé au hasard sur chaque PC. Sur un PC neuf, il faut relier le profil local au profil du cloud, sinon aucune sauvegarde n'est retrouvée.
 4. **Types.** On synchronise `Account` et `Device` de l'espace `User`. On exclut `Cache`, `Temporary`, `System` et BCAT, qui ne contiennent pas de progression.
@@ -36,9 +36,9 @@ Une sauvegarde est une suite de **versions immuables**, comme des commits Git.
 | --- | --- |
 | `Snapshot` | Lit un dossier et en fait une version cohérente. |
 | `VersionStore` | Garde blocs et versions sur disque, contrôle les empreintes, écrit de façon atomique. |
-| `VersionGraph` | Compare deux versions : identique, en avance, en retard, divergente. |
+| `Compare` (`version.h`) | Compare deux versions : identique, en avance, en retard, divergente. |
 | `Restorer` | Remplace un dossier de sauvegarde, avec reprise après coupure. |
-| `UploadQueue` | Envoie en arrière-plan, reprend après une panne. |
+| `CloudTransfer` | Envoie et récupère les versions. La file d'attente est l'ensemble des versions sans reçu, donc elle survit à une panne. |
 | `CloudProvider` | Interface : `Put`, `Get`, `List`. Un service = une classe. |
 | `SyncManager` | Coordonne, et expose l'état à l'interface graphique. |
 
@@ -67,7 +67,7 @@ Une sauvegarde se nomme `<profil du cloud>-<jeu>`, ou `device-<jeu>` si elle est
 **Pendant le jeu**
 
 1. Chaque modification (écriture, création, suppression, renommage, taille) augmente un compteur propre à la sauvegarde.
-2. `Commit()` vide les fichiers ouverts, note le compteur et réveille le fil d'arrière-plan. Le jeu continue aussitôt.
+2. `Commit()` note le compteur et réveille le fil d'arrière-plan. Le jeu continue aussitôt.
 3. Le fil copie le dossier. Si le compteur a changé pendant la copie, elle est jetée et refaite.
 4. Si le jeu écrit sans arrêt, la copie échoue plusieurs fois. Le `Commit()` suivant la fait alors lui-même, une fois : c'est le seul cas où le jeu attend, et la durée est mesurée.
 5. La version est enregistrée sur disque, puis envoyée. L'envoi écrit les blocs d'abord et la version en dernier : une version visible dans le cloud est toujours complète.

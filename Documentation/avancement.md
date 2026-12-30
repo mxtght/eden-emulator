@@ -16,7 +16,7 @@
 
 ## En cours
 
-- Étape 5 : validation vers `cloud-sync-test`. Trois relectures ont refusé `ff5b8864ec`, `99fb354152` puis `41f9fe2818` ; les défauts sont corrigés avec un test chacun, sauf ceux des fenêtres, essayés à la main, et le lien vers un autre disque, non essayé ([journal](journal/2026-12-30_0744_corrections-premiere-relecture.md)). La validation recommence depuis le début.
+- Étape 5 : validation vers `cloud-sync-test`. Quatre versions ont été refusées en relecture (`ff5b8864ec`, `99fb354152`, puis `41f9fe2818` et `992bae068d` pour le seul hook de protection) ; les défauts sont corrigés avec un test chacun, sauf ceux des fenêtres, essayés à la main, et le lien vers un autre disque, non essayé ([journal](journal/2026-12-30_0744_corrections-premiere-relecture.md)). La validation recommence depuis le début.
 - Installateur : scripts écrits (`scripts/creer_installateur.py`, `scripts/installateur.nsi`), jamais assemblés. NSIS doit être téléchargé avec l'accord du propriétaire, puis épinglé dans `scripts/outils.py`.
 
 ## À faire

@@ -271,9 +271,10 @@ QString Controller::StateText(bool* out_needs_attention) const {
 void Controller::Update() {
     if (service->GetStatus() == ServiceStatus::AlreadyRunning &&
         service->Start() == ServiceStatus::Running) {
-        ScanSaves();
+        scan_needed = true;
         unfollowed = is_game_running();
-    } else if (scan_needed && !preparing && !is_game_running()) {
+    }
+    if (scan_needed && !preparing && !is_game_running()) {
         // A question before the game starts is not the end of the game.
         const auto* question = QApplication::activeModalWidget();
         if (!question || qobject_cast<const CloudSyncDialog*>(question)) {

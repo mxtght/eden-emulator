@@ -24,7 +24,7 @@ Une mise à jour d'Eden passe par `eden-main`, `cloud-sync-dev`, `cloud-sync-tes
 - `scripts/lancer-python.sh` : trouve Python 3.9+ pour tous les hooks ; bloque s'il est absent.
 - `scripts/exporter.py`, `scripts/installer.py` : migration.
 - `scripts/outils.py`, `scripts/compiler.py` : outils de compilation, compilation et tests d'Eden.
-- `scripts/creer_installateur.py`, `scripts/installateur.nsi` : installateur Windows.
+- `scripts/creer_zip.py` : zip Windows amd64 v3, comme ceux d'Eden, gardé en local dans `Artefact/versions/`.
 - `scripts/vie_privee.py` : contrôle des données personnelles, commun aux hooks et à la compilation.
 - `scripts/valider.py`, `scripts/validation.py` : verrou de validation.
 - `src/cloud_sync/`, `src/tests/cloud_sync/` : la fonction et ses tests. Le reste vient d'Eden.
@@ -40,7 +40,8 @@ Une mise à jour d'Eden passe par `eden-main`, `cloud-sync-dev`, `cloud-sync-tes
 | GitHub CLI (`gh`) | non établi | 2.108.0 | Connexion à refaire sur chaque poste : `gh auth login` |
 | Visual Studio Build Tools | 2026 | 2026 (MSVC 14.52) | Charge « Desktop development with C++ ». La version 2022 (MSVC 14.44) compile tout sauf `eden.exe` |
 | LLVM | 23 | 23.1.7 | `clang-cl` et `clangd`, dans `C:\Program Files\LLVM` ou le PATH |
-| CMake, Ninja, glslang, NSIS | — | figées dans `scripts/outils.py` | Installés dans `Artefact/outils/` par ce script |
+| CMake, Ninja, glslang | — | figées dans `scripts/outils.py` | Installés dans `Artefact/outils/` par ce script |
+| MSYS2 UCRT64 et profil PGO d'Eden | — | 20261216 et `v112126` | Pour le zip seulement, dans `Artefact/outils/` : [installation](journal/2026-12-30_2305_zip-nightly.md) |
 | Claude Code | 2.1.295 | 2.1.358 | Minimum pour `onFailure` dans les hooks |
 
 Vérifié sur Windows 11 seulement. macOS et Linux sont prévus mais non testés.

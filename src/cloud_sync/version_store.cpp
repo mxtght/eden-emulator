@@ -197,7 +197,7 @@ std::optional<std::string> VersionStore::ReadMark(std::string_view save_key) con
     }
     const auto path = MarkPath(save_key);
     auto mark = ReadSmallFile(path, MaxMarkSize);
-    if (!mark) {
+    if (!mark || mark->empty()) {
         // Taking an unreadable mark for a missing one would bring forgotten receipts back.
         std::error_code ec;
         if (fs::exists(path, ec) || ec) {

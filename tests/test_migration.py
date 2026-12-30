@@ -66,8 +66,11 @@ class Migration(DepotJetable):
         # Export lancé depuis un worktree : il doit porter sur le dossier principal.
         self.ecrire("Artefact/logs/oublié.log", cwd=self.worktree)
         self.ecrire("CLAUDE.md", "# Règles modifiées\n", cwd=self.worktree)
+        self.ecrire(".claude/agents/essai.md")
         archive, resultat = self.exporter(depuis=self.worktree)
         self.assertIn("oublié.log", resultat.stdout)
+        self.assertIn("non exporté : .claude/agents.", resultat.stdout)
+        self.assertNotIn("non exporté : .claude/worktrees", resultat.stdout)
         self.assertRegex(resultat.stdout, r"version du worktree non exportée : .*CLAUDE\.md")
         self.assertNotIn("témoin-secret".encode(), archive.read_bytes())
         clone = self.cloner()

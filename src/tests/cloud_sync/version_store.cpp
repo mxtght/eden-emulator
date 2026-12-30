@@ -8,6 +8,7 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "cloud_sync/cloud_transfer.h"
 #include "cloud_sync/file_util.h"
@@ -235,14 +236,25 @@ TEST_CASE("CloudSync: forgotten receipts never count again", "[cloud_sync][cloud
         REQUIRE_FALSE(other.HasReceipt(SaveKey, id));
     }
     SECTION("Nor is an unreadable one") {
-        TemporarySave::WriteTo(mark, std::string(1000, '1'));
+        TemporarySave::WriteTo(mark, GENERATE(std::string(1000, '1'), std::string{}));
         VersionStore other{save.StoreRoot(), "cloud"};
         REQUIRE_FALSE(other.ReceiptMark(SaveKey).has_value());
         REQUIRE_FALSE(other.HasReceipt(SaveKey, id));
         FakeCloud cloud;
-        REQUIRE(CloudTransfer{other, cloud}.UploadPending(SaveKey).local == Status::IoError);
-        REQUIRE(other.ForgetReceipts(SaveKey) == Status::Success);
-        REQUIRE(CloudTransfer{other, cloud}.UploadPending(SaveKey).uploaded == 1);
+        const auto result = CloudTransfer{other, cloud}.UploadPending(SaveKey);
+        REQUIRE(result.local == Status::Success);
+        REQUIRE(result.uploaded == 1);
+        REQUIRE(VersionStore{save.StoreRoot(), "cloud"}.HasReceipt(SaveKey, id));
+    }
+    SECTION("One that cannot be replaced is an error") {
+        fs::rename(mark, save.root / "old");
+        fs::create_directories(mark / "in the way");
+        VersionStore other{save.StoreRoot(), "cloud"};
+        FakeCloud cloud;
+        const auto result = CloudTransfer{other, cloud}.UploadPending(SaveKey);
+        REQUIRE(result.local == Status::IoError);
+        REQUIRE(result.uploaded == 0);
+        REQUIRE_FALSE(other.HasReceipt(SaveKey, id));
     }
 }
 

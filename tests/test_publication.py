@@ -115,7 +115,8 @@ class Publication(DepotJetable):
             ("Artefact/x.log", "x\n", None, "fichier interdit"),
             ("Secrets/cle.pfx", "\0x", None, "fichier interdit"), ("Artefact/sauve.bin", "\0x", None, "fichier interdit"),
             ("Secrets/clé.txt", "x\n", None, "fichier interdit"), (".claude/x.md", "x\n", None, "fichier interdit"),
-            ("CLAUDE.md", "x\n", None, "fichier interdit"), ("a/clé.pfx", "\0x", None, "fichier interdit"),
+            ("CLAUDE.md", "x\n", None, "fichier interdit"), ("CLAUDE.md.bak", "x\n", None, "fichier interdit"),
+            ("docs/CLAUDE.local.md", "x\n", None, "fichier interdit"), ("src/.claude/x.json", "x\n", None, "fichier interdit"), ("a/clé.pfx", "\0x", None, "fichier interdit"),
             ("a.txt", "++ AKIA" + "Q" * 16 + "\n", None, "clé AWS"), ("a.txt", "++ p@" + "fournisseur.fr\n", None, "adresse e-mail"),
             ("a.txt", "AKIA" + "Q" * 16 + "\n", None, "clé AWS"),
             ("a.txt", "x\n", "feat: x\n\nCo-Authored-By: Claude", "mention interdite"),
@@ -196,7 +197,13 @@ class Publication(DepotJetable):
         self.refuse(self.valider("securite", *avis, "--verdict", "negatif", "--probleme", "fuite"), "sécurité négative")
         self.accepte(self.valider("securite", *avis, "--verdict", "positif"))
         self.accepte(self.valider("verifier", "--cible", TEST))
-        self.assertIn("POSITIF", self.valider("resume", "--cible", TEST).stdout)
+        resume = self.valider("resume", "--cible", TEST).stdout
+        self.assertIn("POSITIF", resume)
+        empreinte = json.loads(self.rapport(sha, TEST).read_text(encoding="utf-8"))["controles"]
+        self.assertIn(f"empreinte `{empreinte}`", resume)
+        self.ecrire(".claude/hooks/stop.py", "# modifié\n")
+        self.accepte(self.valider("tests", "--cible", DEV))
+        self.assertNotEqual(json.loads(self.rapport(sha, DEV).read_text(encoding="utf-8"))["controles"], empreinte)
         fichier = self.rapport(sha, TEST)
         fichier.write_text(fichier.read_text(encoding="utf-8").replace('"reussis": 10', '"reussis": 11'), encoding="utf-8")
         self.refuse(self.valider("verifier", "--cible", TEST), "modifié à la main")

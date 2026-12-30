@@ -49,7 +49,7 @@ def controler_commits(sha):
                 raise Refus(f"commit {court} : nom de fichier illisible, contenu impossible à contrôler.")
             interdit = fichier.lower().startswith(("secrets/", "artefact/")) and fichier not in (
                 "Secrets/README.md", "Secrets/.env.example", "Artefact/README.md")
-            interdit = interdit or INTERNES.match(fichier)
+            interdit = interdit or INTERNES.search(fichier)
             if interdit or FICHIERS_SECRETS.search(fichier):
                 raise Refus(f"commit {court} : fichier interdit {fichier}.")
         for fichier in filter(None, git(*lister, commit).decode("utf-8", "replace").split("\0")):

@@ -42,7 +42,11 @@ std::unordered_set<Hash> CloudTransfer::SentBlobs(std::string_view save_key) con
 
 CloudTransfer::UploadResult CloudTransfer::UploadPending(std::string_view save_key) {
     UploadResult result;
-    const auto mark = store.ReceiptMark(save_key);
+    auto mark = store.ReceiptMark(save_key);
+    if (!mark && store.ForgetReceipts(save_key) == Status::Success) {
+        // An unreadable mark would block uploads forever: with a new one, everything is sent again.
+        mark = store.ReceiptMark(save_key);
+    }
     const auto pending = store.ListPending(save_key);
     if (pending.empty()) {
         return result;

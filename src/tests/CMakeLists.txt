@@ -5,6 +5,10 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 add_executable(tests
+    cloud_sync/restorer.cpp
+    cloud_sync/temporary_save.h
+    cloud_sync/version.cpp
+    cloud_sync/version_store.cpp
     common/bit_field.cpp
     common/cityhash.cpp
     common/container_hash.cpp
@@ -29,7 +33,7 @@ add_executable(tests
 
 create_target_directory_groups(tests)
 
-target_link_libraries(tests PRIVATE common core input_common video_core)
+target_link_libraries(tests PRIVATE cloud_sync common core input_common video_core)
 target_link_libraries(tests PRIVATE ${PLATFORM_LIBRARIES} Catch2::Catch2WithMain
     Threads::Threads OpenSSL::SSL OpenSSL::Crypto)
 

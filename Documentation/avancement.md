@@ -16,7 +16,7 @@
 
 ## En cours
 
-- Étape 5 : validation vers `cloud-sync-test`. Neuf versions ont été refusées en relecture (`ff5b8864ec`, `99fb354152`, puis `41f9fe2818`, `992bae068d`, `8a0053ae8d` et `b62464ba91` pour les seuls hooks, enfin `1450491d4d`, `d076ff3af6` et `1ad26ee579`) ; les défauts sont corrigés avec un test chacun, sauf ceux des fenêtres, essayés à la main, et le lien vers un autre disque, non essayé ([journal](journal/2026-12-30_0744_corrections-premiere-relecture.md)). La validation recommence depuis le début.
+- Étape 5 : validation vers `cloud-sync-test`. Dix versions ont été refusées en relecture (`ff5b8864ec`, `99fb354152`, puis `41f9fe2818`, `992bae068d`, `8a0053ae8d` et `b62464ba91` pour les seuls hooks, enfin `1450491d4d`, `d076ff3af6`, `1ad26ee579` et `eac18b3de8`) ; les défauts sont corrigés avec un test chacun, sauf ceux des fenêtres, essayés à la main, et le lien vers un autre disque, non essayé ([journal](journal/2026-12-30_0744_corrections-premiere-relecture.md)). La validation recommence depuis le début.
 - Installateur : fabriqué et essayé dans un dossier d'essai (installation, mise à jour, refus, lancement, désinstallation). Reste l'essai sur un Windows sans outil de développement, puis la fabrication depuis `cloud-sync-main` ([journal](journal/2026-12-30_1215_installateur-et-verrou.md)).
 
 ## À faire
@@ -30,7 +30,9 @@
 - `clangd` trouve les définitions dans le code d'Eden, mais les références seulement dans le même fichier, et signale de fausses erreurs sur les modules C++ : confirmer avec une recherche de texte.
 - Un seul objet manquant dans le cloud n'est pas détecté avant une restauration.
 - Deux Eden ouverts sur les mêmes sauvegardes : risqué pendant une restauration.
-- Un jeu lancé depuis le menu HOME émulé n'est pas comparé au cloud avant son ouverture.
+- Un jeu lancé depuis le menu HOME émulé n'est pas comparé au cloud avant son ouverture. Une partie neuve y est quand même séparée de l'ancienne : la question est posée au lancement suivant.
+- Si une sauvegarde disparaît puis qu'une partie neuve est jouée alors que Cloud Sync est arrêté, Eden ne peut pas le savoir : la partie neuve est prise pour la suite. L'ancienne reste dans l'historique.
+- Deux profils ou deux programmes dont les sauvegardes sont dans le même dossier : la question peut revenir à chaque partie.
 - Un historique très long rend la première récupération lente, car chaque version est un fichier à télécharger.
 - « Garder cette version » crée d'abord la nouvelle version, puis remplace la sauvegarde : si le remplacement échoue, la version reste dans l'historique, part aussi vers les autres PC, et le choix est proposé à nouveau.
 - Si le dossier de données d'Eden est remplacé à la main par une ancienne copie, ses sauvegardes sont prises pour les plus récentes. Les versions précédentes restent dans l'historique.

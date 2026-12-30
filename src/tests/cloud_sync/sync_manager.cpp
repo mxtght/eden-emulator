@@ -949,3 +949,67 @@ TEST_CASE("CloudSync: starting again from nothing offline does not replace the p
     REQUIRE(manager.WaitForUploads(Timeout));
     REQUIRE(manager.PrepareLaunch(SaveKey, save.Save()).action == LaunchAction::Conflict);
 }
+
+TEST_CASE("CloudSync: a former save directory that receives the latest save asks nothing",
+          "[cloud_sync]") {
+    // The saves were moved to another disk, then back, and the emulator copied them itself.
+    TemporarySave former;
+    TemporarySave moved;
+    FakeCloud cloud;
+    SyncManager manager{Options(former), cloud, cloud};
+    former.Write("a.bin", "1 hour");
+    REQUIRE(manager.RecordSave(SaveKey, former.Save()) == Status::Success);
+    moved.Write("a.bin", "1 hour");
+    REQUIRE(manager.RecordSave(SaveKey, moved.Save()) == Status::Unchanged);
+    for (const auto* text : {"20 hours", "50 hours"}) {
+        moved.Write("a.bin", text);
+        REQUIRE(manager.RecordSave(SaveKey, moved.Save()) == Status::Success);
+    }
+
+    former.Write("a.bin", "50 hours");
+    REQUIRE(manager.PrepareLaunch(SaveKey, former.Save()).action == LaunchAction::Play);
+    REQUIRE(manager.WaitForUploads(Timeout));
+    REQUIRE(CloudHistory(cloud, "a.bin").size() == 3);
+}
+
+TEST_CASE("CloudSync: a new save started without any comparison does not replace the progress",
+          "[cloud_sync][cloud_perte]") {
+    // Started from the emulated HOME menu: PrepareLaunch is not called.
+    const bool recorded_empty = GENERATE(false, true);
+    INFO("Seen empty by RecordSave: " << recorded_empty);
+    TemporarySave save;
+    FakeCloud cloud;
+    SyncManager manager{Options(save), cloud, cloud};
+    save.Write("a.bin", "50 hours");
+    REQUIRE(manager.RecordSave(SaveKey, save.Save()) == Status::Success);
+    fs::remove_all(save.Save());
+    if (recorded_empty) {
+        // Cloud Sync starts, then stops before the game does.
+        REQUIRE(manager.RecordSave(SaveKey, save.Save()) == Status::EmptySave);
+        save.Write("a.bin", "5 minutes");
+    } else {
+        // Written by the emulator when it creates the save.
+        save.Write(".yuzu_save_size", "size");
+        const auto session = manager.OpenSave(SaveKey, save.Save());
+        PlayWrite(save, *session, "a.bin", "5 minutes");
+    }
+    REQUIRE(manager.CloseSaves() == Status::Success);
+    REQUIRE(manager.PrepareLaunch(SaveKey, save.Save()).action == LaunchAction::Conflict);
+}
+
+TEST_CASE("CloudSync: a game that erases its own save continues it", "[cloud_sync]") {
+    TemporarySave save;
+    FakeCloud cloud;
+    SyncManager manager{Options(save), cloud, cloud};
+    save.Write("a.bin", "50 hours");
+    REQUIRE(manager.RecordSave(SaveKey, save.Save()) == Status::Success);
+    {
+        const auto session = manager.OpenSave(SaveKey, save.Save());
+        fs::remove(save.Save() / "a.bin");
+        // Opened again by the same game: still the choice of the player.
+        const auto again = manager.OpenSave(SaveKey, save.Save());
+        PlayWrite(save, *again, "a.bin", "new game");
+    }
+    REQUIRE(manager.CloseSaves() == Status::Success);
+    REQUIRE(manager.PrepareLaunch(SaveKey, save.Save()).action == LaunchAction::Play);
+}

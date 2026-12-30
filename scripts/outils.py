@@ -19,7 +19,10 @@ from pathlib import Path
 
 from validation import Refus, dossier_principal
 
-PIP = ["cmake==4.5.2", "ninja==1.13.0"]
+PIP = {
+    "cmake==4.5.2": "e09c9d6a270c6c2dbf3cc281003c2e9b99d6675a17256b6ea8bbf27be88c88e4",
+    "ninja==1.13.0": "fb8ee8719f8af47fed145cced4a85f0755dd55d45b2bddaf7431fa89803c5f3e",
+}
 MSYS2 = "https://mirror.msys2.org/mingw/clang64/mingw-w64-clang-x86_64-"
 GLSLANG = {
     "glslang-16.7.0-1-any.pkg.tar.zst": "b4af5d5708ba219f52a310e58f438861ed2cac0d989a83abc1e81c509e0a32c1",
@@ -105,7 +108,11 @@ def main():
     if not all(fonctionne(venv / "Scripts" / f"{nom}.exe") for nom in ("cmake", "ninja")):
         # « --clear » : après un déplacement du projet, l'ancien garde ses anciens chemins.
         subprocess.run([sys.executable, "-m", "venv", "--clear", str(venv)], check=True)
-        subprocess.run([str(python), "-m", "pip", "install", "--quiet", "--disable-pip-version-check", *PIP], check=True)
+        with tempfile.TemporaryDirectory(prefix="outils-") as temporaire:
+            liste = Path(temporaire) / "liste.txt"
+            liste.write_text("".join(f"{nom} --hash=sha256:{empreinte}\n" for nom, empreinte in PIP.items()), encoding="utf-8")
+            subprocess.run([str(python), "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "--only-binary=:all:",
+                            "--require-hashes", "-r", str(liste)], check=True)
         print("[installé]  cmake et ninja")
     else:
         print("[ok]        cmake et ninja")

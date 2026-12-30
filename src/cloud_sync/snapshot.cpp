@@ -63,6 +63,24 @@ Status ReadContents(const fs::path& given, Contents* out_contents) {
     return Status::Success;
 }
 
+bool HasNoProgress(const fs::path& given) {
+    const auto directory = LongPath(given);
+    std::error_code ec;
+    if (!fs::exists(directory, ec)) {
+        return !ec;
+    }
+    for (fs::recursive_directory_iterator it{directory, ec}, end; !ec && it != end;
+         it.increment(ec)) {
+        std::error_code type_error;
+        const auto type = it->symlink_status(type_error).type();
+        if (type_error || (type != fs::file_type::directory &&
+                           it->path().lexically_relative(directory) != SaveSizeFileName)) {
+            return false;
+        }
+    }
+    return !ec;
+}
+
 Status TakeSnapshot(VersionStore& store, const fs::path& given, const SnapshotRequest& request,
                     Hash* out_id) {
     const auto directory = LongPath(given);
@@ -96,8 +114,10 @@ Status TakeSnapshot(VersionStore& store, const fs::path& given, const SnapshotRe
         }
         // Kept as parent even when damaged: its descendants must still be seen as newer.
         version.parents.push_back(*head);
-    } else {
+    }
+    if (!head || request.origin == Origin::Untracked) {
         // Recording a known save again as something new would ask the user to choose between twins.
+        // Not while a game runs: this reads the whole history.
         for (const auto& id : store.ListHeads(request.save_key)) {
             const auto known = store.LoadVersion(request.save_key, id);
             if (known && known->contents == version.contents &&

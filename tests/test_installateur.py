@@ -18,6 +18,14 @@ class Revision(unittest.TestCase):
             with self.assertRaises(creer_installateur.Refus):
                 verifier(contenu, COMMIT, version)
 
+    def test_compilation(self):
+        verifier = creer_installateur.verifier_compilation
+        verifier("", "A:STRING=x\nYUZU_BUILD_PRESET:STRING=custom\n")
+        for modifications, cache in ((" M src/a.cpp", "YUZU_BUILD_PRESET:STRING=custom"), ("", "YUZU_BUILD_PRESET:STRING=native"),
+                                     ("", "YUZU_BUILD_PRESET:STRING=custom\nCMAKE_CXX_FLAGS:STRING=-march=native"), ("", "")):
+            with self.assertRaises(creer_installateur.Refus):
+                verifier(modifications, cache)
+
 
 if __name__ == "__main__":
     unittest.main()

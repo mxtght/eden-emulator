@@ -68,14 +68,31 @@ def verifier_revision(contenu, commit, version):
                     "scripts/compiler.py --reconfigurer.")
 
 
+def verifier_compilation(modifications, cache):
+    """Un programme livré vient d'un commit exact et convient à tout processeur pris en charge par Eden."""
+    if modifications.strip():
+        raise Refus("des fichiers suivis par Git sont modifiés : commiter, puis recommencer.")
+    reglage = re.search(r"^YUZU_BUILD_PRESET:\w+=(.*)$", cache, re.M)
+    if not reglage or reglage.group(1).strip() not in ("custom", "generic") or re.search(r"[-/](?:march|mtune|arch)[=:]", cache):
+        raise Refus("compilation réservée à certains processeurs. Relancer scripts/compiler.py --reconfigurer.")
+
+
+def git(*arguments):
+    return subprocess.run(["git", *arguments], cwd=RACINE, capture_output=True, text=True, encoding="utf-8", check=True).stdout
+
+
 def preparer(contenu, version):
     binaires = RACINE / "build" / "bin"
     programmes = [binaires / nom for nom in PROGRAMMES]
     absents = [p.name for p in programmes if not p.is_file()]
     if absents:
         raise Refus(f"{', '.join(absents)} absent de build/bin : lancer scripts/compiler.py.")
-    commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=RACINE, capture_output=True, text=True, check=True).stdout.strip()
-    verifier_revision(programmes[0].read_bytes(), commit, version)
+    verifier_compilation(git("status", "--porcelain", "--untracked-files=no"),
+                         (RACINE / "build/CMakeCache.txt").read_text(encoding="utf-8", errors="replace"))
+    # Sans effet si tout est à jour : écarte un programme compilé avant le dernier changement.
+    if subprocess.run([sys.executable, "-B", str(RACINE / "scripts/compiler.py")], stdout=subprocess.DEVNULL).returncode:
+        raise Refus("la compilation a échoué : lancer scripts/compiler.py.")
+    verifier_revision(programmes[0].read_bytes(), git("rev-parse", "HEAD").strip(), version)
     for fichier in [*programmes, *bibliotheques_requises(programmes, bibliotheques_microsoft()),
                     RACINE / "LICENSE.txt"]:
         shutil.copyfile(fichier, contenu / fichier.name)
@@ -133,6 +150,7 @@ def main():
                             f"/DPRODUCT_VERSION={choix.version}", f"/DSOURCE_DIR={contenu}", f"/DFILES_LIST={liste}",
                             f"/DREPOSITORY={RACINE}", f"/DOUTPUT={final}", str(RACINE / "scripts/installateur.nsi")],
                            check=True)
+            # Le contenu, compressé ici, a été contrôlé avant l'assemblage. Reste ce que NSIS ajoute.
             if binaire_personnel(final.read_bytes(), noms_du_poste(RACINE)):
                 final.unlink()
                 raise Refus("l'installateur contient une donnée personnelle : supprimé.")

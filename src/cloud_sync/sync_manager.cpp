@@ -91,6 +91,12 @@ std::shared_ptr<SaveSession> SyncManager::OpenSave(std::string_view save_key,
     // A game may open the same save several times: its changes must be counted together.
     auto& session = sessions[std::string{save_key}];
     if (!session || session->directory != directory) {
+        if (HasNoProgress(directory)) {
+            // Started without PrepareLaunch: see there.
+            if (const auto status = store.ForgetHead(directory); status != Status::Success) {
+                ReportLocal(status, save_key);
+            }
+        }
         session = std::make_shared<SaveSession>(std::string{save_key}, directory);
     }
     return session;
@@ -339,7 +345,13 @@ Status SyncManager::RecordSave(std::string_view save_key, const std::filesystem:
         return Status::ChangedDuringCopy;
     }
     Hash id;
-    const auto status = TakeSnapshot(store, directory, request, &id);
+    auto status = TakeSnapshot(store, directory, request, &id);
+    if (status == Status::EmptySave) {
+        // What a game writes there next is a new progress, see PrepareLaunch.
+        if (const auto forgotten = store.ForgetHead(directory); forgotten != Status::Success) {
+            status = forgotten;
+        }
+    }
     if (status == Status::ChangedDuringCopy) {
         return status;
     }

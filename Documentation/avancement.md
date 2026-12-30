@@ -28,7 +28,7 @@
 
 ## Limites connues
 
-- Un test d'Eden (`CoreTiming`) se fige parfois, aussi sans nos modifications ([preuve](journal/2026-12-30_2145_test-eden-fige.md)). La validation échoue alors en nommant le test : la relancer. La correction toucherait l'émulateur : accord du propriétaire demandé.
+- Un test d'Eden (`CoreTiming`) se fige parfois, aussi sans nos modifications ([preuve](journal/2026-12-30_2145_test-eden-fige.md)). La validation échoue alors en nommant le test : la relancer. Décision du propriétaire : ne pas corriger, pour ne pas modifier le comportement d'origine d'Eden.
 - `clangd` trouve les définitions dans le code d'Eden, mais les références seulement dans le même fichier, et signale de fausses erreurs sur les modules C++ : confirmer avec une recherche de texte.
 - Un fichier perdu par le service après avoir été accepté, alors que la description de la version y est, n'est pas détecté avant une restauration. Partagé par plusieurs versions, il les rend toutes incomplètes dans le cloud. La copie locale reste intacte.
 - Un objet déjà présent mais abîmé dans le cloud n'est pas remplacé par un nouvel envoi. Son contenu est contrôlé à la restauration, qui le refuse.

@@ -1,6 +1,14 @@
 # Inscrire l'application OneDrive
 
-À faire une fois, par le propriétaire. Les utilisateurs n'ont rien à inscrire. Documentation Microsoft lue le 30 décembre 2026 ; parcours non essayé.
+**Fait le 30 décembre 2026** par le propriétaire, avec un compte neutre. Les utilisateurs n'ont rien à inscrire.
+
+| Réglage | Valeur |
+| --- | --- |
+| Application (client) ID | `061f87db-4d57-4ba3-bf82-513a9a8c3b8c` (public par nature) |
+| Comptes | Personnels seulement : point d'accès `https://login.microsoftonline.com/consumers` |
+| Adresse de retour | `http://localhost`, client public, port libre |
+| Permissions déléguées | `Files.ReadWrite`, `offline_access`. `User.Read`, ajoutée par défaut, n'est pas demandée par Eden |
+| Secrets et certificats | Aucun |
 
 ## Ce qui est visible
 

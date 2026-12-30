@@ -1,0 +1,193 @@
+"""Fonctions partagées par les scripts d'export et d'installation."""
+import contextlib
+import getpass
+import hashlib
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import threading
+import warnings
+from pathlib import Path
+
+DOSSIERS = ("Secrets", "Artefact")
+# Fournis par git clone : jamais restaurés depuis l'archive.
+VERSIONNES = {"Secrets/README.md", "Secrets/.env.example", "Artefact/README.md"}
+LONGUEUR_MINIMALE = 12
+
+
+class Erreur(Exception):
+    """Erreur attendue, affichée sans trace technique."""
+
+
+def preparer_sorties():
+    for flux in (sys.stdout, sys.stderr):
+        flux.reconfigure(encoding="utf-8", errors="replace")
+
+
+def git(dossier, *args):
+    """(succès, sortie, erreur) d'une commande git."""
+    r = subprocess.run(
+        ["git", "-c", "core.quotePath=false", *args], cwd=dossier, stdin=subprocess.DEVNULL,
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+    )
+    return r.returncode == 0, r.stdout.strip(), r.stderr.strip()
+
+
+def worktrees(dossier):
+    """Chemins des worktrees ; le premier est toujours le dossier principal."""
+    ok, sortie, erreur = git(dossier, "worktree", "list", "--porcelain")
+    if not ok:
+        raise Erreur(
+            f"Git ne reconnaît pas ce dossier : {erreur}\n"
+            "Si le projet a été déplacé ou copié, lancer ce script depuis le dossier principal, pas depuis un worktree."
+        )
+    return [Path(l[len("worktree "):]) for l in sortie.splitlines() if l.startswith("worktree ")]
+
+
+def trouver_gpg():
+    """gpg du PATH, sinon celui fourni avec Git pour Windows."""
+    trouve = shutil.which("gpg")
+    if trouve:
+        return trouve
+    ok, prefixe, _ = git(None, "--exec-path")
+    if ok and os.name == "nt":
+        for parent in Path(prefixe).parents:
+            candidat = parent / "usr" / "bin" / "gpg.exe"
+            if candidat.is_file():
+                return str(candidat)
+    return None
+
+
+def exiger_gpg():
+    gpg = trouver_gpg()
+    if not gpg:
+        raise Erreur(
+            "GnuPG est introuvable. Windows : fourni avec Git pour Windows. macOS : brew install gnupg. "
+            "Linux : paquet gnupg."
+        )
+    return gpg
+
+
+def lire_mot_de_passe(depuis_stdin, confirmer):
+    """Saisie masquée, ou première ligne de stdin. Jamais en argument, ni affiché, ni enregistré."""
+    if depuis_stdin:
+        mot = sys.stdin.buffer.readline().decode("utf-8").rstrip("\r\n")
+    elif not sys.stdin.isatty():
+        raise Erreur("Aucun terminal pour saisir le mot de passe : lancer ce script dans un terminal.")
+    else:
+        # Si l'écho ne peut pas être coupé, mieux vaut échouer qu'afficher le mot de passe.
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        try:
+            mot = getpass.getpass("Mot de passe de l'archive : ")
+            if confirmer and mot != getpass.getpass("Confirmer le mot de passe : "):
+                raise Erreur("Les deux saisies diffèrent.")
+        except getpass.GetPassWarning:
+            raise Erreur("Ce terminal ne permet pas une saisie masquée : en utiliser un autre.") from None
+    if confirmer and len(mot) < LONGUEUR_MINIMALE:
+        raise Erreur(f"Mot de passe trop court : {LONGUEUR_MINIMALE} caractères au minimum.")
+    if not mot:
+        raise Erreur("Mot de passe vide.")
+    return mot
+
+
+@contextlib.contextmanager
+def processus_gpg(options, sortie):
+    """gpg isolé du trousseau du poste. Le mot de passe est la première ligne de son entrée standard."""
+    gpg = exiger_gpg()
+    # Le dossier de travail sert de trousseau vide : un chemin relatif évite les conversions de Git Bash.
+    with tempfile.TemporaryDirectory(prefix="gpg-") as trousseau:
+        os.chmod(trousseau, 0o700)
+        processus = subprocess.Popen(
+            [gpg, "--homedir", ".", "--no-options", "--batch", "--quiet", "--no-symkey-cache",
+             "--pinentry-mode", "loopback", "--passphrase-fd", "0", *options],
+            cwd=trousseau, stdin=subprocess.PIPE, stdout=sortie, stderr=subprocess.PIPE,
+        )
+        try:
+            yield processus
+        finally:
+            if processus.poll() is None:
+                processus.kill()
+            processus.wait()
+            for flux in (processus.stdin, processus.stdout, processus.stderr):
+                if flux:
+                    with contextlib.suppress(OSError):
+                        flux.close()
+
+
+def message_gpg(processus):
+    return processus.stderr.read().decode("utf-8", "replace").strip()
+
+
+@contextlib.contextmanager
+def archive_dechiffree(chemin, mot):
+    """Ouvre l'archive en lecture séquentielle, sans rien écrire en clair sur le disque."""
+    with processus_gpg(["--decrypt"], subprocess.PIPE) as gpg:
+        def alimenter():
+            with contextlib.suppress(OSError), gpg.stdin, open(chemin, "rb") as source:
+                gpg.stdin.write(mot.encode("utf-8") + b"\n")
+                shutil.copyfileobj(source, gpg.stdin, 1 << 20)
+
+        fil = threading.Thread(target=alimenter, daemon=True)
+        fil.start()
+        try:
+            with tarfile.open(fileobj=gpg.stdout, mode="r|gz") as archive:
+                yield archive
+            while gpg.stdout.read(1 << 20):
+                pass
+        except (tarfile.TarError, EOFError, OSError) as erreur:
+            gpg.stdout.close()
+            raise Erreur(
+                f"Archive illisible : mot de passe incorrect ou fichier abîmé.\n{message_gpg(gpg) or erreur}"
+            ) from None
+        fil.join()
+        details = message_gpg(gpg)
+        if gpg.wait() != 0:
+            raise Erreur(f"Déchiffrement refusé par gpg (mot de passe ou intégrité) :\n{details}")
+
+
+def empreinte(flux):
+    somme = hashlib.sha256()
+    for bloc in iter(lambda: flux.read(1 << 20), b""):
+        somme.update(bloc)
+    return somme.hexdigest()
+
+
+def verifier_membre(membre):
+    """Refuse tout ce qui sortirait de Secrets/ ou d'Artefact/."""
+    parties = membre.name.split("/")
+    suspect = any(p in ("", ".", "..") or "\\" in p or ":" in p for p in parties)
+    if suspect or parties[0] not in DOSSIERS or not (membre.isfile() or membre.isdir()):
+        raise Erreur(f"Entrée d'archive refusée : {membre.name!r}")
+
+
+def lire_archive(chemin, mot):
+    """{nom: empreinte} de chaque fichier. Lit tout : gpg ne garantit l'intégrité qu'à la fin."""
+    contenu = {}
+    with archive_dechiffree(chemin, mot) as archive:
+        for membre in archive:
+            verifier_membre(membre)
+            contenu[membre.name] = empreinte(archive.extractfile(membre)) if membre.isfile() else None
+    return contenu
+
+
+def inventaire(racine):
+    """Lignes du tableau de Secrets/README.md : dictionnaires nom, fichier, copie."""
+    lignes = []
+    texte = (racine / "Secrets" / "README.md").read_text(encoding="utf-8")
+    dans_tableau = False
+    for ligne in texte.splitlines():
+        if not ligne.startswith("|"):
+            dans_tableau = False
+            continue
+        cellules = [c.strip().strip("`").strip() for c in ligne.strip().strip("|").split("|")]
+        if re.fullmatch(r"[\s|:-]+", ligne):
+            dans_tableau = True
+        elif dans_tableau:
+            if len(cellules) != 6:
+                raise Erreur(f"Secrets/README.md : six colonnes attendues dans « {ligne} ».")
+            lignes.append({"nom": cellules[0], "fichier": cellules[1], "copie": cellules[5] if cellules[5].strip("-— ") else ""})
+    return lignes

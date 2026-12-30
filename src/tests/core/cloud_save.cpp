@@ -6,8 +6,10 @@
 #include <chrono>
 #include <cstring>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -111,7 +113,7 @@ TEST_CASE("CloudSync: a game that commits its save has it sent", "[cloud_sync][c
         std::shared_ptr<IFile> file;
         REQUIRE(filesystem->OpenFile(&file, path, 6).IsSuccess());
         const std::string data = "data";
-        REQUIRE(file->Write({reinterpret_cast<const u8*>(data.data()), data.size()},
+        REQUIRE(file->Write(std::span{reinterpret_cast<const u8*>(data.data()), data.size()},
                             FileSys::WriteOption::None, 0, 4)
                     .IsSuccess());
         // Readable by others before the file is closed, or a version would miss it.

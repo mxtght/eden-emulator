@@ -197,6 +197,11 @@ public:
     [[nodiscard]] Status RecordSave(std::string_view save_key,
                                     const std::filesystem::path& directory);
 
+    /// Says which local profile uses the saves of a cloud profile from now on. When it is another
+    /// one than before, its saves do not descend from the previous ones: the user has to choose.
+    [[nodiscard]] Status SetProfileOwner(std::string_view cloud_profile,
+                                         std::string_view local_profile);
+
     struct ApplyResult {
         CloudStatus cloud{CloudStatus::Success};
         Status local{Status::Success};

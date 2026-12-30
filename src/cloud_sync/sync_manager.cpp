@@ -352,6 +352,32 @@ Status SyncManager::RecordSave(std::string_view save_key, const std::filesystem:
     return status;
 }
 
+Status SyncManager::SetProfileOwner(std::string_view cloud_profile,
+                                    std::string_view local_profile) {
+    if (!IsSaveKey(cloud_profile) || !IsSaveKey(local_profile)) {
+        return Status::UnsafePath;
+    }
+    std::scoped_lock lock{store_mutex};
+    const auto path = options.root / "owners" / cloud_profile;
+    if (ReadSmallFile(path, 64) == local_profile) {
+        return Status::Success;
+    }
+    const auto prefix = std::string{cloud_profile} + '-';
+    for (const auto& save_key : store.ListSaves()) {
+        if (!save_key.starts_with(prefix)) {
+            continue;
+        }
+        if (IsUnrecovered(save_key)) {
+            return Status::Interrupted;
+        }
+        if (const auto status = store.ForgetHead(save_key); status != Status::Success) {
+            return status;
+        }
+    }
+    // Last: stopping before only makes this happen again.
+    return WriteFileAtomic(path, local_profile);
+}
+
 CloudStatus SyncManager::FetchHistory(VersionStore& view, std::string_view save_key,
                                       CloudTransfer::RemoteState* out_state) {
     const auto status = CloudTransfer{view, questions}.FetchHistory(save_key, out_state);

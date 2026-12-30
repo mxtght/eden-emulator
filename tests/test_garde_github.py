@@ -100,10 +100,19 @@ class GardeGithub(HooksClaude):
             f"gh pr close 3 {R} -c (Get-Content fuite.md)", f"gh pr comment 3 {R} --body $texte", f"gh pr comment 3 {R} @options",
             f"$gh = 'gh.exe'; & $gh pr comment 3 {R} --body-file fuite.md", f"& (Get-Command gh) pr merge 3 {R} --admin",
             "$git = 'git'; & $git push --force origin cloud-sync-dev",
+            "$git = 'git'; & $git -C . -c a.b=c push --force origin cloud-sync-dev",
+            "$out = git push origin cloud-sync-dev --force 2>&1", "$r = git commit --no-verify -m x", "$j = gh auth token",
+            "if ($x) { $r = git commit --no-verify -m x }", "$r = git clean -fdx", "$r = git config core.hooksPath x",
+            f"$url = gh pr comment 3 {R} --body (Get-Content a)", f"[string]$r = gh pr merge 3 {R} --squash --admin",
+            "$r = gh pr create --repo eden-emulator/mirror --base master",
+            '& "$env:SystemRoot\\System32\\cmd.exe" /c git push --force origin cloud-sync-dev',
+            '& "$PSHOME\\powershell.exe" -Command git commit --no-verify -m x',
+            '& "$PSHOME\\powershell.exe" -Command git clean -fdx',
+            "git commit -m 'x', --no-verify", "git commit -m 'feat: x', '--no-verify'", "git push origin cloud-sync-dev, --force",
         ), 2, "PowerShell")
         self.verifier((
             f"gh pr comment 3 {R} --body 'appelle Commit() une fois, puis a, b'", "gh pr list --json number,title",
-            "$gh = 'gh.exe'; & $gh pr list",
+            "$gh = 'gh.exe'; & $gh pr list", "$r = gh pr list", "$v = git log --oneline -3", "Get-Command git",
         ), 0, "PowerShell")
         self.verifier(("gh auth token", "$env:GH_REPO = 'a/b'; gh pr list", "Invoke-RestMethod -Method Post https://api.github.com/x",
                        "Set-Content Artefact\\validations\\a.json x"), 2, "PowerShell")

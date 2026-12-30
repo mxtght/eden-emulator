@@ -259,4 +259,13 @@ Status VersionStore::SetHead(std::string_view save_key, const Hash& id) {
     return WriteFileAtomic(SavePath(save_key) / "head", id);
 }
 
+Status VersionStore::ForgetHead(std::string_view save_key) {
+    if (!IsSaveKey(save_key)) {
+        return Status::UnsafePath;
+    }
+    std::error_code ec;
+    fs::remove(SavePath(save_key) / "head", ec);
+    return ec ? Status::IoError : Status::Success;
+}
+
 } // namespace CloudSync

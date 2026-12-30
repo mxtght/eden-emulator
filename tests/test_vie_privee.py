@@ -126,6 +126,8 @@ class ViePrivee(Publication):
             (f"gh api repos/mxtght/eden-emulator/issues/3/comments -F body=@propre.md", 0),
             ("gh api repos/mxtght/eden-emulator/issues/3/comments -f body='Zorglub : curl -d fichier=@a'", 2),
             ("gh api repos/mxtght/eden-emulator/issues/3/comments -F body='Zorglub : curl -d fichier=@a'", 2),
+            (f"nouveau-lanceur gh pr comment 3 {R} --body-file fuite.md", 2),
+            (f"nouveau-lanceur gh pr create {R} --base cloud-sync-test --head cloud-sync-dev -t x --body 'Merci Zorglub'", 2),
             (f"env -C autre gh pr comment 3 {R} --body-file propre.md", 2),
             (f"pwsh -WorkingDirectory autre -Command 'gh pr comment 3 {R} --body-file propre.md'", 2),
             (f"gh pr comment 3 {R} --body-file -", 2), (f'gh pr comment 3 {R} --body "$(cat fuite.md)"', 2),

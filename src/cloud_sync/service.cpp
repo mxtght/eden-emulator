@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <algorithm>
+#include <atomic>
 #include <charconv>
 #include <format>
 #include <system_error>
@@ -53,7 +54,7 @@ struct Service::Running {
     /// Changes when OneDrive renews the token, on any thread.
     std::mutex connection_mutex;
     Connection connection;
-    bool credentials_saved{true};
+    std::atomic<bool> credentials_saved{true};
     std::shared_ptr<OneDriveAccount> account;
     Link uploads;
     Link questions;
@@ -216,9 +217,12 @@ ServiceStatus Service::Launch(Connection connection, std::unique_ptr<FileLock> f
         // Owned by what it refers to.
         next->account = std::make_shared<OneDriveAccount>(
             next->connection.refresh_token, [this, target = next.get()](const std::string& token) {
-                std::scoped_lock connection_lock{target->connection_mutex};
-                target->connection.refresh_token = token;
-                target->credentials_saved = SaveCredentials(target->connection) == Status::Success;
+                std::scoped_lock credentials_lock{credentials_mutex};
+                {
+                    std::scoped_lock connection_lock{target->connection_mutex};
+                    target->connection.refresh_token = token;
+                }
+                StoreCredentials(*target);
             });
     }
     for (auto* link : {&next->uploads, &next->questions}) {
@@ -281,6 +285,8 @@ void Service::Stop() {
         // Otherwise a slow network would hold the user back.
         stopped->uploads.transport->Cancel();
         stopped->questions.transport->Cancel();
+        // RetryCredentials may still use it, and must not write after Disable.
+        std::scoped_lock credentials_lock{credentials_mutex};
     }
 }
 
@@ -312,14 +318,29 @@ std::optional<Connection> Service::GetConnection() const {
 
 bool Service::HasSavedCredentials() const {
     std::scoped_lock lock{mutex};
-    if (!running) {
-        return true;
+    return !running || running->credentials_saved;
+}
+
+void Service::StoreCredentials(Running& target) const {
+    Connection connection;
+    {
+        std::scoped_lock connection_lock{target.connection_mutex};
+        connection = target.connection;
     }
-    std::scoped_lock connection_lock{running->connection_mutex};
-    if (!running->credentials_saved) {
-        running->credentials_saved = SaveCredentials(running->connection) == Status::Success;
+    target.credentials_saved = SaveCredentials(connection) == Status::Success;
+}
+
+void Service::RetryCredentials() {
+    std::scoped_lock credentials_lock{credentials_mutex};
+    // Released first: Stop keeps it alive until then.
+    std::shared_ptr<Running> current;
+    {
+        std::scoped_lock lock{mutex};
+        current = running;
     }
-    return running->credentials_saved;
+    if (current && !current->credentials_saved) {
+        StoreCredentials(*current);
+    }
 }
 
 std::string Service::GetDevice() const {
@@ -386,23 +407,44 @@ std::optional<std::string> Service::GetCloudProfile(std::string_view local_profi
     return it == profiles.end() ? std::nullopt : std::optional{it->second};
 }
 
+bool Service::IsUsedByAnother(std::string_view local_profile,
+                              std::string_view cloud_profile) const {
+    return std::ranges::any_of(profiles, [&](const auto& link) {
+        return link.second == cloud_profile && link.first != local_profile &&
+               IsLocalProfile(link.first);
+    });
+}
+
 Status Service::LinkProfile(std::string_view local_profile, std::string_view cloud_profile) {
-    std::scoped_lock lock{mutex};
-    if (!running || !IsProfileId(local_profile) || !IsProfileId(cloud_profile)) {
+    if (!IsProfileId(local_profile) || !IsProfileId(cloud_profile)) {
         return Status::NotFound;
     }
-    const auto uses_it = [&](const auto& link) {
-        return link.second == cloud_profile && link.first != local_profile;
-    };
-    if (std::ranges::any_of(profiles, [&](const auto& link) {
-            return uses_it(link) && IsLocalProfile(link.first);
-        })) {
-        // Two local saves would fight for the same history.
-        return Status::Unchanged;
+    std::shared_ptr<Running> current;
+    {
+        std::scoped_lock lock{mutex};
+        if (!running) {
+            return Status::NotFound;
+        }
+        if (IsUsedByAnother(local_profile, cloud_profile)) {
+            // Two local saves would fight for the same history.
+            return Status::Unchanged;
+        }
+        current = running;
+    }
+    // Before the link exists: no save may be recorded as the continuation of another profile.
+    if (const auto owned = current->manager->SetProfileOwner(cloud_profile, local_profile);
+        owned != Status::Success) {
+        return owned;
+    }
+    std::scoped_lock lock{mutex};
+    if (running != current || IsUsedByAnother(local_profile, cloud_profile)) {
+        return Status::Interrupted;
     }
     auto previous = profiles;
     // Deleted since then, or lost: the user says who takes its place.
-    std::erase_if(profiles, uses_it);
+    std::erase_if(profiles, [&](const auto& link) {
+        return link.second == cloud_profile && link.first != local_profile;
+    });
     profiles.insert_or_assign(std::string{local_profile}, std::string{cloud_profile});
     std::scoped_lock connection_lock{running->connection_mutex};
     const auto saved = SaveSettings(running->connection, true);

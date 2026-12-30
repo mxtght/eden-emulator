@@ -384,6 +384,10 @@ Their saves will be synchronized together.</source>
 Leurs sauvegardes seront synchronisées ensemble.</translation>
     </message>
     <message>
+        <source>Linking the profile to the cloud...</source>
+        <translation>Liaison du profil au cloud...</translation>
+    </message>
+    <message>
         <source>The profile "%1" could not be linked to the cloud.</source>
         <translation>Le profil « %1 » n'a pas pu être relié au cloud.</translation>
     </message>
@@ -648,8 +652,8 @@ Si tu réponds Non, tu devras choisir à nouveau quand les deux auront changé.<
         <translation>Commencer sans elle</translation>
     </message>
     <message>
-        <source>%1: several computers made progress separately.</source>
-        <translation>%1 : plusieurs ordinateurs ont progressé séparément.</translation>
+        <source>%1: there are several saves that progressed separately.</source>
+        <translation>%1 : plusieurs sauvegardes ont progressé séparément.</translation>
     </message>
     <message>
         <source>Choose the save to play with. The others stay in the history: you can get them back at any time.</source>

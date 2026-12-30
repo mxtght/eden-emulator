@@ -56,6 +56,8 @@ Le code va dans `src/cloud_sync/`, bibliothèque séparée qui ne dépend d'aucu
 
 Une sauvegarde se nomme `<profil du cloud>-<jeu>`, ou `device-<jeu>` si elle est commune à tous les profils.
 
+Sur le PC, `cloud_sync/owners/<profil du cloud>` retient le profil local qui l'utilise. S'il change (profil recréé, autre profil relié après une reconnexion), sa sauvegarde ne descend pas de la précédente : les deux forment un conflit.
+
 ### Interface
 
 `src/yuzu/cloud_sync/` : menu « Outils », état dans la barre du bas, fenêtres de connexion, de choix au lancement et d'historique. Traduction française à part (`translations/`), car `dist/languages` est généré par Eden.

@@ -96,6 +96,20 @@ Status TakeSnapshot(VersionStore& store, const fs::path& given, const SnapshotRe
         }
         // Kept as parent even when damaged: its descendants must still be seen as newer.
         version.parents.push_back(*head);
+    } else {
+        // Recording a known save again as something new would ask the user to choose between twins.
+        for (const auto& id : store.ListHeads(request.save_key)) {
+            const auto known = store.LoadVersion(request.save_key, id);
+            if (known && known->contents == version.contents &&
+                store.VerifyVersion(request.save_key, id) == Status::Success) {
+                if (!unchanged()) {
+                    return Status::ChangedDuringCopy;
+                }
+                *out_id = id;
+                const auto status = store.SetHead(request.save_key, id);
+                return status == Status::Success ? Status::Unchanged : status;
+            }
+        }
     }
     for (const auto& file : version.contents.files) {
         const auto status = store.AddBlob(directory / Utf8ToPath(file.path), file.digest);

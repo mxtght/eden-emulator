@@ -16,7 +16,7 @@
 
 ## En cours
 
-- Étape 5 : validation vers `cloud-sync-test`. Sept versions ont été refusées en relecture (`ff5b8864ec`, `99fb354152`, puis `41f9fe2818`, `992bae068d`, `8a0053ae8d` et `b62464ba91` pour les seuls hooks, enfin `1450491d4d`) ; les défauts sont corrigés avec un test chacun, sauf ceux des fenêtres, essayés à la main, et le lien vers un autre disque, non essayé ([journal](journal/2026-12-30_0744_corrections-premiere-relecture.md)). La validation recommence depuis le début.
+- Étape 5 : validation vers `cloud-sync-test`. Huit versions ont été refusées en relecture (`ff5b8864ec`, `99fb354152`, puis `41f9fe2818`, `992bae068d`, `8a0053ae8d` et `b62464ba91` pour les seuls hooks, enfin `1450491d4d` et `d076ff3af6`) ; les défauts sont corrigés avec un test chacun, sauf ceux des fenêtres, essayés à la main, et le lien vers un autre disque, non essayé ([journal](journal/2026-12-30_0744_corrections-premiere-relecture.md)). La validation recommence depuis le début.
 - Installateur : scripts écrits (`scripts/creer_installateur.py`, `scripts/installateur.nsi`), jamais assemblés. NSIS doit être téléchargé avec l'accord du propriétaire, puis épinglé dans `scripts/outils.py`.
 
 ## À faire
@@ -34,6 +34,7 @@
 
 - Un historique très long rend la première récupération lente, car chaque version est un fichier à télécharger.
 - « Garder cette version » crée d'abord la nouvelle version, puis remplace la sauvegarde : si le remplacement échoue, la version reste dans l'historique, part aussi vers les autres PC, et le choix est proposé à nouveau.
+- Si le dossier de données d'Eden est remplacé à la main par une ancienne copie, ses sauvegardes sont prises pour les plus récentes. Les versions précédentes restent dans l'historique.
 - Quelqu'un qui entre dans le compte cloud peut y ajouter des versions et remplir le disque du PC : 16 Mio par version et 2 Gio par fichier, sans limite de nombre. « Passer » arrête le téléchargement.
 - Un bucket Backblaze rendu public après la connexion n'est pas détecté.
 - Une sauvegarde partagée avec un autre émulateur par un lien est remplacée à travers le lien : les deux émulateurs voient la nouvelle. Si le lien mène à un autre disque, Eden refuse et l'explique.

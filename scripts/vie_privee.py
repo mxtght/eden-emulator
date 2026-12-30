@@ -20,8 +20,9 @@ EMAIL = re.compile(r"(?<![\w.+-])[A-Za-z0-9][\w.+-]*@(?P<domaine>[A-Za-z0-9-]+(?
 DOMAINES_PERMIS = re.compile(r"(?:^|\.)(?:noreply\.github\.com|invalid|example\.(?:com|org|net)|test)$", re.I)
 # Tout sauf l'ASCII, les lettres latines accentuées et les accents séparés.
 AUTRES = re.compile(r"[^\x00-\x7f\u00c0-\u024f\u0300-\u036f]+")
+# Accents séparés : les seuls que donnent les lettres gardées par AUTRES.
+ACCENTS = re.compile(r"[\u0300-\u034e\u0350-\u036f]+")
 UTILISATEURS_SSH = {"git@github.com"}
-
 
 
 class ListeAbsente(Exception):
@@ -118,10 +119,15 @@ def binaire_personnel(contenu, noms):
             # Seuls les mots latins comptent : le reste devient un séparateur.
             texte = AUTRES.sub("\0", contenu[debut:].decode(codage, "replace"))
             if not texte.isascii():
-                versions.append(simplifier(texte).encode("utf-8", "replace"))
+                # Même résultat que simplifier(), beaucoup plus vite sur un programme entier.
+                texte = ACCENTS.sub("", unicodedata.normalize("NFKD", texte.lower()))
+                versions.append(texte.encode("utf-8", "replace"))
     contenu = b"\0\0".join(versions)
     for nom in noms:
         for codage, zero in (("utf-8", b""), ("utf-16-le", b"\0")):
+            # Le motif commence par ce mot, tel quel : sans lui, inutile de chercher.
+            if nom.split()[0].encode(codage) not in contenu:
+                continue
             # Pas d'octet nul entre deux mots en UTF-8 : ce serait la fin d'un texte.
             entre = b"[^a-z0-9\\0]{1,4}" if not zero else b"(?:[^a-z0-9]\0){1,4}"
             mot = entre.join(re.escape(m.encode(codage)) for m in nom.split())

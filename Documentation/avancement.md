@@ -21,7 +21,8 @@
 
 ## À faire
 
-- Essais réels : le propriétaire se connecte au compte OneDrive neutre et crée un compte Backblaze ; un vrai jeu sauvegarde pendant la partie ; écran de connexion Microsoft vu depuis un autre compte.
+- Essais réels : les accès OneDrive et Backblaze sont prêts dans `Artefact/tests/essai_reel/` et `Secrets/.env`, aucun envoi essayé. Restent, avec le propriétaire : un vrai jeu qui sauvegarde pendant la partie ; l'écran de connexion Microsoft vu depuis un autre compte.
+- Prévenir le propriétaire quand la clé et le bucket d'essai ne servent plus : il les supprimera lui-même.
 - Corriger `qt_review_lint.py --diff` sous Windows, avec un test, ou garder la commande de remplacement.
 - Étape 6 : validation, fusion vers `cloud-sync-main`.
 

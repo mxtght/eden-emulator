@@ -83,7 +83,7 @@ Lancer `python scripts/installer.py` depuis le dossier principal, pas depuis un 
 
 - Dans l'application de bureau, une session en worktree charge les hooks de session **du dossier principal**. Une modification de `.claude/` n'y prend effet qu'après fusion. En ligne de commande avec `--worktree`, ce sont ceux du worktree.
 - Les hooks Git sont ceux de la branche extraite dans chaque worktree. Une branche antérieure à leur création n'est pas contrôlée.
-- Le `cherry-pick` et le `rebase` n'exécutent pas tous les contrôles : relire leur résultat.
+- `git cherry-pick` et `git rebase` laissent passer un commit non conforme (constaté lors des tests) : relire leur résultat.
 - Après une modification d'un hook, lancer `python tests/lancer.py`.
 
 ### Ce qu'aucun hook ne garantit

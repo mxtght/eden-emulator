@@ -15,7 +15,7 @@ class Migration(DepotJetable):
         super().setUp()
         entete = (RACINE / "Secrets/README.md").read_text(encoding="utf-8")
         entete = entete[:entete.index("| --- |")] + "| --- | --- | --- | --- | --- | --- |\n"
-        self.ecrire("Secrets/README.md", entete + LIGNE.format("Env", ".env", "-")
+        self.ecrire("Secrets/README.md", entete + LIGNE.format("Env", ".env", "-") + LIGNE.format("Perso", "donnees-personnelles.txt", "-")
                     + LIGNE.format("Clé", "sous dossier/clé.pem", "`Artefact/copie/clé.pem`"))
         self.git("add", "-A")
         self.git("-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "inventaire")
@@ -82,6 +82,15 @@ class Migration(DepotJetable):
         r = self.installer(clone, archive)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("0 fichier(s) écrit(s)", r.stdout)
+
+    def test_secret_recree_automatiquement(self):
+        chemin = self.depot / "Secrets/README.md"
+        tableau = chemin.read_text(encoding="utf-8")
+        self.ecrire("Secrets/README.md", tableau[:tableau.index("| Env |")]
+                    + "| Clé locale | `locale.key` | Essai | Aucun | Automatique : recréée | - |\n")
+        r = self.installer(self.depot)
+        self.assertIn("recréé au premier besoin : Clé locale", r.stdout)
+        self.assertNotIn("Secret manquant", r.stdout)
 
     def test_secret_existant_conserve(self):
         archive, _ = self.exporter()

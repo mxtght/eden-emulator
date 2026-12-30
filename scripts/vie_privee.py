@@ -1,0 +1,86 @@
+"""Données personnelles et identité : le fork est public et une publication est définitive.
+
+Utilisé par les hooks Git (commit, message, push), par le hook des commandes GitHub et par la compilation.
+Les termes à protéger viennent du poste et de Secrets/donnees-personnelles.txt : jamais écrits dans le dépôt.
+"""
+import getpass
+import os
+import re
+import subprocess
+import unicodedata
+from pathlib import Path
+
+LISTE = "Secrets/donnees-personnelles.txt"
+NOREPLY = re.compile(r"^(?:\d+\+)?[A-Za-z0-9-]+@users\.noreply\.github\.com$")
+CHEMIN = re.compile(
+    r"(?:[A-Za-z]:[\\/]{1,2}|/(?:[a-z]/)?)(?:Users|home)[\\/]{1,2}(?P<nom>[A-Za-z0-9][\w.-]*)"
+)
+NOMS_GENERIQUES = {"public", "default", "runner", "user", "utilisateur", "username", "nom", "name", "you", "me"}
+EMAIL = re.compile(r"(?<![\w.+-])[A-Za-z0-9][\w.+-]*@(?P<domaine>[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})(?![\w-])")
+DOMAINES_PERMIS = re.compile(r"(?:^|\.)(?:noreply\.github\.com|invalid|example\.(?:com|org|net)|test)$", re.I)
+UTILISATEURS_SSH = {"git@github.com"}
+
+
+
+class ListeAbsente(Exception):
+    pass
+
+
+def sortie_git(*args, dossier=None):
+    r = subprocess.run(["git", *args], cwd=dossier, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    return r.stdout.decode("utf-8", "replace").strip() if r.returncode == 0 else ""
+
+
+def simplifier(texte):
+    """Minuscules sans accents."""
+    return "".join(c for c in unicodedata.normalize("NFKD", texte.lower()) if not unicodedata.combining(c))
+
+
+def noms_du_poste(dossier=None):
+    """Termes personnels du poste et du propriétaire. Sans la liste, le contrôle est impossible : tout est bloqué."""
+    candidats = {os.environ.get("COMPUTERNAME", ""), os.environ.get("HOSTNAME", ""), Path.home().name}
+    try:
+        candidats.add(getpass.getuser())
+    except (OSError, KeyError, ImportError):
+        pass
+    candidats.add(sortie_git("config", "--global", "--get", "user.email", dossier=dossier).partition("@")[0])
+    noms = {simplifier(c) for c in candidats if len(c) >= 5 and c.lower() not in NOMS_GENERIQUES}
+    arbres = sortie_git("worktree", "list", "--porcelain", dossier=dossier)
+    principal = Path(arbres.splitlines()[0][len("worktree "):]) if arbres else Path(dossier or ".")
+    try:
+        lignes = (principal / LISTE).read_text(encoding="utf-8-sig").splitlines()
+    except OSError:
+        lignes = []
+    termes = {simplifier(l.strip()) for l in lignes if l.strip() and not l.startswith("#")}
+    if not termes:
+        raise ListeAbsente(f"{LISTE} est absent ou vide : contrôle des données personnelles impossible. "
+                           "Restaurer l'archive d'export, ou y écrire un terme à protéger par ligne.")
+    return noms | termes
+
+
+def donnee_personnelle(ligne, noms):
+    for trouve in CHEMIN.finditer(ligne):
+        if trouve.group("nom").lower() not in NOMS_GENERIQUES:
+            return "chemin personnel"
+    for trouve in EMAIL.finditer(ligne):
+        if trouve.group(0) not in UTILISATEURS_SSH and not DOMAINES_PERMIS.search(trouve.group("domaine")):
+            return "adresse e-mail"
+    simple = simplifier(ligne)
+    if any(re.search(rf"(?<![a-z0-9]){re.escape(nom)}(?![a-z0-9])", simple) for nom in noms):
+        return "nom ou terme personnel"
+    return None
+
+
+def binaire(contenu):
+    return b"\0" in contenu[:8000]
+
+
+def binaire_personnel(contenu, noms):
+    """Termes personnels dans un fichier binaire (image, programme), en UTF-8 ou UTF-16."""
+    contenu = contenu.lower()
+    for nom in noms:
+        for codage, zero in (("utf-8", b""), ("utf-16-le", b"\0")):
+            mot = re.escape(nom.encode(codage))
+            if re.search(b"(?<![a-z0-9]" + zero + b")" + mot + b"(?![a-z0-9]" + zero + b")", contenu):
+                return "nom ou terme personnel dans un fichier binaire"
+    return None

@@ -1,6 +1,8 @@
 # Conception de Cloud Sync
 
-Statut : proposition. Le service cloud attend le choix du propriétaire. La partie locale n'en dépend pas.
+Statut : **proposition, en attente de validation par le propriétaire**. Aucun développement ne reprend avant son accord.
+
+Un prototype du stockage local et du coordinateur a été écrit avant cette consigne. Il reste sur la branche locale `agent/stockage-local`, ni fusionné ni publié. Il sera adapté ou jeté selon les décisions.
 
 ## Ce que fait Eden aujourd'hui
 
@@ -62,13 +64,13 @@ Le code va dans `src/cloud_sync/`, bibliothèque séparée qui dépend de `commo
 
 | État local | Cloud | Action |
 | --- | --- | --- |
-| Identique à la dernière version connue | En avance | Copie locale, puis récupération |
+| Identique à la dernière version connue | En avance | L'utilisateur choisit ; téléchargement de la version locale proposé avant remplacement |
 | Modifié hors suivi | Inchangé | Nouvelle version locale, puis envoi |
 | Modifié hors suivi | En avance | Conflit : l'utilisateur choisit |
 | Absent ou vide | Présent | Restauration proposée |
 | Peu importe | Injoignable | Avertissement, puis jeu possible hors ligne |
 
-**Remplacement d'un dossier.** Version de secours enregistrée, nouveau dossier préparé et vérifié à côté, puis deux renommages notés dans un journal. Au démarrage suivant, un journal incomplet est terminé ou annulé. Aucun remplacement pendant que le jeu tourne.
+**Remplacement d'un dossier.** Seulement après accord de l'utilisateur. Nouveau dossier préparé et vérifié à côté, puis deux renommages notés dans un journal. L'ancien dossier est retiré une fois le nouveau vérifié en place ; aucune copie de sécurité n'est gardée. Au démarrage suivant, un journal incomplet est terminé ou annulé. Aucun remplacement pendant que le jeu tourne.
 
 **Deux Eden ouverts sur le même dossier** : un verrou sur le stockage local ; le second n'a pas la synchronisation et l'affiche.
 
@@ -78,6 +80,23 @@ Le code va dans `src/cloud_sync/`, bibliothèque séparée qui dépend de `commo
 - **Contrepartie : sans la phrase de passe, les sauvegardes du cloud sont perdues.** Eden demande de la noter à l'activation et vérifie la saisie.
 - Transport en HTTPS, certificat vérifié. Identifiants dans le coffre du système (DPAPI sous Windows), jamais dans le fichier de configuration ni les logs.
 - Toute donnée reçue est non fiable : tailles bornées, chemins relatifs vérifiés, empreinte contrôlée avant usage.
+
+## Installation sur tous les PC Windows
+
+But : un seul fichier à télécharger et à ouvrir, sans rien compiler ni configurer.
+
+| Sujet | Constat dans Eden | Proposition |
+| --- | --- | --- |
+| PC visés | Windows 10 et 11, 64 bits Intel ou AMD. Windows ARM est « très expérimental ». Il n'existe pas de version 32 bits. | Windows 10 et 11, x64. Pas d'ARM au départ. |
+| Processeur | Le code exige SSE4.1. Un réglage permet d'optimiser pour un seul modèle de processeur. | Compilation `generic`, jamais `native`. |
+| Installateur | Script NSIS présent (`dist/installer.nsi`), installation par utilisateur, sans droits d'administrateur. | Le reprendre dans un script à nous. |
+| Bibliothèques Microsoft | Visual C++ Redistributable à installer à la main. | L'installateur les fournit. |
+| Cohabitation | Même nom, même dossier et mêmes clés de registre que l'Eden officiel : l'un remplacerait l'autre. | Nom et dossier de programme distincts. |
+| Données | Tous les Eden utilisent le même dossier de données. | Décision du propriétaire, voir plus bas. |
+| Mises à jour | La vérification pointe vers les versions officielles, qui n'ont pas Cloud Sync. Elle est coupée par défaut. | La laisser coupée. Mise à jour en relançant le nouvel installateur. |
+| Signature | Sans certificat payant, Windows peut afficher un avertissement au premier lancement. | L'accepter au départ et l'expliquer. |
+
+L'installateur sera essayé sur un Windows sans outil de développement avant toute livraison. Une carte graphique et un pilote compatibles restent nécessaires, comme pour Eden.
 
 ## Services cloud possibles
 
@@ -116,6 +135,33 @@ Eden documente déjà [Syncthing](../docs/user/SyncthingGuide.md). Il est gratui
 - Un jeu lancé depuis un autre jeu ou depuis le menu de la console passe par un autre chemin : à étudier avant de le couvrir.
 - Première cible : l'application de bureau sous Windows. Ailleurs, la fonction reste désactivée.
 
+## Décisions du propriétaire
+
+Réponses du 30 décembre 2026. La reformulation attend sa confirmation ; aucun développement avant. En cas d'écart avec les parties plus haut, ce tableau prime.
+
+| Sujet | Décision |
+| --- | --- |
+| Service cloud | Au choix de l'utilisateur. Backblaze B2, marqué « (recommandé) », et OneDrive. D'autres services plus tard |
+| Connexion | Eden a sa propre connexion à chaque service. Il ne parle jamais à l'application OneDrive du PC, ni à celle d'un futur service |
+| Dossier cloud | Un seul dossier Eden pour tous les jeux. À la connexion : reprendre un dossier Eden existant, ou en créer un en choisissant son emplacement |
+| Chiffrement | Au choix de l'utilisateur, comme les sauvegardes WhatsApp |
+| Données locales | Même dossier que l'Eden officiel, après mise à l'abri des sauvegardes du propriétaire |
+| Cloud injoignable | Prévenir et laisser jouer |
+| Cloud plus récent, sans conflit | L'utilisateur choisit. Avant remplacement, Eden propose de télécharger la sauvegarde la moins récente. S'il refuse, elle est remplacée sans copie de sécurité |
+| Sauvegarde locale gardée alors que le cloud est plus récent | Eden propose de mettre le cloud à jour avec la version locale ; l'utilisateur accepte ou refuse. Dans les deux cas, l'ancienne version du cloud reste dans l'historique |
+| Emplacement local | Inchangé : même dossier et même format que l'Eden officiel |
+| Mises à jour d'Eden | `master` suit Eden, puis est fusionnée dans `cloud-sync-dev` ; la fonction doit continuer de marcher |
+| Diffusion | Le propriétaire pendant le développement, puis tous les PC Windows 11 pris en charge par Eden |
+
+### OneDrive : points à trancher
+
+- **Droits : décidé.** Emplacement libre, donc accès à tous les fichiers du OneDrive (`Files.ReadWrite`), annoncé clairement à la connexion. Le droit limité (`Files.ReadWrite.AppFolder`) impose un dossier dans « Applications » et ne vaut que pour les comptes personnels.
+- **Inscription.** Eden doit être inscrit une fois auprès de Microsoft, dans un annuaire Entra. L'obtention d'un annuaire peut demander une carte bancaire (témoignages, non confirmé). Les utilisateurs n'ont rien à inscrire.
+- **Vie privée du propriétaire.** Inscrire l'application avec un annuaire au nom neutre et sans adresse professionnelle ; vérifier l'écran de consentement avec un autre compte avant toute diffusion.
+- **Effacement.** Eden n'efface rien, mais OneDrive n'a pas de verrou équivalent à B2. La corbeille d'un compte personnel garde les fichiers 30 jours.
+
+Sources : [droits OneDrive](https://learn.microsoft.com/en-us/onedrive/developer/rest-api/concepts/permissions_reference?view=odsp-graph-online), [dossier d'application](https://learn.microsoft.com/en-us/onedrive/developer/rest-api/concepts/special-folders-appfolder?view=odsp-graph-online), [inscription](https://learn.microsoft.com/en-ca/entra/identity-platform/reference-breaking-changes), [corbeille](https://support.microsoft.com/en-us/onedrive/restore-your-onedrive-files).
+
 ## Ordre de réalisation
 
 1. Instantané, stockage des versions, comparaison, restauration, avec tests.
@@ -123,3 +169,4 @@ Eden documente déjà [Syncthing](../docs/user/SyncthingGuide.md). Il est gratui
 3. Raccordement à Eden : `Commit()`, arrêt, lancement.
 4. Chiffrement et service choisi.
 5. Interface graphique.
+6. Installateur Windows, essayé sur un poste vierge.

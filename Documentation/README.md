@@ -4,9 +4,9 @@ Point d'entrée du projet. Les règles de travail sont dans [`CLAUDE.md`](../CLA
 
 ## État actuel
 
-L'environnement est en place : règles, hooks, tests et scripts de migration. Le projet lui-même n'est pas commencé ; son contenu reste à définir par le propriétaire.
+Le projet ajoute à Eden une synchronisation des sauvegardes dans le cloud. L'avancement est dans [`avancement.md`](avancement.md), la conception dans [`conception-cloud-sync.md`](conception-cloud-sync.md).
 
-Aucun dépôt distant n'est configuré : l'historique Git n'existe que sur ce poste.
+Dépôt distant : [`mxtght/eden-emulator`](https://github.com/mxtght/eden-emulator), public. Les branches `cloud-sync-*` y sont publiées ; les branches de travail et `archive/init` restent locales.
 
 ## Architecture
 
@@ -15,6 +15,10 @@ Aucun dépôt distant n'est configuré : l'historique Git n'existe que sur ce po
 - `.claude/skills/` : skills copiés de dépôts tiers. Origine, licences et modifications : [`skills-tiers.md`](skills-tiers.md).
 - `scripts/lancer-python.sh` : trouve Python 3.9+ pour tous les hooks ; bloque s'il est absent.
 - `scripts/exporter.py`, `scripts/installer.py` : migration.
+- `scripts/outils.py`, `scripts/compiler.py` : outils de compilation, compilation et tests d'Eden.
+- `scripts/vie_privee.py` : contrôle des données personnelles, commun aux hooks et à la compilation.
+- `scripts/valider.py`, `scripts/validation.py` : verrou de validation.
+- `src/cloud_sync/`, `src/tests/cloud_sync/` : la fonction et ses tests. Le reste vient d'Eden.
 - `tests/` : tests automatisés, dans des dépôts jetables créés sous `Artefact/tests/` puis supprimés.
 
 ## Prérequis
@@ -24,6 +28,10 @@ Aucun dépôt distant n'est configuré : l'historique Git n'existe que sur ce po
 | Git | 2.30 | 2.56.1 | Windows : Git pour Windows, qui fournit aussi `sh` et GnuPG |
 | Python | 3.9 | 3.12.10 | Bibliothèque standard seulement |
 | GnuPG | 2.2 | 2.4.9 | macOS : `brew install gnupg` ; Linux : paquet `gnupg` |
+| GitHub CLI (`gh`) | non établi | 2.108.0 | Connexion à refaire sur chaque poste : `gh auth login` |
+| Visual Studio Build Tools | 2026 | à installer | Charge « Desktop development with C++ ». La version 2022 (MSVC 14.44) compile tout sauf `eden.exe` |
+| LLVM | 23 | 23.1.7 | `clang-cl` et `clangd`, dans `C:\Program Files\LLVM` ou le PATH |
+| CMake, Ninja, glslang | — | figées dans `scripts/outils.py` | Installés dans `Artefact/outils/` par ce script |
 | Claude Code | 2.1.295 | 2.1.358 | Minimum pour `onFailure` dans les hooks |
 
 Vérifié sur Windows 11 seulement. macOS et Linux sont prévus mais non testés.
@@ -36,7 +44,9 @@ Vérifié sur Windows 11 seulement. macOS et Linux sont prévus mais non testés
 | Contenu d'`Artefact/` (sauf `README.md`) | Archive d'export chiffrée, sans `Artefact/exports/` |
 | Commits non poussés et autres branches locales | Les pousser, ou utiliser un bundle (ci-dessous) |
 | `core.hooksPath` | Rétabli par `scripts/installer.py` |
-| Identité Git | À configurer sur le nouveau poste |
+| Identité Git | À configurer sur le nouveau poste, avec l'adresse `noreply` de GitHub |
+| Connexion GitHub | Reste dans le trousseau de l'OS : relancer `gh auth login` |
+| `build/`, `.cache/cpm/`, `Artefact/outils/` | Recréés par `scripts/outils.py` et `scripts/compiler.py` |
 | `.claude/settings.local.json`, `.claude/worktrees/` | Propres au poste, à ne pas transporter |
 
 ## Changer de poste
@@ -84,13 +94,14 @@ Lancer `python scripts/installer.py` depuis le dossier principal, pas depuis un 
 
 - Dans l'application de bureau, une session en worktree charge les hooks de session **du dossier principal**. Une modification de `.claude/` n'y prend effet qu'après fusion. En ligne de commande avec `--worktree`, ce sont ceux du worktree.
 - Les hooks Git sont ceux de la branche extraite dans chaque worktree. Une branche antérieure à leur création n'est pas contrôlée.
-- `git cherry-pick` et `git rebase` laissent passer un commit non conforme (constaté lors des tests) : relire leur résultat.
+- `git cherry-pick` et `git rebase` laissent passer un commit non conforme (constaté lors des tests). `pre-push` le refuse ensuite avant publication.
 - Après une modification d'un hook, lancer `python tests/lancer.py`.
 
 ### Ce qu'aucun hook ne garantit
 
 - La qualité et la sincérité du journal, le découpage des commits, le français des messages.
 - L'absence de mention interdite dans le code, la documentation et les PR : seuls les messages de commit et l'identité sont contrôlés.
+- Une donnée personnelle absente de `Secrets/donnees-personnelles.txt` et sans forme reconnaissable, ou visible dans une image.
 - Un secret sans forme reconnaissable, ou affiché dans une réponse ou un log.
 - Un contournement indirect : commande cachée dans un script ou une variable, modification d'un hook par édition de fichier.
 - La mise à jour de `CLAUDE.md` après une instruction durable : elle est rappelée, pas vérifiée.

@@ -133,6 +133,74 @@ TEST_CASE("CloudSync: a crash never leaves a mixed save", "[cloud_sync][cloud_pe
     REQUIRE(save.Current() == wanted_contents);
 }
 
+TEST_CASE("CloudSync: a save created after an interrupted restore is not its continuation",
+          "[cloud_sync][cloud_perte]") {
+    // What the player did before the recovery: nothing but opening the game, or a new game.
+    const bool played = GENERATE(false, true);
+    INFO("played: " << played);
+    TemporarySave save;
+    VersionStore store{save.StoreRoot(), "cloud"};
+    save.Write("a.bin", "wanted");
+    const auto wanted = save.Snapshot(store);
+    save.Write("a.bin", "sixty hours");
+    const auto former = save.Snapshot(store);
+    Restorer restorer{store, save.Work()};
+    restorer.before_step = [](int step) { return step != 3; };
+    REQUIRE(restorer.Restore(RequestFor(save, wanted)) == Status::Interrupted);
+    REQUIRE_FALSE(fs::exists(save.Save()));
+
+    save.Write(".yuzu_save_size", "size");
+    if (played) {
+        save.Write("a.bin", "new game");
+    }
+    REQUIRE(restorer.Recover().empty());
+    REQUIRE_FALSE(fs::exists(save.Work() / SaveKey));
+    REQUIRE(store.VerifyVersion(SaveKey, former) == Status::Success);
+    std::optional<Hash> head;
+    REQUIRE(store.GetHead(SaveKey, save.Save(), &head) == Status::Success);
+    if (!played) {
+        REQUIRE(head == wanted);
+        REQUIRE(save.Read("a.bin") == "wanted");
+        return;
+    }
+    REQUIRE(save.Read("a.bin") == "new game");
+    REQUIRE_FALSE(head);
+    // The user will be asked to choose.
+    static_cast<void>(save.Snapshot(store));
+    REQUIRE(store.ListHeads(SaveKey).size() == 2);
+}
+
+TEST_CASE("CloudSync: only a recorded save set aside can be dropped", "[cloud_sync][cloud_perte]") {
+    TemporarySave save;
+    VersionStore store{save.StoreRoot(), "cloud"};
+    save.Write("a.bin", "wanted");
+    const auto wanted = save.Snapshot(store);
+    const auto work = save.Work() / SaveKey;
+    TemporarySave::WriteTo(work / "old" / "a.bin", "recorded nowhere");
+    TemporarySave::WriteTo(work / "new" / "a.bin", "wanted");
+    const auto directory = PathToUtf8(LongPath(save.Save()));
+    TemporarySave::WriteTo(work / "journal", wanted + "\n" + directory);
+    Restorer restorer{store, save.Work()};
+    REQUIRE(restorer.Recover().size() == 1);
+    REQUIRE(TemporarySave::ReadFrom(work / "old" / "a.bin") == "recorded nowhere");
+    REQUIRE(save.Read("a.bin") == "wanted");
+
+    // A damaged journal protects what is set aside, and nothing else.
+    TemporarySave::WriteTo(work / "journal", "damaged");
+    REQUIRE(restorer.Recover().size() == 1);
+    REQUIRE(TemporarySave::ReadFrom(work / "old" / "a.bin") == "recorded nowhere");
+    REQUIRE(RemoveTree(work / "old"));
+    REQUIRE(RemoveTree(work / "new"));
+    REQUIRE(restorer.Recover().empty());
+
+    // The same goes for a journal whose save and directories are all gone.
+    TemporarySave::WriteTo(work / "journal", wanted + "\n" + directory);
+    REQUIRE(RemoveTree(save.Save()));
+    REQUIRE(restorer.Recover().empty());
+    REQUIRE_FALSE(fs::exists(work));
+    REQUIRE(store.VerifyVersion(SaveKey, wanted) == Status::Success);
+}
+
 TEST_CASE("CloudSync: a damaged version is not restored", "[cloud_sync][cloud_perte]") {
     TemporarySave save;
     save.Write("a.bin", "good");

@@ -17,7 +17,7 @@
 ## En cours
 
 - Étape 5 terminée : première version candidate dans `cloud-sync-test` ([journal](journal/2026-12-30_2215_version-candidate.md)). Avant elle, vingt-six versions ont été refusées en relecture (`ff5b8864ec`, `99fb354152`, puis `41f9fe2818`, `992bae068d`, `8a0053ae8d` et `b62464ba91` pour les seuls hooks, enfin `1450491d4d`, `d076ff3af6`, `1ad26ee579`, `eac18b3de8`, `00263fadde`, `85e08c7d09`, `dffff88fb9`, `834fce5d4c`, `26bcde8469`, `19beafa74b`, `95f85d3289`, `965d6b17c7`, `6807cb97a8`, `6b3e7ba614`, `27de80af77`, `98a1cac7db`, `f1508be8b1`, `857674ddc7`, `3e81604ead` et `43be68aab4`) ; les défauts sont corrigés avec un test chacun, sauf ceux des fenêtres, essayés à la main, et le lien vers un autre disque, non essayé ([journal](journal/2026-12-30_0744_corrections-premiere-relecture.md)). La validation recommence depuis le début.
-- Distribution : installateur abandonné à la demande du propriétaire. Remplacé par des zips identiques à ceux d'Eden, stable et nightly, pour Windows amd64 v3 ([décision](journal/2026-12-30_2310_distribution-comme-eden.md)). Les zips restent en local, seul le code est publié. Nightly prête : `scripts/creer_zip.py nightly`, zip essayé sur un Windows 11 neuf ([journal](journal/2026-12-30_2305_zip-nightly.md)). Restent : relecture des [corrections pour MinGW](journal/2026-12-30_2351_chemins-mingw.md), essais avec le propriétaire, portage sur `v0.2.1`, zip stable.
+- Distribution : installateur abandonné à la demande du propriétaire. Remplacé par des zips identiques à ceux d'Eden, stable et nightly, pour Windows amd64 v3 ([décision](journal/2026-12-30_2310_distribution-comme-eden.md)). Les zips restent en local, seul le code est publié. Nightly prête : `scripts/creer_zip.py nightly`, zip essayé sur un Windows 11 neuf ([journal](journal/2026-12-30_2305_zip-nightly.md)). Relectures en cours : [corrections pour MinGW](journal/2026-12-30_2351_chemins-mingw.md), [puis de la reprise](journal/2026-12-31_0110_reprise-partie-neuve.md). Restent : essais avec le propriétaire, portage sur `v0.2.1`, zip stable.
 
 ## À faire
 
@@ -47,6 +47,7 @@
 - Un bucket Backblaze rendu public après la connexion n'est pas détecté.
 - Une sauvegarde partagée avec un autre émulateur par un lien est remplacée à travers le lien : les deux émulateurs voient la nouvelle. Si le lien mène à un autre disque, Eden refuse et l'explique.
 - Eden fermé de force pendant une partie lancée sans synchro : la progression est retrouvée à la prochaine ouverture, pas avant.
+- Journal de restauration abîmé par le disque alors que des fichiers sont mis de côté : rien n'est effacé, mais la synchronisation de cette sauvegarde reste arrêtée et redémarrer Eden ne suffit pas.
 
 ## Blocages
 

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <algorithm>
 #include <format>
 #include <optional>
 #include <system_error>
@@ -170,6 +171,19 @@ Status Restorer::Restore(const RestoreRequest& given) {
     return RecoverOne(request.save_key, work);
 }
 
+bool Restorer::IsRecorded(std::string_view save_key, const fs::path& directory) const {
+    Contents contents;
+    const auto status = ReadContents(directory, &contents);
+    if (status != Status::Success) {
+        return status == Status::EmptySave;
+    }
+    return std::ranges::any_of(store.ListVersions(save_key), [&](const Hash& id) {
+        const auto version = store.LoadVersion(save_key, id);
+        return version && version->contents == contents &&
+               store.VerifyVersion(save_key, id) == Status::Success;
+    });
+}
+
 Status Restorer::RecoverOne(std::string_view save_key, const fs::path& work) {
     const WorkPaths paths{work};
     if (!MayExist(paths.journal)) {
@@ -179,21 +193,42 @@ Status Restorer::RecoverOne(std::string_view save_key, const fs::path& work) {
     const auto journal = ReadSmallFile(paths.journal, MaxJournalSize);
     const auto separator = journal ? journal->find('\n') : std::string::npos;
     if (separator == std::string::npos) {
-        return Status::Corrupted;
+        // Damaged. Whatever is set aside may be the only copy in place of the save.
+        if (MayExist(paths.prepared) || MayExist(paths.replaced)) {
+            return Status::Corrupted;
+        }
+        return Remove(work) ? Status::Success : Status::IoError;
     }
     const auto id = journal->substr(0, separator);
     const auto save_directory =
         LongPath(Utf8ToPath(std::string_view{*journal}.substr(separator + 1)));
 
     const auto prepared = Exists(paths.prepared);
-    const auto present = Exists(save_directory);
-    if (!prepared || !present) {
+    const auto replaced = Exists(paths.replaced);
+    auto present = Exists(save_directory);
+    if (!prepared || !replaced || !present) {
         // An unreachable save may be the one set aside in the work directory: touch nothing yet.
         return Status::IoError;
     }
+    if (*prepared && *replaced && *present) {
+        // The former save was set aside, then something else created this one.
+        if (!IsRecorded(save_key, paths.replaced)) {
+            return Status::Corrupted;
+        }
+        if (HasNoProgress(save_directory)) {
+            if (!Remove(save_directory)) {
+                return Status::IoError;
+            }
+            present = false;
+        } else if (const auto status = store.ForgetHead(save_directory);
+                   status != Status::Success) {
+            // Without this, a new game would pass for the continuation of the former save.
+            return status;
+        }
+    }
     if (*prepared) {
         if (*present) {
-            // The former save is still in place: cancel.
+            // The former save is still in place, or the player went on without it: cancel.
             return Remove(paths.journal) && Remove(work) ? Status::Success : Status::IoError;
         }
         if (!RenameDurable(paths.prepared, save_directory)) {
@@ -201,8 +236,9 @@ Status Restorer::RecoverOne(std::string_view save_key, const fs::path& work) {
         }
     } else if (!*present) {
         // Someone deleted the prepared directory. Fall back to the former save.
-        if (!MayExist(paths.replaced) || !RenameDurable(paths.replaced, save_directory)) {
-            return Status::Corrupted;
+        // Without it either, nothing is left to protect: the history keeps every version.
+        if (*replaced && !RenameDurable(paths.replaced, save_directory)) {
+            return Status::IoError;
         }
         return Remove(paths.journal) && Remove(work) ? Status::Success : Status::IoError;
     }

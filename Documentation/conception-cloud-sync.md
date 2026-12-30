@@ -148,12 +148,16 @@ Réponses du 30 décembre 2026. La reformulation attend sa confirmation ; aucun 
 | Données locales | Même dossier que l'Eden officiel, après mise à l'abri des sauvegardes du propriétaire |
 | Cloud injoignable | Prévenir et laisser jouer |
 | Cloud plus récent, sans conflit | L'utilisateur choisit. Avant remplacement, Eden propose de télécharger la sauvegarde la moins récente |
+| Sauvegarde locale gardée alors que le cloud est plus récent | Eden propose de mettre le cloud à jour avec la version locale ; l'utilisateur accepte ou refuse. Dans les deux cas, l'ancienne version du cloud reste dans l'historique |
+| Emplacement local | Inchangé : même dossier et même format que l'Eden officiel |
+| Mises à jour d'Eden | `master` suit Eden, puis est fusionnée dans `cloud-sync-dev` ; la fonction doit continuer de marcher |
 | Diffusion | Le propriétaire pendant le développement, puis tous les PC Windows 11 pris en charge par Eden |
 
 ### OneDrive : points à trancher
 
-- **Droits.** Choisir librement l'emplacement demande l'accès à tous les fichiers du OneDrive (`Files.ReadWrite`). Le droit limité (`Files.ReadWrite.AppFolder`) impose un dossier dans « Applications » et ne vaut que pour les comptes personnels.
+- **Droits : décidé.** Emplacement libre, donc accès à tous les fichiers du OneDrive (`Files.ReadWrite`), annoncé clairement à la connexion. Le droit limité (`Files.ReadWrite.AppFolder`) impose un dossier dans « Applications » et ne vaut que pour les comptes personnels.
 - **Inscription.** Eden doit être inscrit une fois auprès de Microsoft, dans un annuaire Entra. L'obtention d'un annuaire peut demander une carte bancaire (témoignages, non confirmé). Les utilisateurs n'ont rien à inscrire.
+- **Copie de sécurité automatique** avant tout remplacement local, même si l'utilisateur refuse le téléchargement : recommandée, réponse attendue.
 - **Effacement.** Eden n'efface rien, mais OneDrive n'a pas de verrou équivalent à B2. La corbeille d'un compte personnel garde les fichiers 30 jours.
 
 Sources : [droits OneDrive](https://learn.microsoft.com/en-us/onedrive/developer/rest-api/concepts/permissions_reference?view=odsp-graph-online), [dossier d'application](https://learn.microsoft.com/en-us/onedrive/developer/rest-api/concepts/special-folders-appfolder?view=odsp-graph-online), [inscription](https://learn.microsoft.com/en-ca/entra/identity-platform/reference-breaking-changes), [corbeille](https://support.microsoft.com/en-us/onedrive/restore-your-onedrive-files).

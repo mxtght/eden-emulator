@@ -25,7 +25,7 @@
     </message>
     <message>
         <source>Sends your saves to your own cloud storage as soon as a game saves, so that nothing is lost with this computer.</source>
-        <translation>Envoie tes sauvegardes dans ton propre espace cloud dès qu'un jeu sauvegarde, pour ne rien perdre si cet ordinateur tombe en panne.</translation>
+        <translation>Envoie les sauvegardes dans un espace cloud personnel dès qu'un jeu sauvegarde, pour ne rien perdre si cet ordinateur tombe en panne.</translation>
     </message>
     <message>
         <source>Stop synchronizing on this computer?
@@ -33,11 +33,11 @@
 Your saves stay on this computer, and the cloud keeps what it has. Eden forgets your access.</source>
         <translation>Arrêter la synchronisation sur cet ordinateur ?
 
-Tes sauvegardes restent sur cet ordinateur et le cloud garde ce qu'il a. Eden oublie ton accès.</translation>
+Les sauvegardes restent sur cet ordinateur et le cloud garde ce qu'il a. Eden oublie l'accès au cloud.</translation>
     </message>
     <message>
         <source>Stop the game first.</source>
-        <translation>Arrête d'abord le jeu.</translation>
+        <translation>Arrêter d'abord le jeu.</translation>
     </message>
     <message>
         <source>Service: %1</source>
@@ -92,7 +92,7 @@ Tes sauvegardes restent sur cet ordinateur et le cloud garde ce qu'il a. Eden ou
     </message>
     <message>
         <source>&lt;h3&gt;Where should your saves be kept?&lt;/h3&gt;Eden connects by itself to the service you choose. It does not need any other program, and does not talk to them.</source>
-        <translation>&lt;h3&gt;Où garder tes sauvegardes ?&lt;/h3&gt;Eden se connecte lui-même au service que tu choisis. Il n'a besoin d'aucun autre programme et ne communique pas avec eux.</translation>
+        <translation>&lt;h3&gt;Où garder les sauvegardes ?&lt;/h3&gt;Eden se connecte lui-même au service choisi. Il n'a besoin d'aucun autre programme et ne communique pas avec eux.</translation>
     </message>
     <message>
         <source>Backblaze B2 (recommended)</source>
@@ -104,15 +104,15 @@ Tes sauvegardes restent sur cet ordinateur et le cloud garde ce qu'il a. Eden ou
     </message>
     <message>
         <source>Made for backups. You create an account and an access key limited to one bucket.</source>
-        <translation>Conçu pour les sauvegardes. Tu crées un compte et une clé d'accès limitée à un seul espace (« bucket »).</translation>
+        <translation>Conçu pour les sauvegardes. Nécessite un compte et une clé d'accès limitée à un seul espace (« bucket »).</translation>
     </message>
     <message>
         <source>Simpler if you already have a Microsoft account. Only personal accounts work. Microsoft will give Eden access to all of your OneDrive: Eden only uses the folder you choose.</source>
-        <translation>Plus simple si tu as déjà un compte Microsoft. Seuls les comptes personnels fonctionnent. Microsoft donnera à Eden accès à tout ton OneDrive : Eden n'utilise que le dossier que tu choisis.</translation>
+        <translation>Plus simple avec un compte Microsoft existant. Seuls les comptes personnels fonctionnent. Microsoft donnera à Eden accès à tout le OneDrive : Eden n'utilise que le dossier choisi.</translation>
     </message>
     <message>
         <source>&lt;h3&gt;Backblaze B2 key&lt;/h3&gt;&lt;ol&gt;&lt;li&gt;Open &lt;a href="https://secure.backblaze.com/b2_buckets.htm"&gt;your buckets&lt;/a&gt; and create a &lt;b&gt;private&lt;/b&gt; one.&lt;/li&gt;&lt;li&gt;Open &lt;a href="https://secure.backblaze.com/app_keys.htm"&gt;Application Keys&lt;/a&gt; and add a key with access to this bucket only, &lt;b&gt;Read and Write&lt;/b&gt;, with &lt;b&gt;Allow List All Bucket Names&lt;/b&gt; checked.&lt;/li&gt;&lt;li&gt;Copy both values here. Backblaze shows the key only once.&lt;/li&gt;&lt;/ol&gt;</source>
-        <translation>&lt;h3&gt;Clé Backblaze B2&lt;/h3&gt;&lt;ol&gt;&lt;li&gt;Ouvre &lt;a href="https://secure.backblaze.com/b2_buckets.htm"&gt;tes buckets&lt;/a&gt; et crée-en un &lt;b&gt;privé&lt;/b&gt;.&lt;/li&gt;&lt;li&gt;Ouvre &lt;a href="https://secure.backblaze.com/app_keys.htm"&gt;Application Keys&lt;/a&gt; et ajoute une clé limitée à ce bucket, en &lt;b&gt;Read and Write&lt;/b&gt;, avec &lt;b&gt;Allow List All Bucket Names&lt;/b&gt; coché.&lt;/li&gt;&lt;li&gt;Copie les deux valeurs ici. Backblaze n'affiche la clé qu'une seule fois.&lt;/li&gt;&lt;/ol&gt;</translation>
+        <translation>&lt;h3&gt;Clé Backblaze B2&lt;/h3&gt;&lt;ol&gt;&lt;li&gt;Ouvrir &lt;a href="https://secure.backblaze.com/b2_buckets.htm"&gt;la page des buckets&lt;/a&gt; et en créer un &lt;b&gt;privé&lt;/b&gt;.&lt;/li&gt;&lt;li&gt;Ouvrir &lt;a href="https://secure.backblaze.com/app_keys.htm"&gt;Application Keys&lt;/a&gt; et ajouter une clé limitée à ce bucket, en &lt;b&gt;Read and Write&lt;/b&gt;, avec &lt;b&gt;Allow List All Bucket Names&lt;/b&gt; coché.&lt;/li&gt;&lt;li&gt;Copier les deux valeurs ici. Backblaze n'affiche la clé qu'une seule fois.&lt;/li&gt;&lt;/ol&gt;</translation>
     </message>
     <message>
         <source>keyID:</source>
@@ -124,15 +124,15 @@ Tes sauvegardes restent sur cet ordinateur et le cloud garde ce qu'il a. Eden ou
     </message>
     <message>
         <source>Eden stores them encrypted: only your Windows account can read them.</source>
-        <translation>Eden les enregistre chiffrées : seul ton compte Windows peut les lire.</translation>
+        <translation>Eden les enregistre chiffrées : seul le compte Windows actuel peut les lire.</translation>
     </message>
     <message>
         <source>&lt;h3&gt;Sign in to OneDrive&lt;/h3&gt;Your browser will open the page of Microsoft. Your password is typed there: Eden never sees it.&lt;br&gt;&lt;br&gt;You can take this access back at any time from &lt;a href="https://account.live.com/consent/Manage"&gt;your Microsoft account&lt;/a&gt;.</source>
-        <translation>&lt;h3&gt;Connexion à OneDrive&lt;/h3&gt;Ton navigateur va ouvrir la page de Microsoft. Tu tapes ton mot de passe là-bas : Eden ne le voit jamais.&lt;br&gt;&lt;br&gt;Tu peux retirer cet accès à tout moment depuis &lt;a href="https://account.live.com/consent/Manage"&gt;ton compte Microsoft&lt;/a&gt;.</translation>
+        <translation>&lt;h3&gt;Connexion à OneDrive&lt;/h3&gt;La page de Microsoft va s'ouvrir dans le navigateur. Le mot de passe se tape sur cette page : Eden ne le voit jamais.&lt;br&gt;&lt;br&gt;Cet accès peut être retiré à tout moment depuis &lt;a href="https://account.live.com/consent/Manage"&gt;le compte Microsoft&lt;/a&gt;.</translation>
     </message>
     <message>
         <source>&lt;h3&gt;Eden folder&lt;/h3&gt;A single folder holds the saves of all your games. If you already use Cloud Save Sync, select its folder. Otherwise, go where you want it and create it.</source>
-        <translation>&lt;h3&gt;Dossier Eden&lt;/h3&gt;Un seul dossier contient les sauvegardes de tous tes jeux. Si tu utilises déjà la synchronisation, sélectionne son dossier. Sinon, va à l'endroit voulu et crée-le.</translation>
+        <translation>&lt;h3&gt;Dossier Eden&lt;/h3&gt;Un seul dossier contient les sauvegardes de tous les jeux. Si la synchronisation est déjà utilisée ailleurs, sélectionner son dossier. Sinon, aller à l'endroit voulu et le créer.</translation>
     </message>
     <message>
         <source>Parent Folder</source>
@@ -148,7 +148,7 @@ Tes sauvegardes restent sur cet ordinateur et le cloud garde ce qu'il a. Eden ou
     </message>
     <message>
         <source>Double-click a folder to open it.</source>
-        <translation>Double-clique sur un dossier pour l'ouvrir.</translation>
+        <translation>Double-cliquer sur un dossier pour l'ouvrir.</translation>
     </message>
     <message>
         <source>Encrypt my saves before sending them</source>
@@ -176,7 +176,7 @@ Tes sauvegardes restent sur cet ordinateur et le cloud garde ce qu'il a. Eden ou
     </message>
     <message>
         <source>&lt;h3&gt;Encryption&lt;/h3&gt;Encrypted saves cannot be read by anyone else, not even by the cloud service.&lt;br&gt;&lt;br&gt;&lt;b&gt;If you lose this password, the saves kept in the cloud are lost too.&lt;/b&gt; Nobody can recover it. The saves on this computer are never encrypted.</source>
-        <translation>&lt;h3&gt;Chiffrement&lt;/h3&gt;Personne d'autre ne peut lire des sauvegardes chiffrées, pas même le service cloud.&lt;br&gt;&lt;br&gt;&lt;b&gt;Si tu perds ce mot de passe, les sauvegardes du cloud sont perdues aussi.&lt;/b&gt; Personne ne peut le retrouver. Les sauvegardes de cet ordinateur ne sont jamais chiffrées.</translation>
+        <translation>&lt;h3&gt;Chiffrement&lt;/h3&gt;Personne d'autre ne peut lire des sauvegardes chiffrées, pas même le service cloud.&lt;br&gt;&lt;br&gt;&lt;b&gt;Si ce mot de passe est perdu, les sauvegardes du cloud sont perdues aussi.&lt;/b&gt; Personne ne peut le retrouver. Les sauvegardes de cet ordinateur ne sont jamais chiffrées.</translation>
     </message>
     <message>
         <source>&lt;h3&gt;Protected folder&lt;/h3&gt;Enter the password chosen when this Eden folder was created.</source>
@@ -188,15 +188,15 @@ Tes sauvegardes restent sur cet ordinateur et le cloud garde ce qu'il a. Eden ou
     </message>
     <message>
         <source>Your browser could not be opened.</source>
-        <translation>Ton navigateur n'a pas pu être ouvert.</translation>
+        <translation>Le navigateur n'a pas pu être ouvert.</translation>
     </message>
     <message>
         <source>You can close this page and go back to Eden.</source>
-        <translation>Tu peux fermer cette page et revenir à Eden.</translation>
+        <translation>Cette page peut être fermée. La suite se passe dans Eden.</translation>
     </message>
     <message>
         <source>Waiting for you to sign in, in your browser...</source>
-        <translation>En attente de ta connexion dans le navigateur...</translation>
+        <translation>En attente de la connexion dans le navigateur...</translation>
     </message>
     <message>
         <source>Microsoft did not give access to Eden.</source>
@@ -204,15 +204,15 @@ Tes sauvegardes restent sur cet ordinateur et le cloud garde ce qu'il a. Eden ou
     </message>
     <message>
         <source>Reading your folders...</source>
-        <translation>Lecture de tes dossiers...</translation>
+        <translation>Lecture des dossiers...</translation>
     </message>
     <message>
         <source>Backblaze refused this key. Check both values, and that the key gives the access described here.</source>
-        <translation>Backblaze a refusé cette clé. Vérifie les deux valeurs, et que la clé donne bien l'accès décrit ici.</translation>
+        <translation>Backblaze a refusé cette clé. Vérifier les deux valeurs, et que la clé donne bien l'accès décrit ici.</translation>
     </message>
     <message>
         <source>This key gives access to no private bucket. Anyone could read your saves in a public one.</source>
-        <translation>Cette clé ne donne accès à aucun bucket privé. Dans un bucket public, n'importe qui pourrait lire tes sauvegardes.</translation>
+        <translation>Cette clé ne donne accès à aucun bucket privé. Dans un bucket public, n'importe qui pourrait lire les sauvegardes.</translation>
     </message>
     <message>
         <source>Opening the folder...</source>
@@ -222,13 +222,13 @@ Tes sauvegardes restent sur cet ordinateur et le cloud garde ce qu'il a. Eden ou
         <source>This Eden folder is not encrypted: anyone who gets into your cloud account can read your saves. If you had chosen a password for it, someone changed it: do not go on.
 
 Use it anyway?</source>
-        <translation>Ce dossier Eden n'est pas chiffré : toute personne qui entre dans ton compte cloud peut lire tes sauvegardes. Si tu lui avais choisi un mot de passe, quelqu'un l'a modifié : ne continue pas.
+        <translation>Ce dossier Eden n'est pas chiffré : toute personne qui entre dans le compte cloud peut lire les sauvegardes. Si un mot de passe avait été choisi pour ce dossier, quelqu'un l'a modifié : ne pas continuer.
 
 L'utiliser quand même ?</translation>
     </message>
     <message>
         <source>"%1" is not an Eden folder. Open it if you want to create one inside, or create one next to it.</source>
-        <translation>« %1 » n'est pas un dossier Eden. Ouvre-le pour en créer un à l'intérieur, ou crées-en un à côté.</translation>
+        <translation>« %1 » n'est pas un dossier Eden. L'ouvrir pour en créer un à l'intérieur, ou en créer un à côté.</translation>
     </message>
     <message>
         <source>Name of the new folder:</source>
@@ -240,7 +240,7 @@ L'utiliser quand même ?</translation>
     </message>
     <message>
         <source>Choose a password of at least %1 characters.</source>
-        <translation>Choisis un mot de passe d'au moins %1 caractères.</translation>
+        <translation>Choisir un mot de passe d'au moins %1 caractères.</translation>
     </message>
     <message>
         <source>The two passwords are different.</source>
@@ -248,7 +248,7 @@ L'utiliser quand même ?</translation>
     </message>
     <message>
         <source>Write the password down first: without it, the cloud saves are lost.</source>
-        <translation>Note d'abord le mot de passe : sans lui, les sauvegardes du cloud sont perdues.</translation>
+        <translation>Noter d'abord le mot de passe : sans lui, les sauvegardes du cloud sont perdues.</translation>
     </message>
     <message>
         <source>Preparing the Eden folder...</source>
@@ -275,15 +275,15 @@ L'utiliser quand même ?</translation>
     </message>
     <message>
         <source>Eden could not store its new access to OneDrive on this computer, and tries again. Check the free space of the disk before you close Eden: otherwise, you may have to connect again.</source>
-        <translation>Eden n'a pas pu enregistrer son nouvel accès à OneDrive sur cet ordinateur, et réessaie. Vérifie l'espace libre du disque avant de fermer Eden : sinon, tu devras peut-être te reconnecter.</translation>
+        <translation>Eden n'a pas pu enregistrer son nouvel accès à OneDrive sur cet ordinateur, et réessaie. Vérifier l'espace libre du disque avant de fermer Eden : sinon, il faudra peut-être se reconnecter.</translation>
     </message>
     <message>
         <source>The game that runs was started without the synchronization. Its progress will be sent once you stop it: keep Eden open until then.</source>
-        <translation>Le jeu en cours a été lancé sans la synchronisation. Ta progression sera envoyée quand tu l'arrêteras : garde Eden ouvert d'ici là.</translation>
+        <translation>Le jeu en cours a été lancé sans la synchronisation. Sa progression sera envoyée à l'arrêt du jeu : garder Eden ouvert d'ici là.</translation>
     </message>
     <message>
         <source>These profiles are not linked to the cloud, and their saves are not sent: %1. Use "Send Now" to link them.</source>
-        <translation>Ces profils ne sont pas reliés au cloud et leurs sauvegardes ne sont pas envoyées : %1. Utilise « Envoyer maintenant » pour les relier.</translation>
+        <translation>Ces profils ne sont pas reliés au cloud et leurs sauvegardes ne sont pas envoyées : %1. Utiliser « Envoyer maintenant » pour les relier.</translation>
     </message>
     <message>
         <source>Offline. Versions waiting to be sent: %1</source>
@@ -295,7 +295,7 @@ L'utiliser quand même ?</translation>
     </message>
     <message>
         <source>The game that runs is followed. The other saves will be checked once you stop it.</source>
-        <translation>Le jeu en cours est suivi. Les autres sauvegardes seront vérifiées quand tu l'arrêteras.</translation>
+        <translation>Le jeu en cours est suivi. Les autres sauvegardes seront vérifiées à l'arrêt du jeu.</translation>
     </message>
     <message>
         <source>Checking what has to be sent...</source>
@@ -332,20 +332,20 @@ L'utiliser quand même ?</translation>
     <message>
         <source>You are connected, but some saves of this computer could not be read: %1.
 %2</source>
-        <translation>Tu es connecté, mais certaines sauvegardes de cet ordinateur n'ont pas pu être lues : %1.
+        <translation>Connexion réussie, mais certaines sauvegardes de cet ordinateur n'ont pas pu être lues : %1.
 %2</translation>
     </message>
     <message>
         <source>You are connected.
 %1</source>
-        <translation>Tu es connecté.
+        <translation>Connexion réussie.
 %1</translation>
     </message>
     <message>
         <source>You are connected. The saves of this computer are being sent.
 
 From now on, each save is compared with the cloud when you start its game, then sent whenever the game saves.</source>
-        <translation>Tu es connecté. Les sauvegardes de cet ordinateur sont en cours d'envoi.
+        <translation>Connexion réussie. Les sauvegardes de cet ordinateur sont en cours d'envoi.
 
 Désormais, chaque sauvegarde est comparée au cloud au lancement du jeu, puis envoyée dès que le jeu sauvegarde.</translation>
     </message>
@@ -403,11 +403,11 @@ Leurs sauvegardes seront synchronisées ensemble.</translation>
 Your progress will stay on this computer for now.</source>
         <translation>%1
 
-Ta progression restera sur cet ordinateur pour l'instant.</translation>
+La progression restera sur cet ordinateur pour l'instant.</translation>
     </message>
     <message>
         <source>Comparing your save with the cloud...</source>
-        <translation>Comparaison de ta sauvegarde avec le cloud...</translation>
+        <translation>Comparaison de la sauvegarde avec le cloud...</translation>
     </message>
     <message>
         <source>Some versions of the save of %1 cannot be read in the cloud, and were ignored. A more recent save may be missing.
@@ -415,7 +415,7 @@ Ta progression restera sur cet ordinateur pour l'instant.</translation>
 If you play, your progress will be sent as usual.</source>
         <translation>Certaines versions de la sauvegarde de %1 sont illisibles dans le cloud et ont été ignorées. Une sauvegarde plus récente manque peut-être.
 
-Si tu joues, ta progression sera envoyée comme d'habitude.</translation>
+En jouant maintenant, la progression sera envoyée comme d'habitude.</translation>
     </message>
     <message>
         <source>The cloud could not be checked: it may hold a more recent save.
@@ -423,7 +423,7 @@ Si tu joues, ta progression sera envoyée comme d'habitude.</translation>
 You can play. Your progress will be sent when the connection is back. If another computer also made progress, both saves will be kept and you will choose.</source>
         <translation>Le cloud n'a pas pu être vérifié : il contient peut-être une sauvegarde plus récente.
 
-Tu peux jouer. Ta progression sera envoyée au retour de la connexion. Si un autre ordinateur a aussi progressé, les deux sauvegardes seront gardées et tu choisiras.</translation>
+Il est possible de jouer. La progression sera envoyée au retour de la connexion. Si un autre ordinateur a aussi progressé, les deux sauvegardes seront gardées et il faudra choisir.</translation>
     </message>
     <message>
         <source>The save of %1 could not be checked.
@@ -433,7 +433,7 @@ Tu peux jouer. Ta progression sera envoyée au retour de la connexion. Si un aut
     </message>
     <message>
         <source>Putting your save in place...</source>
-        <translation>Mise en place de ta sauvegarde...</translation>
+        <translation>Mise en place de la sauvegarde...</translation>
     </message>
     <message>
         <source>Cancel</source>
@@ -453,13 +453,13 @@ Tu peux jouer. Ta progression sera envoyée au retour de la connexion. Si un aut
         <source>Eden is looking for progress that was not sent yet.
 If you close now, it will be done the next time you open Eden.</source>
         <translation>Eden recherche une progression pas encore envoyée.
-Si tu fermes maintenant, ce sera fait à la prochaine ouverture d'Eden.</translation>
+Si Eden est fermé maintenant, ce sera fait à la prochaine ouverture.</translation>
     </message>
     <message>
         <source>Your last progress is being sent to the cloud.
 If you close now, it will be sent the next time you open Eden.</source>
-        <translation>Ta dernière progression est en cours d'envoi vers le cloud.
-Si tu fermes maintenant, elle sera envoyée à la prochaine ouverture d'Eden.</translation>
+        <translation>La dernière progression est en cours d'envoi vers le cloud.
+Si Eden est fermé maintenant, elle sera envoyée à la prochaine ouverture.</translation>
     </message>
     <message>
         <source>Close Now</source>
@@ -468,7 +468,7 @@ Si tu fermes maintenant, elle sera envoyée à la prochaine ouverture d'Eden.</t
     <message>
         <source>Your last progress is only on this computer: it could not be sent.
 Eden will try again the next time you open it.</source>
-        <translation>Ta dernière progression n'est que sur cet ordinateur : elle n'a pas pu être envoyée.
+        <translation>La dernière progression n'est que sur cet ordinateur : elle n'a pas pu être envoyée.
 Eden réessaiera à sa prochaine ouverture.</translation>
     </message>
 </context>
@@ -550,7 +550,7 @@ Seul le contenu de cet ordinateur est affiché.</translation>
     </message>
     <message>
         <source>Stop the game first.</source>
-        <translation>Arrête d'abord le jeu.</translation>
+        <translation>Arrêter d'abord le jeu.</translation>
     </message>
     <message>
         <source>Go back to this version?
@@ -560,7 +560,7 @@ It replaces the save in use, on all of your computers. The save in use stays in 
         <translation>Revenir à cette version ?
 %1
 
-Elle remplace la sauvegarde utilisée, sur tous tes ordinateurs. La sauvegarde utilisée reste dans l'historique : tu pourras aussi y revenir.</translation>
+Elle remplace la sauvegarde utilisée, sur tous les ordinateurs. La sauvegarde utilisée reste dans l'historique : il sera aussi possible d'y revenir.</translation>
     </message>
     <message>
         <source>Download the Save in Use...</source>
@@ -568,7 +568,7 @@ Elle remplace la sauvegarde utilisée, sur tous tes ordinateurs. La sauvegarde u
     </message>
     <message>
         <source>Putting your save in place...</source>
-        <translation>Mise en place de ta sauvegarde...</translation>
+        <translation>Mise en place de la sauvegarde...</translation>
     </message>
     <message>
         <source>Cancel</source>
@@ -617,7 +617,7 @@ Elle remplace la sauvegarde utilisée, sur tous tes ordinateurs. La sauvegarde u
     </message>
     <message>
         <source>Using the more recent save replaces the one in use on this computer. If you may need it later, download a copy first.</source>
-        <translation>Utiliser la plus récente remplace celle de cet ordinateur. Si tu risques d'en avoir besoin, télécharge d'abord une copie.</translation>
+        <translation>Utiliser la plus récente remplace celle de cet ordinateur. En cas de doute, télécharger d'abord une copie.</translation>
     </message>
     <message>
         <source>Use the More Recent Save</source>
@@ -635,9 +635,9 @@ Your other computers will then use it. The more recent save stays in the history
 If you answer No, you will have to choose again once both have changed.</source>
         <translation>Mettre aussi le cloud à jour avec cette sauvegarde ?
 
-Tes autres ordinateurs l'utiliseront alors. La plus récente reste dans l'historique.
+Les autres ordinateurs l'utiliseront alors. La plus récente reste dans l'historique.
 
-Si tu réponds Non, tu devras choisir à nouveau quand les deux auront changé.</translation>
+En répondant Non, il faudra choisir à nouveau quand les deux auront changé.</translation>
     </message>
     <message>
         <source>%1: the save is missing on this computer, but it can be put back.</source>
@@ -661,7 +661,7 @@ Si tu réponds Non, tu devras choisir à nouveau quand les deux auront changé.<
     </message>
     <message>
         <source>Choose the save to play with. The others stay in the history: you can get them back at any time.</source>
-        <translation>Choisis la sauvegarde avec laquelle jouer. Les autres restent dans l'historique : tu pourras les récupérer à tout moment.</translation>
+        <translation>Choisir la sauvegarde avec laquelle jouer. Les autres restent dans l'historique et peuvent être récupérées à tout moment.</translation>
     </message>
     <message>
         <source>On this computer: %1</source>
@@ -669,7 +669,7 @@ Si tu réponds Non, tu devras choisir à nouveau quand les deux auront changé.<
     </message>
     <message>
         <source>The save of this computer is replaced, unless you choose it. If you may need it later, download a copy first.</source>
-        <translation>La sauvegarde de cet ordinateur est remplacée, sauf si tu la choisis. Si tu risques d'en avoir besoin, télécharge d'abord une copie.</translation>
+        <translation>La sauvegarde de cet ordinateur est remplacée, sauf si elle est choisie. En cas de doute, télécharger d'abord une copie.</translation>
     </message>
     <message>
         <source>%1 (the save in use here)</source>
@@ -699,7 +699,7 @@ Si tu réponds Non, tu devras choisir à nouveau quand les deux auront changé.<
     </message>
     <message>
         <source>The save changed in the meantime. Try again.</source>
-        <translation>La sauvegarde a changé entre-temps. Réessaie.</translation>
+        <translation>La sauvegarde a changé entre-temps. Réessayer.</translation>
     </message>
     <message>
         <source>The save holds a file whose name cannot be stored safely.</source>
@@ -707,7 +707,7 @@ Si tu réponds Non, tu devras choisir à nouveau quand les deux auront changé.<
     </message>
     <message>
         <source>A file could not be read or written. Check the free space on the disk, and that no other program uses the save.</source>
-        <translation>Un fichier n'a pas pu être lu ou écrit. Vérifie l'espace libre sur le disque et qu'aucun autre programme n'utilise la sauvegarde.</translation>
+        <translation>Un fichier n'a pas pu être lu ou écrit. Vérifier l'espace libre sur le disque et qu'aucun autre programme n'utilise la sauvegarde.</translation>
     </message>
     <message>
         <source>This save is a link to another disk: Eden cannot replace it safely. Nothing was changed.</source>
@@ -723,7 +723,7 @@ Si tu réponds Non, tu devras choisir à nouveau quand les deux auront changé.<
     </message>
     <message>
         <source>This save is being used, or its last replacement was interrupted. Close the game, then restart Eden.</source>
-        <translation>Cette sauvegarde est utilisée, ou son dernier remplacement a été interrompu. Ferme le jeu, puis redémarre Eden.</translation>
+        <translation>Cette sauvegarde est utilisée, ou son dernier remplacement a été interrompu. Fermer le jeu, puis redémarrer Eden.</translation>
     </message>
     <message>
         <source>The cloud folder does not hold what was expected. It may have been moved or deleted.</source>
@@ -731,11 +731,11 @@ Si tu réponds Non, tu devras choisir à nouveau quand les deux auront changé.<
     </message>
     <message>
         <source>The cloud cannot be reached. Check your Internet connection.</source>
-        <translation>Le cloud est injoignable. Vérifie ta connexion Internet.</translation>
+        <translation>Le cloud est injoignable. Vérifier la connexion Internet.</translation>
     </message>
     <message>
         <source>The cloud service refused. Your access may have expired, or your storage may be full.</source>
-        <translation>Le service cloud a refusé. Ton accès a peut-être expiré, ou ton espace est peut-être plein.</translation>
+        <translation>Le service cloud a refusé. L'accès a peut-être expiré, ou l'espace est peut-être plein.</translation>
     </message>
     <message>
         <source>Cloud Save Sync is off.</source>
@@ -751,15 +751,15 @@ Si tu réponds Non, tu devras choisir à nouveau quand les deux auront changé.<
     </message>
     <message>
         <source>Another Eden window already synchronizes these saves. Close it first.</source>
-        <translation>Une autre fenêtre d'Eden synchronise déjà ces sauvegardes. Ferme-la d'abord.</translation>
+        <translation>Une autre fenêtre d'Eden synchronise déjà ces sauvegardes. La fermer d'abord.</translation>
     </message>
     <message>
         <source>The connection settings cannot be read. Connect to the cloud again.</source>
-        <translation>Les réglages de connexion sont illisibles. Reconnecte-toi au cloud.</translation>
+        <translation>Les réglages de connexion sont illisibles. Se reconnecter au cloud.</translation>
     </message>
     <message>
         <source>The settings could not be written. Check the free space on the disk.</source>
-        <translation>Les réglages n'ont pas pu être enregistrés. Vérifie l'espace libre sur le disque.</translation>
+        <translation>Les réglages n'ont pas pu être enregistrés. Vérifier l'espace libre sur le disque.</translation>
     </message>
     <message>
         <source>This is not an Eden folder.</source>
@@ -775,7 +775,7 @@ Si tu réponds Non, tu devras choisir à nouveau quand les deux auront changé.<
     </message>
     <message>
         <source>This Eden folder is not encrypted, although you gave a password. Nothing was sent. To encrypt your saves, create another folder.</source>
-        <translation>Ce dossier Eden n'est pas chiffré, alors que tu as donné un mot de passe. Rien n'a été envoyé. Pour chiffrer tes sauvegardes, crée un autre dossier.</translation>
+        <translation>Ce dossier Eden n'est pas chiffré, alors qu'un mot de passe a été donné. Rien n'a été envoyé. Pour chiffrer les sauvegardes, créer un autre dossier.</translation>
     </message>
     <message>
         <source>This Eden folder was made by a more recent version of Eden.</source>
@@ -807,11 +807,11 @@ Si tu réponds Non, tu devras choisir à nouveau quand les deux auront changé.<
     </message>
     <message>
         <source>Chosen by you</source>
-        <translation>Choisie par toi</translation>
+        <translation>Choisie par l'utilisateur</translation>
     </message>
     <message>
         <source>Conflict settled by you</source>
-        <translation>Conflit réglé par toi</translation>
+        <translation>Conflit réglé par l'utilisateur</translation>
     </message>
     <message>
         <source>Yes</source>

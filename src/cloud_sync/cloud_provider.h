@@ -37,8 +37,8 @@ public:
     [[nodiscard]] virtual CloudStatus Get(std::string_view name, std::uint64_t max_size,
                                           std::string* out_data) = 0;
 
-    /// Lists the names directly inside a directory, such as "saves/<save key>". A directory nothing was
-    /// ever stored in is empty, not an error.
+    /// Lists the names directly inside a directory, such as "saves/<save key>". A directory nothing
+    /// was ever stored in is empty, not an error.
     [[nodiscard]] virtual CloudStatus List(std::string_view directory,
                                            std::vector<std::string>* out_names) = 0;
 };

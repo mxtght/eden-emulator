@@ -207,6 +207,10 @@ Tes sauvegardes restent sur cet ordinateur et le cloud garde ce qu'il a. Eden ou
         <translation>Lecture de tes dossiers...</translation>
     </message>
     <message>
+        <source>Backblaze refused this key. Check both values, and that the key gives the access described here.</source>
+        <translation>Backblaze a refusé cette clé. Vérifie les deux valeurs, et que la clé donne bien l'accès décrit ici.</translation>
+    </message>
+    <message>
         <source>Opening the folder...</source>
         <translation>Ouverture du dossier...</translation>
     </message>
@@ -736,8 +740,8 @@ Si tu réponds Non, tu devras choisir à nouveau quand les deux auront changé.<
         <translation>À l'arrêt du jeu</translation>
     </message>
     <message>
-        <source>Found before the game started</source>
-        <translation>Trouvée avant le lancement du jeu</translation>
+        <source>Found on the computer</source>
+        <translation>Trouvée sur l'ordinateur</translation>
     </message>
     <message>
         <source>Chosen by you</source>
@@ -746,6 +750,22 @@ Si tu réponds Non, tu devras choisir à nouveau quand les deux auront changé.<
     <message>
         <source>Conflict settled by you</source>
         <translation>Conflit réglé par toi</translation>
+    </message>
+    <message>
+        <source>Yes</source>
+        <translation>Oui</translation>
+    </message>
+    <message>
+        <source>No</source>
+        <translation>Non</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Annuler</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Fermer</translation>
     </message>
     <message>
         <source>This computer</source>
@@ -776,10 +796,6 @@ Si tu réponds Non, tu devras choisir à nouveau quand les deux auront changé.<
     <message>
         <source>Copying the save...</source>
         <translation>Copie de la sauvegarde...</translation>
-    </message>
-    <message>
-        <source>Cancel</source>
-        <translation>Annuler</translation>
     </message>
     <message>
         <source>Cloud Save Sync</source>

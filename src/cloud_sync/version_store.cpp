@@ -25,7 +25,7 @@ bool Matches(const fs::path& path, const FileDigest& expected) {
 } // Anonymous namespace
 
 VersionStore::VersionStore(fs::path root_, std::string cloud_folder_)
-    : root{std::move(root_)}, cloud_folder{std::move(cloud_folder_)} {}
+    : root{LongPath(root_)}, cloud_folder{std::move(cloud_folder_)} {}
 
 fs::path VersionStore::SentPath(std::string_view save_key) const {
     return SavePath(save_key) / "sent" / cloud_folder;

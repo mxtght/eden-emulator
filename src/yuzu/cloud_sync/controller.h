@@ -72,6 +72,8 @@ private:
     void StartService();
     /// Records every save of this computer. Returns how many could not be.
     [[nodiscard]] int RecordAllSaves();
+    /// Catches what the game changed without opening its save as expected.
+    void RecordLaunchedSaves();
     void Update();
     void OpenDialog();
     /// Tells through out_linked whether saves can be sent that could not be before.
@@ -91,6 +93,8 @@ private:
     bool cloud_skipped{};
     /// A launch is being prepared.
     bool preparing{};
+    /// Saves compared before the game that runs.
+    std::vector<std::string> launched_saves;
     /// Saves whose damaged versions were already mentioned.
     std::set<std::string> damage_shown;
 };

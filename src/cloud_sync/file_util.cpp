@@ -179,7 +179,28 @@ std::string PathToUtf8(const fs::path& path) {
 }
 
 fs::path Utf8ToPath(std::string_view text) {
-    return fs::path{std::u8string{text.begin(), text.end()}};
+    return fs::path{std::u8string{text.begin(), text.end()}}.make_preferred();
+}
+
+fs::path LongPath(const fs::path& path) {
+#ifdef _WIN32
+    std::error_code ec;
+    auto full = fs::absolute(path, ec);
+    if (ec || path.empty()) {
+        return path;
+    }
+    full = full.lexically_normal().make_preferred();
+    const auto& text = full.native();
+    if (text.starts_with(LR"(\\?\)") || text.starts_with(LR"(\\.\)")) {
+        return full;
+    }
+    if (text.starts_with(LR"(\\)")) {
+        return LR"(\\?\UNC\)" + text.substr(2);
+    }
+    return LR"(\\?\)" + text;
+#else
+    return path;
+#endif
 }
 
 bool IsSafeRelativePath(std::string_view path) {

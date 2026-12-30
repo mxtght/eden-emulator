@@ -15,9 +15,9 @@
 
 namespace CloudSyncUi {
 
-/// Runs work on another thread behind a small window, and returns its result. cancel is called if the
-/// user gives up: work then has to end soon. Every other window is blocked from the start, so that
-/// nothing can happen in the middle of what the caller does.
+/// Runs work on another thread behind a small window, and returns its result. cancel is called if
+/// the user gives up: work then has to end soon. Every other window is blocked from the start, so
+/// that nothing can happen in the middle of what the caller does.
 template <typename Work>
 auto RunTask(QWidget* parent, const QString& text, const QString& cancel_text,
              const std::function<void()>& cancel, Work&& work) {

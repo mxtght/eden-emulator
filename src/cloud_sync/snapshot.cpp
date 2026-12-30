@@ -18,7 +18,8 @@ constexpr std::string_view SaveSizeFileName = ".yuzu_save_size";
 
 } // Anonymous namespace
 
-Status ReadContents(const fs::path& directory, Contents* out_contents) {
+Status ReadContents(const fs::path& given, Contents* out_contents) {
+    const auto directory = LongPath(given);
     std::error_code ec;
     if (!fs::exists(directory, ec)) {
         return ec ? Status::IoError : Status::EmptySave;
@@ -52,9 +53,8 @@ Status ReadContents(const fs::path& directory, Contents* out_contents) {
     if (ec) {
         return Status::IoError;
     }
-    if (std::ranges::all_of(contents.files, [](const FileEntry& file) {
-            return file.path == SaveSizeFileName;
-        })) {
+    if (std::ranges::all_of(contents.files,
+                            [](const FileEntry& file) { return file.path == SaveSizeFileName; })) {
         return Status::EmptySave;
     }
     std::ranges::sort(contents.files, {}, &FileEntry::path);
@@ -63,8 +63,9 @@ Status ReadContents(const fs::path& directory, Contents* out_contents) {
     return Status::Success;
 }
 
-Status TakeSnapshot(VersionStore& store, const fs::path& directory, const SnapshotRequest& request,
+Status TakeSnapshot(VersionStore& store, const fs::path& given, const SnapshotRequest& request,
                     Hash* out_id) {
+    const auto directory = LongPath(given);
     Version version{
         .save_key = request.save_key,
         .device = request.device,

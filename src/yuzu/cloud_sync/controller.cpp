@@ -17,6 +17,7 @@
 #include <QMessageBox>
 #include <QProgressDialog>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QStatusBar>
 #include <QTranslator>
 
@@ -73,9 +74,10 @@ void LoadTranslation() {
     static QTranslator translator;
     qApp->removeTranslator(&translator);
     const auto chosen = QString::fromStdString(UISettings::values.language.GetValue());
-    const QLocale locale = chosen.isEmpty() ? QLocale() : QLocale(chosen);
-    if (locale.language() != QLocale::English &&
-        translator.load(locale, QStringLiteral("cloud_sync"), QStringLiteral("_"),
+    // Not the language of the locale: dates may follow another country than the interface.
+    const auto language = chosen.isEmpty() ? QLocale().uiLanguages().value(0) : chosen;
+    if (translator.load(QStringLiteral("cloud_sync_") +
+                            language.section(QRegularExpression{QStringLiteral("[-_]")}, 0, 0),
                         QStringLiteral(":/cloud_sync/"))) {
         qApp->installTranslator(&translator);
     }
@@ -141,20 +143,22 @@ int Controller::RecordAllSaves() {
     for (const auto& profile : ListLocalProfiles()) {
         profiles.push_back(profile.id);
     }
-    return RunTask(window, tr("Reading the saves of this computer..."), {}, [] {}, [&] {
-        int failures = 0;
-        for (const auto& id : ::Service::FileSystem::ListSavesToSync(profiles)) {
-            const auto key = service->GetSaveKey(id);
-            if (!key) {
-                continue;
+    return RunTask(
+        window, tr("Reading the saves of this computer..."), {}, [] {},
+        [&] {
+            int failures = 0;
+            for (const auto& id : ::Service::FileSystem::ListSavesToSync(profiles)) {
+                const auto key = service->GetSaveKey(id);
+                if (!key) {
+                    continue;
+                }
+                const auto status = manager->RecordSave(
+                    *key, ::Service::FileSystem::GetSyncedSavePath(*QtCommon::vfs, id));
+                failures += status != Status::Success && status != Status::Unchanged &&
+                            status != Status::EmptySave;
             }
-            const auto status = manager->RecordSave(
-                *key, ::Service::FileSystem::GetSyncedSavePath(*QtCommon::vfs, id));
-            failures += status != Status::Success && status != Status::Unchanged &&
-                        status != Status::EmptySave;
-        }
-        return failures;
-    });
+            return failures;
+        });
 }
 
 bool Controller::IsEnabled() const {
@@ -185,9 +189,10 @@ QString Controller::StateText(bool* out_needs_attention) const {
             text = Text::Describe(state.cloud);
         } else if (!unlinked.isEmpty()) {
             attention = true;
-            text = tr("These profiles are not linked to the cloud, and their saves are not sent: %1. "
-                      "Use \"Send Now\" to link them.")
-                       .arg(unlinked.join(QStringLiteral(", ")));
+            text =
+                tr("These profiles are not linked to the cloud, and their saves are not sent: %1. "
+                   "Use \"Send Now\" to link them.")
+                    .arg(unlinked.join(QStringLiteral(", ")));
         } else if (state.cloud == CloudStatus::Unavailable) {
             text = tr("Offline. Versions waiting to be sent: %1").arg(waiting);
         } else if (waiting != 0) {
@@ -262,7 +267,8 @@ void Controller::Connect() {
     }
     QMessageBox::information(
         window, tr("Cloud Save Sync"),
-        tr("You are connected. The saves of this computer are being sent.\n\nFrom now on, each save "
+        tr("You are connected. The saves of this computer are being sent.\n\nFrom now on, each "
+           "save "
            "is compared with the cloud when you start its game, then sent whenever the game "
            "saves."));
 }
@@ -293,6 +299,7 @@ bool Controller::AskToPlayAnyway(const QString& text) {
                     window};
     auto* play = box.addButton(tr("Play Anyway"), QMessageBox::AcceptRole);
     box.addButton(QMessageBox::Cancel);
+    Text::NameButtons(box.findChild<QDialogButtonBox*>());
     box.setDefaultButton(play);
     box.exec();
     return box.clickedButton() == play;
@@ -311,12 +318,12 @@ bool Controller::LinkProfiles(bool* out_linked) {
         std::vector<CloudProfile> profiles;
     };
     const auto cancel = [this] { service->CancelQuestions(); };
-    auto listing = RunTask(window, tr("Reading the profiles in the cloud..."), tr("Skip"), cancel,
-                           [this] {
-                               Listing found;
-                               found.status = service->ListCloudProfiles(&found.profiles);
-                               return found;
-                           });
+    auto listing =
+        RunTask(window, tr("Reading the profiles in the cloud..."), tr("Skip"), cancel, [this] {
+            Listing found;
+            found.status = service->ListCloudProfiles(&found.profiles);
+            return found;
+        });
     service->ResumeQuestions();
     if (listing.status != CloudStatus::Success) {
         cloud_skipped = true;
@@ -350,25 +357,27 @@ bool Controller::LinkProfiles(bool* out_linked) {
                                .arg(name, QString::fromStdString(cloud.id.substr(0, 4)));
             }
             choices << tr("None: \"%1\" is a new profile").arg(profile.name);
-            bool ok = false;
-            const auto answer = QInputDialog::getItem(
-                window, tr("Cloud Save Sync"),
+            QInputDialog question{window};
+            question.setWindowTitle(tr("Cloud Save Sync"));
+            question.setCancelButtonText(tr("Skip"));
+            question.setComboBoxItems(choices);
+            question.setTextValue(choices[suggested]);
+            question.setLabelText(
                 tr("Which profile of the cloud matches \"%1\", on this computer?\n"
                    "Their saves will be synchronized together.")
-                    .arg(profile.name),
-                choices, suggested, false, &ok);
-            if (!ok) {
+                    .arg(profile.name));
+            if (question.exec() != QDialog::Accepted) {
                 continue;
             }
-            const auto index = choices.indexOf(answer);
+            const auto index = choices.indexOf(question.textValue());
             if (index >= 0 && index < static_cast<qsizetype>(listing.profiles.size())) {
                 chosen = listing.profiles[static_cast<std::size_t>(index)].id;
             }
         }
         if (chosen) {
             if (service->LinkProfile(profile.id, *chosen) != Status::Success) {
-                return AskToPlayAnyway(tr("The profile \"%1\" could not be linked to the cloud.")
-                                           .arg(profile.name));
+                return AskToPlayAnyway(
+                    tr("The profile \"%1\" could not be linked to the cloud.").arg(profile.name));
             }
             std::erase_if(listing.profiles,
                           [&](const CloudProfile& cloud) { return cloud.id == *chosen; });
@@ -378,15 +387,16 @@ bool Controller::LinkProfiles(bool* out_linked) {
             continue;
         }
         const auto published =
-            RunTask(window, tr("Adding the profile to the cloud..."), tr("Skip"), cancel,
-                    [&] { return service->PublishProfile(profile.id, profile.name.toStdString()); });
+            RunTask(window, tr("Adding the profile to the cloud..."), tr("Skip"), cancel, [&] {
+                return service->PublishProfile(profile.id, profile.name.toStdString());
+            });
         service->ResumeQuestions();
         if (published == CloudStatus::Success) {
             if (out_linked) {
                 *out_linked = true;
             }
         } else if (!AskToPlayAnyway(tr("The profile \"%1\" could not be added to the cloud.\n%2")
-                                 .arg(profile.name, Text::Describe(published)))) {
+                                        .arg(profile.name, Text::Describe(published)))) {
             return false;
         }
     }
@@ -447,6 +457,7 @@ bool Controller::PrepareLaunch(std::uint64_t title) {
             return false;
         }
     }
+    launched_saves = std::move(keys);
     Update();
     return true;
 }
@@ -483,10 +494,11 @@ Controller::Decision Controller::CheckSave(const std::string& save_key) {
     };
     const auto name = Text::Save(*service, save_key);
     if (check.plan.damaged && damage_shown.insert(save_key).second &&
-        !AskToPlayAnyway(tr("Some versions of the save of %1 cannot be read in the cloud, and were "
-                            "ignored. A more recent save may be missing.\n\nIf you play, your progress "
-                            "will be sent as usual.")
-                             .arg(name))) {
+        !AskToPlayAnyway(
+            tr("Some versions of the save of %1 cannot be read in the cloud, and were "
+               "ignored. A more recent save may be missing.\n\nIf you play, your progress "
+               "will be sent as usual.")
+                .arg(name))) {
         damage_shown.erase(save_key);
         return Decision::Cancel;
     }
@@ -502,8 +514,9 @@ Controller::Decision Controller::CheckSave(const std::string& save_key) {
                "Your progress will be sent when the connection is back. If another computer also "
                "made progress, both saves will be kept and you will choose.")));
     case LaunchAction::LocalError:
-        return continue_or_cancel(AskToPlayAnyway(
-            tr("The save of %1 could not be checked.\n%2").arg(name, Text::Describe(check.plan.error))));
+        return continue_or_cancel(
+            AskToPlayAnyway(tr("The save of %1 could not be checked.\n%2")
+                                .arg(name, Text::Describe(check.plan.error))));
     default:
         break;
     }
@@ -535,17 +548,39 @@ Controller::Decision Controller::CheckSave(const std::string& save_key) {
         tr("The save of %1 was not replaced.\n%2").arg(name, Text::Describe(result))));
 }
 
+void Controller::RecordLaunchedSaves() {
+    const auto keys = std::exchange(launched_saves, {});
+    const auto manager = service->GetManager();
+    if (!manager || keys.empty()) {
+        return;
+    }
+    RunTask(
+        window, tr("Reading the saves of this computer..."), {}, [] {},
+        [&] {
+            for (const auto& key : keys) {
+                if (const auto id = service->ReadSaveKey(key)) {
+                    // Failures are part of the state.
+                    static_cast<void>(manager->RecordSave(
+                        key, ::Service::FileSystem::GetSyncedSavePath(*QtCommon::vfs, *id)));
+                }
+            }
+            return true;
+        });
+}
+
 void Controller::OnGameStopped() {
     if (!IsEnabled()) {
         return;
     }
+    RecordLaunchedSaves();
     Update();
     const auto unlinked = service->TakeUnlinkedProfiles();
     if (!unlinked.empty()) {
-        QMessageBox::warning(window, tr("Cloud Save Sync"),
-                             tr("The game used a profile that is not linked to the cloud. This "
-                                "progress is only on this computer for now: it will be sent the next "
-                                "time you start the game."));
+        QMessageBox::warning(
+            window, tr("Cloud Save Sync"),
+            tr("The game used a profile that is not linked to the cloud. This "
+               "progress is only on this computer for now: it will be sent the next "
+               "time you start the game."));
     }
     const auto manager = service->GetManager();
     const auto state = manager ? manager->GetState() : SyncState{};
@@ -581,9 +616,9 @@ void Controller::WaitBeforeClosing() {
             stuck_since.reset();
         } else if (const auto now = std::chrono::steady_clock::now(); !stuck_since) {
             stuck_since = now;
-            progress.setLabelText(
-                tr("Your last progress is only on this computer: it could not be sent.\nEden will try "
-                   "again the next time you open it."));
+            progress.setLabelText(tr(
+                "Your last progress is only on this computer: it could not be sent.\nEden will try "
+                "again the next time you open it."));
         } else if (now - *stuck_since > Patience) {
             loop.quit();
         }

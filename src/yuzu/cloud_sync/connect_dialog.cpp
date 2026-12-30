@@ -118,8 +118,8 @@ QWidget* ConnectDialog::MakeKeyPage() {
     form->addRow(tr("keyID:"), key_id);
     form->addRow(tr("applicationKey:"), key_secret);
     layout->addLayout(form);
-    layout->addWidget(MakeText(
-        tr("Eden stores them encrypted: only your Windows account can read them.")));
+    layout->addWidget(
+        MakeText(tr("Eden stores them encrypted: only your Windows account can read them.")));
     layout->addStretch();
     return page;
 }
@@ -127,11 +127,11 @@ QWidget* ConnectDialog::MakeKeyPage() {
 QWidget* ConnectDialog::MakeSignInPage() {
     auto* page = new QWidget;
     auto* layout = new QVBoxLayout(page);
-    layout->addWidget(MakeText(
-        tr("<h3>Sign in to OneDrive</h3>Your browser will open the page of Microsoft. Your password "
-           "is typed there: Eden never sees it.<br><br>You can take this access back at any time "
-           "from <a href=\"https://account.live.com/consent/Manage\">your Microsoft "
-           "account</a>.")));
+    layout->addWidget(MakeText(tr(
+        "<h3>Sign in to OneDrive</h3>Your browser will open the page of Microsoft. Your password "
+        "is typed there: Eden never sees it.<br><br>You can take this access back at any time "
+        "from <a href=\"https://account.live.com/consent/Manage\">your Microsoft "
+        "account</a>.")));
     layout->addStretch();
     return page;
 }
@@ -203,8 +203,8 @@ QWidget* ConnectDialog::MakePasswordPage() {
     layout->addWidget(understood);
     layout->addStretch();
     connect(encrypt, &QCheckBox::toggled, this, [this](bool checked) {
-        for (QWidget* widget : std::initializer_list<QWidget*>{password, password_again,
-                                                               understood}) {
+        for (QWidget* widget :
+             std::initializer_list<QWidget*>{password, password_again, understood}) {
             widget->setEnabled(checked);
         }
     });
@@ -232,9 +232,12 @@ void ConnectDialog::ShowPage(Page page) {
         password_form->setRowVisible(password_again, creating);
         password_text->setText(
             creating
-                ? tr("<h3>Encryption</h3>Encrypted saves cannot be read by anyone else, not even by "
-                     "the cloud service.<br><br><b>If you lose this password, the saves kept in the "
-                     "cloud are lost too.</b> Nobody can recover it. The saves on this computer are "
+                ? tr("<h3>Encryption</h3>Encrypted saves cannot be read by anyone else, not even "
+                     "by "
+                     "the cloud service.<br><br><b>If you lose this password, the saves kept in "
+                     "the "
+                     "cloud are lost too.</b> Nobody can recover it. The saves on this computer "
+                     "are "
                      "never encrypted.")
                 : tr("<h3>Protected folder</h3>Enter the password chosen when this Eden folder was "
                      "created."));
@@ -308,23 +311,23 @@ void ConnectDialog::SignIn() {
         CloudStatus status{CloudStatus::Rejected};
         std::string token;
     };
-    const auto answer = RunTask(
-        this, tr("Waiting for you to sign in, in your browser..."), tr("Cancel"), cancel,
-        [&]() -> Answer {
-            while (const auto target = listener->Wait(stop.get_token(), message)) {
-                if (const auto code = ReadOneDriveAnswer(*login, *target)) {
-                    Answer signed_in;
-                    signed_in.status =
-                        FinishOneDriveLogin(*transport, *login, *code, &signed_in.token);
-                    return signed_in;
-                }
-                // Browsers also ask for an icon.
-                if (target->contains("error=")) {
-                    break;
-                }
-            }
-            return {.refused = true};
-        });
+    const auto answer =
+        RunTask(this, tr("Waiting for you to sign in, in your browser..."), tr("Cancel"), cancel,
+                [&]() -> Answer {
+                    while (const auto target = listener->Wait(stop.get_token(), message)) {
+                        if (const auto code = ReadOneDriveAnswer(*login, *target)) {
+                            Answer signed_in;
+                            signed_in.status =
+                                FinishOneDriveLogin(*transport, *login, *code, &signed_in.token);
+                            return signed_in;
+                        }
+                        // Browsers also ask for an icon.
+                        if (target->contains("error=")) {
+                            break;
+                        }
+                    }
+                    return {.refused = true};
+                });
     transport->Resume();
     activateWindow();
     if (stop.stop_requested()) {
@@ -356,14 +359,19 @@ bool ConnectDialog::Browse() {
         std::vector<CloudDirectory> directories;
     };
     auto listing = RunTask(
-        this, tr("Reading your folders..."), tr("Cancel"), [this] { transport->Cancel(); }, [this] {
+        this, tr("Reading your folders..."), tr("Cancel"), [this] { transport->Cancel(); },
+        [this] {
             Listing found;
             found.status = browser->ListDirectories(path.back().id, &found.directories);
             return found;
         });
     transport->Resume();
     if (listing.status != CloudStatus::Success) {
-        Fail(Text::Describe(listing.status));
+        const bool wrong_key =
+            listing.status == CloudStatus::Rejected && pages->currentIndex() == KeyPage;
+        Fail(wrong_key ? tr("Backblaze refused this key. Check both values, and that the key gives "
+                            "the access described here.")
+                       : Text::Describe(listing.status));
         return false;
     }
     shown = std::move(listing.directories);
@@ -419,11 +427,14 @@ void ConnectDialog::UseFolder(const CloudDirectory& directory) {
 }
 
 void ConnectDialog::CreateFolder() {
-    bool ok = false;
-    const auto name = QInputDialog::getText(this, windowTitle(), tr("Name of the new folder:"),
-                                            QLineEdit::Normal, QStringLiteral("Eden Saves"), &ok)
-                          .trimmed();
-    if (!ok || name.isEmpty()) {
+    QInputDialog question{this};
+    question.setWindowTitle(windowTitle());
+    question.setCancelButtonText(tr("Cancel"));
+    question.setLabelText(tr("Name of the new folder:"));
+    question.setTextValue(QStringLiteral("Eden Saves"));
+    const bool accepted = question.exec() == QDialog::Accepted;
+    const auto name = question.textValue().trimmed();
+    if (!accepted || name.isEmpty()) {
         return;
     }
     struct Created {
@@ -432,14 +443,14 @@ void ConnectDialog::CreateFolder() {
         FolderStatus existing{};
     };
     const auto created = RunTask(
-        this, tr("Creating the folder..."), tr("Cancel"), [this] { transport->Cancel(); }, [&] {
+        this, tr("Creating the folder..."), tr("Cancel"), [this] { transport->Cancel(); },
+        [&] {
             Created made;
             made.status =
                 browser->CreateDirectory(path.back().id, name.toStdString(), &made.directory);
             if (made.status == CloudStatus::Success) {
                 FolderInfo info;
-                made.existing =
-                    OpenFolder(*MakeProvider(made.directory.id), std::nullopt, &info);
+                made.existing = OpenFolder(*MakeProvider(made.directory.id), std::nullopt, &info);
             }
             return made;
         });

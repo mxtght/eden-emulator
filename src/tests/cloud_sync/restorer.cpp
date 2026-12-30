@@ -20,9 +20,7 @@ namespace fs = std::filesystem;
 namespace {
 
 RestoreRequest RequestFor(const TemporarySave& save, const Hash& version) {
-    return {.save_key = std::string{SaveKey},
-            .version = version,
-            .save_directory = save.Save()};
+    return {.save_key = std::string{SaveKey}, .version = version, .save_directory = save.Save()};
 }
 
 } // Anonymous namespace
@@ -219,4 +217,38 @@ TEST_CASE("CloudSync: going back is not a conflict", "[cloud_sync][cloud_perte]"
     REQUIRE(store.ListHeads(SaveKey) == std::vector{next});
     const auto load = [&store](const Hash& id) { return store.LoadVersion(SaveKey, id); };
     REQUIRE(Compare(bad, next, load) == Relation::RemoteNewer);
+}
+
+TEST_CASE("CloudSync: paths longer than Windows usually allows", "[cloud_sync][cloud_perte]") {
+    TemporarySave save;
+    // Enough to pass 260 characters everywhere: in the save, the store and the work directory.
+    const std::string deep = std::string(90, 'd') + "/" + std::string(90, 'e');
+    const auto root = LongPath(save.StoreRoot().parent_path() / "long");
+    const auto directory = root / Utf8ToPath(deep) / "save";
+    REQUIRE(WriteFileAtomic(directory / Utf8ToPath("slot/" + std::string(80, 'f')), "progress") ==
+            Status::Success);
+
+    // As the emulator gives them: without anything special, and with mixed separators.
+    const auto plain = [](const fs::path& path) {
+        auto text = PathToUtf8(path);
+        return fs::path{text.starts_with("//?/") ? text.substr(4) : text};
+    };
+    VersionStore store{plain(root / Utf8ToPath(deep) / "store"), std::string(32, 'c')};
+    Hash id;
+    REQUIRE(TakeSnapshot(store, plain(directory), TemporarySave::Request(), &id) ==
+            Status::Success);
+    REQUIRE(store.AddReceipt(SaveKey, id) == Status::Success);
+    REQUIRE(store.VerifyVersion(SaveKey, id) == Status::Success);
+
+    Contents before;
+    REQUIRE(ReadContents(plain(directory), &before) == Status::Success);
+    fs::remove_all(directory);
+    Restorer restorer{store, plain(root / Utf8ToPath(deep) / "work")};
+    REQUIRE(restorer.Restore({.save_key = std::string{SaveKey},
+                              .version = id,
+                              .save_directory = plain(directory)}) == Status::Success);
+    Contents after;
+    REQUIRE(ReadContents(plain(directory), &after) == Status::Success);
+    REQUIRE(after == before);
+    fs::remove_all(root);
 }

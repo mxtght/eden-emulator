@@ -59,8 +59,9 @@ LaunchDialog::LaunchDialog(QWidget* parent, CloudSync::Service& service, SyncMan
         if (plan.local) {
             add_text(tr("On this computer: %1").arg(describe(*plan.local)));
         }
-        add_text(tr("Using the save of the cloud replaces the one on this computer. If you may need "
-                    "it later, download a copy first."));
+        add_text(
+            tr("Using the save of the cloud replaces the one on this computer. If you may need "
+               "it later, download a copy first."));
         add_copy_button();
         add_button(tr("Use the Save of the Cloud"), [this, version] {
             choice = Choice{version, {}};
@@ -68,7 +69,7 @@ LaunchDialog::LaunchDialog(QWidget* parent, CloudSync::Service& service, SyncMan
         })->setDefault(true);
         add_button(tr("Keep the Save of This Computer"), [this, plan] {
             if (plan.local) {
-                const auto answer = QMessageBox::question(
+                const auto answer = Text::Ask(
                     this, windowTitle(),
                     tr("Also make the save of this computer the current one in the cloud?\n\nYour "
                        "other computers will then use it. The save the cloud has now stays in the "
@@ -99,13 +100,15 @@ LaunchDialog::LaunchDialog(QWidget* parent, CloudSync::Service& service, SyncMan
     }
     default:
         add_text(tr("%1: several computers made progress separately.").arg(name));
-        add_text(tr("Choose the save to play with. The others stay in the history: you can get them "
-                    "back at any time."));
+        add_text(
+            tr("Choose the save to play with. The others stay in the history: you can get them "
+               "back at any time."));
         if (plan.local && !std::ranges::contains(plan.versions, *plan.local)) {
             add_text(tr("On this computer: %1").arg(describe(*plan.local)));
         }
-        add_text(tr("The save of this computer is replaced, unless you choose it. If you may need it "
-                    "later, download a copy first."));
+        add_text(
+            tr("The save of this computer is replaced, unless you choose it. If you may need it "
+               "later, download a copy first."));
         add_copy_button();
         for (const auto& version : plan.versions) {
             auto text = describe(version);

@@ -60,8 +60,7 @@ struct Service::Running {
 };
 
 Service::Service(fs::path root_, fs::path work_root_, TransportFactory transports_)
-    : root{std::move(root_)}, work_root{std::move(work_root_)}, transports{std::move(transports_)} {
-}
+    : root{LongPath(root_)}, work_root{LongPath(work_root_)}, transports{std::move(transports_)} {}
 
 Service::~Service() {
     Stop();
@@ -70,8 +69,8 @@ Service::~Service() {
 Status Service::SaveSettings(const Connection& connection, bool enabled) const {
     std::string links;
     for (const auto& [local, cloud] : profiles) {
-        links += std::format("{}{}:{}", links.empty() ? "" : ",", JsonString(local),
-                             JsonString(cloud));
+        links +=
+            std::format("{}{}:{}", links.empty() ? "" : ",", JsonString(local), JsonString(cloud));
     }
     return WriteFileAtomic(
         root / SettingsFile,
@@ -134,8 +133,8 @@ ServiceStatus Service::Start() {
     const auto key = credentials["key"].String();
     const auto refresh_token = credentials["refresh_token"].String();
     if (!key_id || !key || !refresh_token) {
-        return status = IsPlatformSupported() ? ServiceStatus::ConnectAgain
-                                              : ServiceStatus::Unsupported;
+        return status =
+                   IsPlatformSupported() ? ServiceStatus::ConnectAgain : ServiceStatus::Unsupported;
     }
     Connection connection{
         .kind = *service == KindName(ServiceKind::OneDrive) ? ServiceKind::OneDrive
@@ -213,8 +212,8 @@ ServiceStatus Service::Launch(Connection connection) {
             link->raw = std::make_unique<OneDriveProvider>(*link->transport, next->account,
                                                            next->connection.directory);
         } else {
-            link->raw = std::make_unique<BackblazeProvider>(
-                *link->transport, next->connection.key, next->connection.directory);
+            link->raw = std::make_unique<BackblazeProvider>(*link->transport, next->connection.key,
+                                                            next->connection.directory);
         }
         if (keys) {
             link->encrypted = std::make_unique<EncryptedProvider>(*link->raw, *keys);
@@ -412,8 +411,7 @@ std::optional<SaveId> Service::ReadSaveKey(std::string_view save_key) const {
     const auto owner = save_key.substr(0, separator);
     const auto text = save_key.substr(separator + 1);
     SaveId id;
-    const auto [end, error] =
-        std::from_chars(text.data(), text.data() + text.size(), id.title, 16);
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), id.title, 16);
     if (error != std::errc{} || end != text.data() + text.size()) {
         return std::nullopt;
     }

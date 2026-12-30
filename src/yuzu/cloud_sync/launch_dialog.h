@@ -13,7 +13,8 @@
 
 namespace CloudSyncUi {
 
-/// Asks which version of a save a game should start with. Accepted unless the user gives up playing.
+/// Asks which version of a save a game should start with. Accepted unless the user gives up
+/// playing.
 class LaunchDialog final : public QDialog {
     Q_OBJECT
 

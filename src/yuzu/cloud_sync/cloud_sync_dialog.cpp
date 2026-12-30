@@ -45,6 +45,7 @@ CloudSyncDialog::CloudSyncDialog(QWidget* parent, Controller& controller_)
         actions->addWidget(button);
     }
     auto* close = new QDialogButtonBox(QDialogButtonBox::Close);
+    Text::NameButtons(close);
     auto* layout = new QVBoxLayout(this);
     layout->addWidget(introduction);
     layout->addWidget(state);
@@ -59,18 +60,17 @@ CloudSyncDialog::CloudSyncDialog(QWidget* parent, Controller& controller_)
         controller.Connect();
         Refresh();
     });
-    connect(retry, &QPushButton::clicked, this, [this] {
-        controller.SendEverything();
-    });
+    connect(retry, &QPushButton::clicked, this, [this] { controller.SendEverything(); });
     connect(history, &QPushButton::clicked, this, [this] {
         HistoryDialog dialog{this, controller};
         dialog.exec();
     });
     connect(disconnect_button, &QPushButton::clicked, this, [this] {
-        const auto answer = QMessageBox::question(
+        const auto answer = Text::Ask(
             this, windowTitle(),
             tr("Stop synchronizing on this computer?\n\nYour saves stay on this computer, and the "
-               "cloud keeps what it has. Eden forgets your access."));
+               "cloud keeps what it has. Eden forgets your access."),
+            QMessageBox::Yes | QMessageBox::No);
         if (answer == QMessageBox::Yes) {
             controller.Disconnect();
             Refresh();
@@ -120,14 +120,15 @@ HistoryDialog::HistoryDialog(QWidget* parent, Controller& controller_)
       restore{new QPushButton(tr("Go Back to This Version..."))},
       copy{new QPushButton(tr("Download a Copy..."))} {
     setWindowTitle(tr("Saves and History"));
-    resize(860, 460);
+    resize(1080, 460);
     list->setRootIsDecorated(false);
     list->setHeaderLabels(
         {tr("Date"), tr("Computer"), tr("Size"), tr("Why"), tr("Kept in"), tr("State")});
     auto* columns = new QHBoxLayout;
     columns->addWidget(saves, 1);
-    columns->addWidget(list, 3);
+    columns->addWidget(list, 4);
     auto* close = new QDialogButtonBox(QDialogButtonBox::Close);
+    Text::NameButtons(close);
     close->addButton(copy, QDialogButtonBox::ActionRole);
     close->addButton(restore, QDialogButtonBox::ActionRole);
     auto* layout = new QVBoxLayout(this);
@@ -156,9 +157,9 @@ void HistoryDialog::LoadSaves() {
         [&service] { service.CancelQuestions(); }, [&] { return manager->ListSaves(&found); });
     service.ResumeQuestions();
     if (status != CloudStatus::Success) {
-        QMessageBox::warning(this, windowTitle(),
-                             tr("%1\nOnly what is on this computer is shown.")
-                                 .arg(Text::Describe(status)));
+        QMessageBox::warning(
+            this, windowTitle(),
+            tr("%1\nOnly what is on this computer is shown.").arg(Text::Describe(status)));
     }
     keys = std::move(found);
     const QSignalBlocker blocker{saves};
@@ -187,9 +188,9 @@ void HistoryDialog::LoadVersions() {
         });
     service.ResumeQuestions();
     if (status != CloudStatus::Success) {
-        QMessageBox::warning(this, windowTitle(),
-                             tr("%1\nOnly what is on this computer is shown.")
-                                 .arg(Text::Describe(status)));
+        QMessageBox::warning(
+            this, windowTitle(),
+            tr("%1\nOnly what is on this computer is shown.").arg(Text::Describe(status)));
     }
     if (damaged) {
         QMessageBox::warning(this, windowTitle(),
@@ -245,10 +246,11 @@ void HistoryDialog::Restore() {
     }
     QMessageBox question{
         QMessageBox::Question, windowTitle(),
-            tr("Go back to this version?\n%1\n\nIt replaces the save in use, on all of your "
-               "computers. The save in use stays in the history: you can go back to it too.")
-                .arg(Text::Version(*version, service.GetDevice())),
+        tr("Go back to this version?\n%1\n\nIt replaces the save in use, on all of your "
+           "computers. The save in use stays in the history: you can go back to it too.")
+            .arg(Text::Version(*version, service.GetDevice())),
         QMessageBox::Yes | QMessageBox::No, this};
+    Text::NameButtons(question.findChild<QDialogButtonBox*>());
     // As before any replacement.
     const auto current = std::ranges::find_if(versions, &VersionInfo::current);
     QPushButton* download =

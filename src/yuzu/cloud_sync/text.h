@@ -8,6 +8,8 @@
 #include <string>
 
 #include <QCoreApplication>
+#include <QDialogButtonBox>
+#include <QMessageBox>
 #include <QString>
 
 #include "cloud_sync/service.h"
@@ -26,6 +28,12 @@ public:
     static QString Describe(CloudSync::Origin origin);
     /// The first trouble of the two.
     static QString Describe(const CloudSync::SyncManager::ApplyResult& result);
+
+    /// Eden does not ship the translation of the standard buttons.
+    static void NameButtons(QDialogButtonBox* box);
+    static QMessageBox::StandardButton Ask(QWidget* parent, const QString& title,
+                                           const QString& question,
+                                           QMessageBox::StandardButtons buttons);
 
     static QString Service(CloudSync::ServiceKind kind);
     static QString Date(std::int64_t seconds);

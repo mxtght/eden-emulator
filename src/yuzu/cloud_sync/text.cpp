@@ -5,7 +5,7 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QLocale>
-#include <QMessageBox>
+#include <QPushButton>
 
 #include "core/core.h"
 #include "core/file_sys/control_metadata.h"
@@ -41,8 +41,9 @@ QString Text::Describe(Status status) {
     case Status::NotFound:
         return tr("The save was not found.");
     case Status::Interrupted:
-        return tr("This save is being used, or its last replacement was interrupted. Close the game, "
-                  "then restart Eden.");
+        return tr(
+            "This save is being used, or its last replacement was interrupted. Close the game, "
+            "then restart Eden.");
     }
     return {};
 }
@@ -114,7 +115,7 @@ QString Text::Describe(Origin origin) {
     case Origin::Shutdown:
         return tr("When the game stopped");
     case Origin::Untracked:
-        return tr("Found before the game started");
+        return tr("Found on the computer");
     case Origin::Restore:
         return tr("Chosen by you");
     case Origin::Merge:
@@ -125,6 +126,25 @@ QString Text::Describe(Origin origin) {
 
 QString Text::Describe(const SyncManager::ApplyResult& result) {
     return result.cloud != CloudStatus::Success ? Describe(result.cloud) : Describe(result.local);
+}
+
+void Text::NameButtons(QDialogButtonBox* box) {
+    for (const auto& [kind, name] :
+         {std::pair{QDialogButtonBox::Yes, tr("Yes")}, std::pair{QDialogButtonBox::No, tr("No")},
+          std::pair{QDialogButtonBox::Cancel, tr("Cancel")},
+          std::pair{QDialogButtonBox::Close, tr("Close")}}) {
+        if (auto* button = box->button(kind)) {
+            button->setText(name);
+        }
+    }
+}
+
+QMessageBox::StandardButton Text::Ask(QWidget* parent, const QString& title,
+                                      const QString& question,
+                                      QMessageBox::StandardButtons buttons) {
+    QMessageBox box{QMessageBox::Question, title, question, buttons, parent};
+    NameButtons(box.findChild<QDialogButtonBox*>());
+    return static_cast<QMessageBox::StandardButton>(box.exec());
 }
 
 QString Text::Service(ServiceKind kind) {
@@ -162,14 +182,13 @@ QString Text::Save(CloudSync::Service& service, const std::string& save_key) {
         return name;
     }
     ::Service::Account::ProfileBase profile{};
-    if (!QtCommon::system->GetProfileManager().GetProfileBase(Common::UUID{id->profile},
-                                                              profile)) {
+    if (!QtCommon::system->GetProfileManager().GetProfileBase(Common::UUID{id->profile}, profile)) {
         return name;
     }
     return tr("%1 (%2)", "game (profile)")
-        .arg(name, QString::fromStdString(Common::StringFromFixedZeroTerminatedBuffer(
-                       reinterpret_cast<const char*>(profile.username.data()),
-                       profile.username.size())));
+        .arg(name,
+             QString::fromStdString(Common::StringFromFixedZeroTerminatedBuffer(
+                 reinterpret_cast<const char*>(profile.username.data()), profile.username.size())));
 }
 
 void SaveCopy(QWidget* parent, CloudSync::Service& service, SyncManager& manager,
@@ -180,12 +199,10 @@ void SaveCopy(QWidget* parent, CloudSync::Service& service, SyncManager& manager
         return;
     }
     // Never over an existing folder.
-    const auto directory =
-        QDir{parent_directory}.filePath(QStringLiteral("eden-save-%1-%2")
-                                            .arg(QString::fromStdString(
-                                                     save_key.substr(save_key.rfind('-') + 1)),
-                                                 QDateTime::currentDateTime().toString(
-                                                     QStringLiteral("yyyyMMdd-HHmmss"))));
+    const auto directory = QDir{parent_directory}.filePath(
+        QStringLiteral("eden-save-%1-%2")
+            .arg(QString::fromStdString(save_key.substr(save_key.rfind('-') + 1)),
+                 QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"))));
     const auto result = RunTask(
         parent, Text::tr("Copying the save..."), Text::tr("Cancel"),
         [&service] { service.CancelQuestions(); },

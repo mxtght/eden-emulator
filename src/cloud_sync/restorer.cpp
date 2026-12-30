@@ -42,9 +42,10 @@ bool Remove(const fs::path& path) {
 } // Anonymous namespace
 
 Restorer::Restorer(VersionStore& store_, fs::path work_root_)
-    : store{store_}, work_root{std::move(work_root_)} {}
+    : store{store_}, work_root{LongPath(work_root_)} {}
 
-Status Restorer::Export(const Version& version, const fs::path& directory) {
+Status Restorer::Export(const Version& version, const fs::path& destination) {
+    const auto directory = LongPath(destination);
     std::error_code ec;
     fs::create_directories(directory, ec);
     for (const auto& path : version.contents.directories) {
@@ -84,7 +85,9 @@ Status Restorer::CheckCurrent(const RestoreRequest& request) {
     return known && known->contents == current ? Status::Success : Status::ChangedDuringCopy;
 }
 
-Status Restorer::Restore(const RestoreRequest& request) {
+Status Restorer::Restore(const RestoreRequest& given) {
+    auto request = given;
+    request.save_directory = LongPath(given.save_directory);
     const auto interrupted = [this](int step) { return before_step && !before_step(step); };
 
     const auto version = store.LoadVersion(request.save_key, request.version);
@@ -115,8 +118,7 @@ Status Restorer::Restore(const RestoreRequest& request) {
     if (interrupted(1)) {
         return Status::Interrupted;
     }
-    const auto journal =
-        std::format("{}\n{}", request.version, PathToUtf8(fs::absolute(request.save_directory)));
+    const auto journal = std::format("{}\n{}", request.version, PathToUtf8(request.save_directory));
     if (const auto status = WriteFileAtomic(paths.journal, journal); status != Status::Success) {
         static_cast<void>(Remove(work));
         return status;
@@ -171,7 +173,8 @@ Status Restorer::RecoverOne(std::string_view save_key, const fs::path& work) {
         return Status::Corrupted;
     }
     const auto id = journal->substr(0, separator);
-    const auto save_directory = Utf8ToPath(std::string_view{*journal}.substr(separator + 1));
+    const auto save_directory =
+        LongPath(Utf8ToPath(std::string_view{*journal}.substr(separator + 1)));
 
     if (Exists(paths.prepared)) {
         if (Exists(save_directory)) {

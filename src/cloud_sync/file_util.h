@@ -30,6 +30,10 @@ struct FileDigest {
 [[nodiscard]] std::string PathToUtf8(const std::filesystem::path& path);
 [[nodiscard]] std::filesystem::path Utf8ToPath(std::string_view text);
 
+/// The same absolute path, in the form that lifts the limit of 260 characters on Windows. Beyond
+/// it, an existing save would look missing. Whatever is appended must use native separators.
+[[nodiscard]] std::filesystem::path LongPath(const std::filesystem::path& path);
+
 /// Accepts only relative, '/'-separated paths that every supported platform can store and that
 /// stay inside their directory. Paths may come from the cloud: they are not trusted.
 [[nodiscard]] bool IsSafeRelativePath(std::string_view path);

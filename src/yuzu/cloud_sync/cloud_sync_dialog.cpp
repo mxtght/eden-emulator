@@ -276,7 +276,8 @@ void HistoryDialog::Restore() {
                              tr("The save was not replaced.\n%1").arg(Text::Describe(recorded)));
         return;
     }
-    if (recorded == Status::Success) {
+    if (recorded != Status::EmptySave) {
+        // Even unchanged: it may have been recorded since the list was loaded.
         LoadVersions();
     }
     QMessageBox question{

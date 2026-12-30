@@ -471,11 +471,12 @@ void ConnectDialog::CreateFolder() {
         },
         &canceled);
     transport->Resume();
-    if (created.status != CloudStatus::Success) {
-        if (canceled) {
-            return;
+    // Some services have nothing to create: the failure then only shows when looking inside.
+    const bool unavailable = created.existing == FolderStatus::Unavailable;
+    if (created.status != CloudStatus::Success || unavailable) {
+        if (!canceled) {
+            Fail(Text::Describe(unavailable ? CloudStatus::Unavailable : created.status));
         }
-        Fail(Text::Describe(created.status));
         return;
     }
     if (created.existing != FolderStatus::NotFound) {

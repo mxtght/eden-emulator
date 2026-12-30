@@ -4,7 +4,7 @@ import re
 import sys
 
 from commun import commit_eden, fusion_en_cours, git, preparer_sorties, refuser
-from personnel import NOREPLY, donnee_personnelle, noms_du_poste
+from personnel import NOREPLY, ListeAbsente, donnee_personnelle, noms_du_poste
 
 TYPES = "feat|fix|docs|refactor|test|chore|perf|build|ci|style|revert"
 SUJET = re.compile(rf"^(?:{TYPES})(?:\([^()\s][^()]*\))?!?: \S.*$")
@@ -80,7 +80,10 @@ def main():
             problemes.append(f"{role} désigne une IA. L'auteur doit être l'identité Git du propriétaire du projet.")
         if not NOREPLY.match(identite.partition("<")[2].partition(">")[0]):
             problemes.append(f"{role} : utiliser l'adresse noreply GitHub (git config user.email), le fork est public.")
-    noms = noms_du_poste()
+    try:
+        noms = noms_du_poste()
+    except ListeAbsente as erreur:
+        refuser("commit-msg", [str(erreur)])
     for numero, ligne in enumerate(message.splitlines(), 1):
         nature = donnee_personnelle(ligne, noms)
         if nature:

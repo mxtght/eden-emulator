@@ -44,6 +44,17 @@ REFUSEES = (
     ("PowerShell", "$env:GIT_CONFIG_KEY_0='core.hooksPath'; git commit -m x"),
     ("PowerShell", "Remove-Item -Recurse .\\.claude\\hooks"),
     ("PowerShell", "powershell -EncodedCommand AAAA"),
+    ("Bash", "echo `git commit -n -m x`"),
+    ("Bash", "rm -rf Artefact/sauvegardes-eden"),
+    ("Bash", 'rm "C:/projet/Artefact/sauvegardes-eden/2026.zip"'),
+    ("Bash", "cd Artefact/sauvegardes-eden && rm -rf 2026"),
+    ("Bash", "rm -rf Artefact/*"),
+    ("Bash", "echo x > Artefact/sauvegardes-eden/2026/main"),
+    ("Bash", "cp faux Artefact/sauvegardes-eden/2026/main"),
+    ("Bash", "find Artefact/sauvegardes-eden -type f -delete"),
+    ("Bash", "git clean -fdx"),
+    ("PowerShell", "Remove-Item -Recurse -Force 'Artefact\\sauvegardes-eden'"),
+    ("PowerShell", "Move-Item Artefact\\sauvegardes-eden ailleurs"),
 )
 ACCEPTEES = (
     ("Bash", MESSAGE),
@@ -61,6 +72,8 @@ ACCEPTEES = (
     ("Bash", "rm -rf .claude/worktrees/ancien"),
     ("Bash", "for f in a b; do echo \"${f}\" $((1+2)); done"),
     ("Monitor", "tail -f journal.log"),
+    ("Bash", "ls -la Artefact/sauvegardes-eden; cp -r Artefact/sauvegardes-eden/2026 copie"),
+    ("Bash", "rm -rf Artefact/tests/essai; git clean -fdxn; git clean -fd"),
     ("PowerShell", "git commit -m @'\nfix: refuser --no-verify\n\nL'option -n est \"refusée\".\n'@"),
     ("PowerShell", "Get-ChildItem 'C:\\dossier\\' | Where-Object { $_.Name -eq \"git\" }"),
 )
@@ -118,6 +131,7 @@ class HooksClaude(DepotJetable):
             ("/projet/.git/hooks/pre-commit", "x", 2),
             (reglages, '{"disableAllHooks": true}', 2),
             (reglages, '{"autoMemoryEnabled": false}', 0),
+            ("C:\\projet\\Artefact\\sauvegardes-eden\\2026\\main", "x", 2),
             ("C:\\projet\\code.py", "core.hooksPath --no-verify", 0),
         ):
             with self.subTest(chemin=chemin, texte=texte):

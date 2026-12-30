@@ -64,13 +64,13 @@ Le code va dans `src/cloud_sync/`, bibliothèque séparée qui dépend de `commo
 
 | État local | Cloud | Action |
 | --- | --- | --- |
-| Identique à la dernière version connue | En avance | Copie locale, puis récupération |
+| Identique à la dernière version connue | En avance | L'utilisateur choisit ; téléchargement de la version locale proposé avant remplacement |
 | Modifié hors suivi | Inchangé | Nouvelle version locale, puis envoi |
 | Modifié hors suivi | En avance | Conflit : l'utilisateur choisit |
 | Absent ou vide | Présent | Restauration proposée |
 | Peu importe | Injoignable | Avertissement, puis jeu possible hors ligne |
 
-**Remplacement d'un dossier.** Version de secours enregistrée, nouveau dossier préparé et vérifié à côté, puis deux renommages notés dans un journal. Au démarrage suivant, un journal incomplet est terminé ou annulé. Aucun remplacement pendant que le jeu tourne.
+**Remplacement d'un dossier.** Seulement après accord de l'utilisateur. Nouveau dossier préparé et vérifié à côté, puis deux renommages notés dans un journal. L'ancien dossier est retiré une fois le nouveau vérifié en place ; aucune copie de sécurité n'est gardée. Au démarrage suivant, un journal incomplet est terminé ou annulé. Aucun remplacement pendant que le jeu tourne.
 
 **Deux Eden ouverts sur le même dossier** : un verrou sur le stockage local ; le second n'a pas la synchronisation et l'affiche.
 
@@ -147,7 +147,7 @@ Réponses du 30 décembre 2026. La reformulation attend sa confirmation ; aucun 
 | Chiffrement | Au choix de l'utilisateur, comme les sauvegardes WhatsApp |
 | Données locales | Même dossier que l'Eden officiel, après mise à l'abri des sauvegardes du propriétaire |
 | Cloud injoignable | Prévenir et laisser jouer |
-| Cloud plus récent, sans conflit | L'utilisateur choisit. Avant remplacement, Eden propose de télécharger la sauvegarde la moins récente |
+| Cloud plus récent, sans conflit | L'utilisateur choisit. Avant remplacement, Eden propose de télécharger la sauvegarde la moins récente. S'il refuse, elle est remplacée sans copie de sécurité |
 | Sauvegarde locale gardée alors que le cloud est plus récent | Eden propose de mettre le cloud à jour avec la version locale ; l'utilisateur accepte ou refuse. Dans les deux cas, l'ancienne version du cloud reste dans l'historique |
 | Emplacement local | Inchangé : même dossier et même format que l'Eden officiel |
 | Mises à jour d'Eden | `master` suit Eden, puis est fusionnée dans `cloud-sync-dev` ; la fonction doit continuer de marcher |
@@ -157,7 +157,7 @@ Réponses du 30 décembre 2026. La reformulation attend sa confirmation ; aucun 
 
 - **Droits : décidé.** Emplacement libre, donc accès à tous les fichiers du OneDrive (`Files.ReadWrite`), annoncé clairement à la connexion. Le droit limité (`Files.ReadWrite.AppFolder`) impose un dossier dans « Applications » et ne vaut que pour les comptes personnels.
 - **Inscription.** Eden doit être inscrit une fois auprès de Microsoft, dans un annuaire Entra. L'obtention d'un annuaire peut demander une carte bancaire (témoignages, non confirmé). Les utilisateurs n'ont rien à inscrire.
-- **Copie de sécurité automatique** avant tout remplacement local, même si l'utilisateur refuse le téléchargement : recommandée, réponse attendue.
+- **Vie privée du propriétaire.** Inscrire l'application avec un annuaire au nom neutre et sans adresse professionnelle ; vérifier l'écran de consentement avec un autre compte avant toute diffusion.
 - **Effacement.** Eden n'efface rien, mais OneDrive n'a pas de verrou équivalent à B2. La corbeille d'un compte personnel garde les fichiers 30 jours.
 
 Sources : [droits OneDrive](https://learn.microsoft.com/en-us/onedrive/developer/rest-api/concepts/permissions_reference?view=odsp-graph-online), [dossier d'application](https://learn.microsoft.com/en-us/onedrive/developer/rest-api/concepts/special-folders-appfolder?view=odsp-graph-online), [inscription](https://learn.microsoft.com/en-ca/entra/identity-platform/reference-breaking-changes), [corbeille](https://support.microsoft.com/en-us/onedrive/restore-your-onedrive-files).

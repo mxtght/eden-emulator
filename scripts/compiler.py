@@ -22,6 +22,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from validation import Refus, dossier_principal
+from vie_privee import ListeAbsente, binaire_personnel, noms_du_poste
 
 RACINE = Path(__file__).resolve().parents[1]
 BUILD = RACINE / "build"
@@ -58,7 +59,30 @@ def preparer_environnement(principal):
     dossiers.append(Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "LLVM" / "bin")
     nom = next(c for c in env if c.upper() == "PATH")
     env[nom] = os.pathsep.join([*(str(d) for d in dossiers if d.is_dir()), env[nom]])
+    if os.name == "nt":
+        masquer_chemins(env, principal)
     return env
+
+
+def masquer_chemins(env, principal):
+    """Les programmes contiennent les chemins des sources, donc le nom de session : les remplacer."""
+    prefixes = []
+    # clang applique la dernière règle qui convient : du chemin le plus général au plus précis.
+    for dossier, nom in ((Path.home(), "home"), (principal, "eden"), (RACINE, "eden")):
+        prefixes += [f'"/clang:-ffile-prefix-map={forme}={nom}"' for forme in (str(dossier), dossier.as_posix())]
+    for variable in ("CFLAGS", "CXXFLAGS"):
+        env[variable] = " ".join([env.get(variable, ""), *prefixes]).strip()
+    env["LDFLAGS"] = " ".join([env.get("LDFLAGS", ""), "/PDBALTPATH:%_PDB%"]).strip()
+
+
+def verifier_confidentialite():
+    """Refuse un programme qui contient une donnée personnelle : le verrou de validation refuse alors le commit."""
+    noms = noms_du_poste(RACINE)
+    fautifs = [f.name for f in sorted((BUILD / "bin").glob("*")) if f.suffix.lower() in (".exe", ".dll")
+               and binaire_personnel(f.read_bytes(), noms)]
+    if fautifs:
+        print(f"REFUSÉ : {', '.join(fautifs)} contient une donnée personnelle. Relancer avec --reconfigurer.")
+    return 1 if fautifs else 0
 
 
 def trouver(nom, env):
@@ -99,7 +123,8 @@ def compiler(env, cible, reconfigurer):
     cmake = trouver("cmake", env)
     trouver("ninja", env)
     if reconfigurer or not (BUILD / "build.ninja").is_file():
-        code = lancer([cmake, "-S", ".", "-B", "build", *OPTIONS], env)
+        # --fresh : sans lui, CMake garde les anciens outils et les anciennes options de compilation.
+        code = lancer([cmake, "--fresh", "-S", ".", "-B", "build", *OPTIONS], env)
         if code:
             return code
     taches = str(max(2, (os.cpu_count() or 4) * 4 // 5))
@@ -160,6 +185,8 @@ def main():
     if os.name == "nt" or choix.tests:
         isoler_donnees()
     code = compiler(env, choix.cible, choix.reconfigurer)
+    if code == 0 and os.name == "nt":
+        code = verifier_confidentialite()
     resultats = {"compilation": "réussie" if code == 0 else "échouée", "suites": []}
     if code == 0 and choix.tests:
         filtre = ESSAIS[choix.essai] if choix.essai else choix.filtre
@@ -177,5 +204,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (Refus, OSError, subprocess.SubprocessError) as erreur:
+    except (Refus, ListeAbsente, OSError, subprocess.SubprocessError) as erreur:
         sys.exit(f"ERREUR : {erreur}")

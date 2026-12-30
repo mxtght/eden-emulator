@@ -11,6 +11,7 @@
 | Nom | Fichier | Usage | Service | Régénération | Copie |
 | --- | --- | --- | --- | --- | --- |
 | Clé des rapports de validation | `validation.key` | Sceller les rapports d'`Artefact/validations/` | Aucun (local) | Automatique : `scripts/valider.py` la recrée ; les anciens rapports deviennent invalides | - |
+| Données personnelles à protéger | `donnees-personnelles.txt` | Termes refusés dans tout ce qui est publié, un par ligne | Aucun (local) | Manuelle : noms, e-mails et entreprise du propriétaire | - |
 
 ## Exception : connexion GitHub
 

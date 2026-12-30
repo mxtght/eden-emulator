@@ -17,6 +17,7 @@ BON = ("NIGHTLY_BUILD:BOOL=ON\nYUZU_STATIC_BUILD:BOOL=ON\nENABLE_UPDATE_CHECKER:
 class Zip(unittest.TestCase):
     def test_options(self):
         creer_zip.verifier_options(BON)
+        creer_zip.verifier_options(BON.replace("STATIC_BUILD:BOOL", "STATIC_BUILD:UNINITIALIZED"))
         for ancien, nouveau in (("NIGHTLY_BUILD:BOOL=ON", "NIGHTLY_BUILD:BOOL=OFF"), ("ENABLE_UPDATE_CHECKER:BOOL=OFF", "ENABLE_UPDATE_CHECKER:BOOL=ON"),
                                 ("YUZU_STATIC_BUILD:BOOL=ON\n", ""), ("CXX_FLAGS:STRING=-march=x86-64-v3", "CXX_FLAGS:STRING=-march=native"),
                                 ("C_FLAGS:STRING=-march=x86-64-v3 -f", "C_FLAGS:STRING=-march=x86-64-v3 -march=znver4 -f"),

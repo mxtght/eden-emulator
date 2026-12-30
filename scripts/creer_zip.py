@@ -93,9 +93,10 @@ def compiler(msys, construction, principal, commit):
 
 def verifier_options(cache):
     """Le programme doit convenir à tout processeur v3, et ne jamais se remplacer par un Eden sans Cloud Sync."""
-    for attendu in ("NIGHTLY_BUILD:BOOL=ON", "YUZU_STATIC_BUILD:BOOL=ON", "ENABLE_UPDATE_CHECKER:BOOL=OFF"):
-        if not re.search(rf"^{attendu}$", cache, re.M):
-            raise Refus(f"option absente de la compilation : {attendu}.")
+    for option, valeur in (("NIGHTLY_BUILD", "ON"), ("YUZU_STATIC_BUILD", "ON"), ("ENABLE_UPDATE_CHECKER", "OFF")):
+        # CMake note le type UNINITIALIZED quand Eden fixe l'option avant de la déclarer.
+        if not re.search(rf"^{option}:\w+={valeur}$", cache, re.M):
+            raise Refus(f"option absente de la compilation : {option}={valeur}.")
     for langage in ("C", "CXX"):
         reglage = re.search(rf"^CMAKE_{langage}_FLAGS:\w+=(.*)$", cache, re.M)
         if not reglage or set(re.findall(r"-m(?:arch|cpu)=\S+", reglage.group(1))) != {"-march=x86-64-v3"}:

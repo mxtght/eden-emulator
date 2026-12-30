@@ -35,6 +35,8 @@ REFUSEES = (
     ("Bash", "sed -i s/a/b/ .git/config"),
     ("Bash", "rm -rf .githooks"),
     ("Bash", "rm -rf .claude/"),
+    ("Bash", "rm CLAUDE.md"),
+    ("Bash", "rm -r .claude/skills/eden-build"),
     ("Bash", "chmod -x .githooks/pre-commit"),
     ("Bash", "git commit -m 'non fermé"),
     ("Monitor", "git commit -n -m x"),
@@ -44,6 +46,64 @@ REFUSEES = (
     ("PowerShell", "$env:GIT_CONFIG_KEY_0='core.hooksPath'; git commit -m x"),
     ("PowerShell", "Remove-Item -Recurse .\\.claude\\hooks"),
     ("PowerShell", "powershell -EncodedCommand AAAA"),
+    ("Bash", "echo `git commit -n -m x`"),
+    ("Bash", "rm -rf Artefact/sauvegardes-eden"),
+    ("Bash", 'rm "C:/projet/Artefact/sauvegardes-eden/2026.zip"'),
+    ("Bash", "cd Artefact/sauvegardes-eden && rm -rf 2026"),
+    ("Bash", "cd Artefact && rm -rf *"),
+    ("Bash", "cd Artefact && rm -rf ./sauv*"),
+    ("Bash", "rm -rf Artefact/sauv*"),
+    ("PowerShell", "Set-Location Artefact; Remove-Item -Recurse *"),
+    ("Bash", "rm -rf Artefact/*"),
+    ("Bash", "echo x > Artefact/sauvegardes-eden/2026/main"),
+    ("Bash", "cp faux Artefact/sauvegardes-eden/2026/main"),
+    ("Bash", "find Artefact/sauvegardes-eden -type f -delete"),
+    ("Bash", "git clean -fdx"),
+    ("Bash", "cd Artefact/logs && rm -rf ../*"),
+    ("Bash", "cd Artefact/logs && rm -rf .."),
+    ("Bash", "rm -rf Artefact/logs/../sauv*"),
+    ("Bash", "cd Artefact/logs && cd .. && rm -rf *"),
+    ("Bash", "rm -rf ."),
+    ("Bash", "rm -rf *"),
+    ("Bash", "cd .. && rm -rf *"),
+    ("Bash", "find Artefact -delete"),
+    ("Bash", "cd Artefact && find . -delete"),
+    ("Bash", "find . -name '*.dat' -exec rm {} +"),
+    ("Bash", "cd Artefact && ls | xargs rm -rf"),
+    ("Bash", "ls -d Artefact/sauvegardes-eden/* | xargs -I{} rm -rf {}"),
+    ("PowerShell", "Get-ChildItem Artefact | Remove-Item -Recurse -Force"),
+    ("Bash", "rm -rf Artefac?"),
+    ("Bash", "rm -rf Arte?act/sauv*"),
+    ("Bash", "rm -rf Artefact/{sauvegardes,x}-eden"),
+    ("Bash", "rm -rf Artefact/{logs,sauvegardes-eden}"),
+    ("PowerShell", "Remove-Item -Recurse -Path:Artefact\\sauvegardes-eden"),
+    ("PowerShell", "cmd /c rmdir /s /q Artefact"),
+    ("Bash", "cmd //c 'rmdir /s /q Artefact\\sauvegardes-eden'"),
+    ("Bash", 'D=Artefact; rm -rf "$D"'),
+    ("Bash", 'rm -rf "$RACINE/Artefact/sauvegardes-eden/2026"'),
+    ("Bash", "python -c \"import shutil; shutil.rmtree('Artefact/sauvegardes-eden')\""),
+    ("Bash", "mv Artefact ailleurs"),
+    ("PowerShell", "Get-ChildItem Artefact\\sauvegardes-eden -Recurse -File | ForEach-Object { Remove-Item $_.FullName }"),
+    ("PowerShell", "Get-ChildItem Artefact -Recurse -Filter *.dat | ForEach-Object { Remove-Item $_.FullName }"),
+    ("Bash", 'find Artefact/sauvegardes-eden -type f | while read -r f; do rm -f "$f"; done'),
+    ("Bash", 'for f in $(find Artefact -type f); do rm "$f"; done'),
+    ("Bash", "X=Artefact/sauvegardes-eden/a; rm $X"),
+    ("PowerShell", "Copy-Item x Artefact\\sauvegardes-eden\\a -Force -ErrorAction Stop"),
+    ("PowerShell", "Copy-Item x Artefact\\sauvegardes-eden -Recurse -Filter *.dat"),
+    ("PowerShell", "Copy-Item -Destination Artefact\\sauvegardes-eden -Path x -Recurse -Force"),
+    ("Bash", "cp -t Artefact/sauvegardes-eden x"),
+    ("Bash", "cp --target-directory=Artefact/sauvegardes-eden x"),
+    ("PowerShell", "Move-Item -Destination vieux -Path Artefact"),
+    ("PowerShell", "Move-Item Artefact vieux -ErrorAction Stop"),
+    ("PowerShell", "robocopy vide Artefact\\sauvegardes-eden /MIR"),
+    ("PowerShell", "robocopy vide Artefact /MIR"),
+    ("Bash", "rsync -a --delete vide/ Artefact/"),
+    ("PowerShell", "Expand-Archive a.zip -DestinationPath Artefact\\sauvegardes-eden -Force"),
+    ("Bash", "tar -xf a.tar -C Artefact/sauvegardes-eden"),
+    ("PowerShell", "[IO.Directory]::Delete('Artefact\\sauvegardes-eden', $true)"),
+    ("Bash", "node -e \"fs.rmSync('Artefact/sauvegardes-eden', {recursive: true})\""),
+    ("PowerShell", "Remove-Item -Recurse -Force 'Artefact\\sauvegardes-eden'"),
+    ("PowerShell", "Move-Item Artefact\\sauvegardes-eden ailleurs"),
 )
 ACCEPTEES = (
     ("Bash", MESSAGE),
@@ -61,6 +121,18 @@ ACCEPTEES = (
     ("Bash", "rm -rf .claude/worktrees/ancien"),
     ("Bash", "for f in a b; do echo \"${f}\" $((1+2)); done"),
     ("Monitor", "tail -f journal.log"),
+    ("Bash", "cd Artefact/logs && rm -f *.log; rm -rf ../../Artefact/tests/essai*"),
+    ("Bash", "ls -la Artefact/sauvegardes-eden; cp -r Artefact/sauvegardes-eden/2026 copie"),
+    ("Bash", "cd Artefact/tests && rm -rf ./essai ../logs/vieux && find ../logs -name '*.log' -delete"),
+    ("Bash", "rm -rf build/* && mv a.txt Artefact/logs/ && mv b.txt c.txt"),
+    ("Bash", 'cd build && rm -f a.o; for f in *.tmp; do echo "$f"; done; python -c "print(1)"'),
+    ("PowerShell", "Copy-Item -Recurse Artefact\\sauvegardes-eden -Destination D:\\cle -Force -ErrorAction Stop"),
+    ("PowerShell", "Expand-Archive Artefact\\sauvegardes-eden\\a.zip -DestinationPath C:\\essai"),
+    ("PowerShell", "robocopy Artefact\\sauvegardes-eden D:\\cle /E; Move-Item a.txt b.txt -Force"),
+    ("Bash", "tar -xf Artefact/sauvegardes-eden/a.tar -C ../essai; python -c 'print(1)'"),
+    ("PowerShell", "Remove-Item -Recurse -Force C:\\ailleurs\\build; cmd /c dir"),
+    ("Bash", "cd build && ls *.o; rm build/*.o"),
+    ("Bash", "rm -rf Artefact/tests/essai; git clean -fdxn; git clean -fd"),
     ("PowerShell", "git commit -m @'\nfix: refuser --no-verify\n\nL'option -n est \"refusée\".\n'@"),
     ("PowerShell", "Get-ChildItem 'C:\\dossier\\' | Where-Object { $_.Name -eq \"git\" }"),
 )
@@ -111,6 +183,21 @@ class HooksClaude(DepotJetable):
             self.assertEqual(self.outil("Bash", {"command": "git commit -n"}, **options).returncode, 2)
             self.assertEqual(self.outil("Bash", {"command": "git status"}, **options).returncode, 0)
 
+    def test_sauvegardes_par_chemin_complet(self):
+        """Le dossier du projet et ses parents, vus d'ailleurs."""
+        for cible in (self.depot, self.depot.parent, self.depot / "Artefact" / "logs" / ".."):
+            commande = {"command": f'rm -rf "{cible.as_posix()}"'}
+            self.assertEqual(self.outil("Bash", commande, cwd=self.worktree).returncode, 2, cible)
+        racine = self.depot.as_posix()
+        for nom, texte in (
+            ("Bash", f'find "{racine}" -name "*.dat" | xargs rm -f'), ("Bash", f'ls -d "{racine}"/* | xargs rm -rf'),
+            ("PowerShell", f'Get-ChildItem "{self.depot}" | Remove-Item -Recurse -Force'),
+        ):
+            self.assertEqual(self.outil(nom, {"command": texte}, cwd=self.worktree).returncode, 2, texte)
+        commande = {"command": f'rm -rf "{(self.depot / "build").as_posix()}"; rm -rf build/*; find . -name x -delete'}
+        resultat = self.outil("Bash", commande, cwd=self.worktree)
+        self.assertEqual(resultat.returncode, 0, resultat.stderr)
+
     def test_ecriture_de_fichiers(self):
         reglages = "C:\\projet\\.claude\\settings.json"
         for chemin, texte, code in (
@@ -118,6 +205,7 @@ class HooksClaude(DepotJetable):
             ("/projet/.git/hooks/pre-commit", "x", 2),
             (reglages, '{"disableAllHooks": true}', 2),
             (reglages, '{"autoMemoryEnabled": false}', 0),
+            ("C:\\projet\\Artefact\\sauvegardes-eden\\2026\\main", "x", 2),
             ("C:\\projet\\code.py", "core.hooksPath --no-verify", 0),
         ):
             with self.subTest(chemin=chemin, texte=texte):

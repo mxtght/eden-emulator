@@ -1,24 +1,52 @@
 # Avancement
 
-À lire avec [`CLAUDE.md`](../CLAUDE.md) pour reprendre le projet.
+À lire avec `CLAUDE.md`, présent sur le poste seulement, pour reprendre le projet.
 
 ## Fait
 
 - Environnement : règles, hooks, scripts de migration.
 - Dépôt raccordé au fork : historique d'initialisation sauvegardé (`Artefact/archives/`, branche locale `archive/init`), commits reportés sur `cloud-sync-dev` avec l'adresse `noreply`.
+- Étape 1 : garde-fous testés, branches publiées. Réorganisées ensuite : `eden-main`, `main`, `cloud-sync-dev`, `cloud-sync-test`.
+- Étape 3 : [conception](conception-cloud-sync.md) et skill `eden-save-sync`.
+- Outils de compilation : `scripts/outils.py`, `scripts/compiler.py`.
+- Skills tiers copiés dans `.claude/skills/` : `systematic-debugging`, `test-driven-development`, `verification-before-completion`, `qt-cpp-review` ([détails](skills-tiers.md)).
+- Étape 2 : [référence](reference/README.md). Eden sans modification compile entièrement, `eden.exe` compris, et tous ses tests passent.
+- Étape 4 : conception validée par le propriétaire, application OneDrive inscrite.
+- Étape 5 : stockage local, chiffrement facultatif, Backblaze B2, OneDrive, raccordement à Eden et fenêtres. Essayés dans `eden.exe` avec de fausses sauvegardes et un faux Backblaze ([journal](journal/2026-12-30_0710_essai-fenetres.md)).
 
 ## En cours
 
-- Étape 1 : garde-fous (pre-push, restriction au fork, verrou de validation), puis publication des trois branches.
+- Étape 5 : validation vers `cloud-sync-test`. Vingt-six versions ont été refusées en relecture (`ff5b8864ec`, `99fb354152`, puis `41f9fe2818`, `992bae068d`, `8a0053ae8d` et `b62464ba91` pour les seuls hooks, enfin `1450491d4d`, `d076ff3af6`, `1ad26ee579`, `eac18b3de8`, `00263fadde`, `85e08c7d09`, `dffff88fb9`, `834fce5d4c`, `26bcde8469`, `19beafa74b`, `95f85d3289`, `965d6b17c7`, `6807cb97a8`, `6b3e7ba614`, `27de80af77`, `98a1cac7db`, `f1508be8b1`, `857674ddc7`, `3e81604ead` et `43be68aab4`) ; les défauts sont corrigés avec un test chacun, sauf ceux des fenêtres, essayés à la main, et le lien vers un autre disque, non essayé ([journal](journal/2026-12-30_0744_corrections-premiere-relecture.md)). La validation recommence depuis le début.
+- Installateur : fabriqué et essayé dans un dossier d'essai (installation, mise à jour, refus, lancement, désinstallation). Reste l'essai sur un Windows sans outil de développement, puis la fabrication depuis `main` ([journal](journal/2026-12-30_1215_installateur-et-verrou.md)).
 
 ## À faire
 
-- Étape 1 : plugin `clangd-lsp` et skills copiés.
-- Étape 2 : compilation de référence, tests existants, skill `eden-build`.
-- Étape 3 : étude du chemin d'une sauvegarde, conception, skill `eden-save-sync`.
-- Étape 4 : point d'arrêt, choix du service cloud par le propriétaire.
-- Étapes 5 et 6 : développement par lots, validation, fusion vers `cloud-sync-main`.
+- Essais réels : Backblaze réussi avec le moteur seul, sans et avec chiffrement ([journal](journal/2026-12-30_1540_relecture-834fce5d4c.md)). OneDrive réussi aussi, avec chiffrement ([journal](journal/2026-12-30_1605_onedrive-et-fenetres.md)). Restent, avec le propriétaire : un vrai jeu qui sauvegarde pendant la partie ; l'écran de connexion Microsoft vu depuis un autre compte.
+- Prévenir le propriétaire quand la clé et le bucket d'essai ne servent plus : il les supprimera lui-même.
+- Corriger `qt_review_lint.py --diff` sous Windows, avec un test, ou garder la commande de remplacement.
+- Étape 6 : validation, fusion vers `main`.
+
+## Limites connues
+
+- Un test d'Eden (`CoreTiming`) se fige parfois, aussi sans nos modifications ([preuve](journal/2026-12-30_2145_test-eden-fige.md)). La validation échoue alors en nommant le test. La relancer seulement si `CoreTiming` est le seul échec du rapport ; tout autre échec ou blocage doit être étudié. Décision du propriétaire : ne pas corriger, pour ne pas modifier le comportement d'origine d'Eden.
+- `clangd` trouve les définitions dans le code d'Eden, mais les références seulement dans le même fichier, et signale de fausses erreurs sur les modules C++ : confirmer avec une recherche de texte.
+- Un fichier perdu par le service après avoir été accepté, alors que la description de la version y est, n'est pas détecté avant une restauration. Partagé par plusieurs versions, il les rend toutes incomplètes dans le cloud. La copie locale reste intacte.
+- Un objet déjà présent mais abîmé dans le cloud n'est pas remplacé par un nouvel envoi. Son contenu est contrôlé à la restauration, qui le refuse.
+- Deux Eden ouverts sur les mêmes sauvegardes : risqué pendant une restauration.
+- Un jeu lancé depuis le menu HOME émulé n'est pas comparé au cloud avant son ouverture. Une partie neuve y est quand même séparée de l'ancienne : la question est posée au lancement suivant.
+- Si une sauvegarde disparaît puis qu'une partie neuve est jouée alors que Cloud Sync est arrêté, Eden ne peut pas le savoir : la partie neuve est prise pour la suite. L'ancienne reste dans l'historique.
+- Une sauvegarde de compte sans utilisateur et une sauvegarde de console du même jeu ont le même nom dans le cloud. Eden les range aussi dans le même dossier, sauf si un autre outil a créé les deux.
+- Deux profils ou deux programmes dont les sauvegardes sont dans le même dossier : la question peut revenir à chaque partie.
+- Un historique très long rend la première récupération lente, car chaque version est un fichier à télécharger.
+- « Garder cette version » crée d'abord la nouvelle version, puis remplace la sauvegarde : si le remplacement échoue, la version reste dans l'historique, part aussi vers les autres PC, et le choix est proposé à nouveau.
+- Si le dossier de données d'Eden est remplacé à la main par une ancienne copie, ses sauvegardes sont prises pour les plus récentes. Les versions précédentes restent dans l'historique.
+- Quelqu'un qui entre dans le compte cloud peut y ajouter des versions et remplir le disque du PC : 16 Mio par version et 2 Gio par fichier, sans limite de nombre. « Passer » arrête le téléchargement.
+- Environ 10 000 versions en conflit pour un même jeu : environ une minute de comparaison au pire à chaque lancement, que « Passer » n'interrompt pas. 3 000 versions : environ une seconde.
+- Une ancienne copie remise à la main dans le dossier de sauvegarde, puis jouée avant toute comparaison avec le cloud : une question est posée une fois, même si l'une des deux semble dépassée.
+- Un bucket Backblaze rendu public après la connexion n'est pas détecté.
+- Une sauvegarde partagée avec un autre émulateur par un lien est remplacée à travers le lien : les deux émulateurs voient la nouvelle. Si le lien mène à un autre disque, Eden refuse et l'explique.
+- Eden fermé de force pendant une partie lancée sans synchro : la progression est retrouvée à la prochaine ouverture, pas avant.
 
 ## Blocages
 
-- Aucun.
+Aucun.

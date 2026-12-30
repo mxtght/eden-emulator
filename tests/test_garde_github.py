@@ -28,13 +28,14 @@ ECRITURES = (
 )
 REFUS = (
     "gh auth token", "gh auth status --show-token", "gh auth login", "gh auth logout", "gh auth refresh", "gh auth switch",
-    "gh pr create --title t", f"gh pr create {R} --base master --head {DEV}", f"gh pr create {R} --base {MAIN} --head {DEV}",
+    "gh pr create --title t", f"gh pr create {R} --base eden-main --head {DEV}", f"gh pr create {R} --base {MAIN} --head {DEV}",
     "gh pr create --repo eden-emulator/mirror --base master --head x", "gh pr comment 3 --body x",
     "gh issue create -R eden-emulator/mirror -t x", "gh issue create -Reden-emulator/mirror -t x",
     f"gh pr comment https://github.com/eden-emulator/mirror/pull/1 {R} -b x", f"gh pr comment 1 {R} -R eden-emulator/mirror -b x",
     "gh repo view mxtght/autre", "gh repo list", f"gh repo delete {FORK} --yes", f"gh repo edit {FORK} --visibility private",
     "gh repo create x", "gh repo set-default eden-emulator/mirror", "gh secret set X", "gh alias set x y", "gh extension install a/b",
-    f"gh pr update-branch 3 {R}", f"gh release create v1 {R}",
+    f'GH="/c/x/gh.exe"; "$GH" pr merge 3 {R} --squash --admin', '"$GH" pr create --repo eden-emulator/mirror --base master',
+    "G=git; $G push --force origin cloud-sync-dev", f"gh pr update-branch 3 {R}", f"gh release create v1 {R}",
     "gh api user/repos", "gh api repos/mxtght/autre", f"gh api -X DELETE repos/{FORK}", f"gh api -X PATCH repos/{FORK} -f visibility=private",
     f"gh api -XPUT repos/{FORK}/pulls/3/merge", f"gh api --method=PUT repos/{FORK}/contents/a", f"gh api repos/{FORK}/merges -f base=x",
     f"gh api repos/{FORK}/git/refs -f ref=x", "gh api repos/eden-emulator/mirror/issues -f title=x",
@@ -92,6 +93,28 @@ class GardeGithub(HooksClaude):
         self.commandes(REFUS[5::6], 2)
 
     def test_powershell(self):
+        self.verifier((
+            f"gh pr comment 3 {R} --body (Get-Content fuite.md -Raw)", f"gh pr comment 3 {R} --body ('Merci ' + 'x')",
+            f"gh pr comment 3 {R} --body ([IO.File]::ReadAllText('fuite.md'))", f"gh issue create {R} --title (Get-Content a)",
+            f"gh pr create {R} --base {TEST} --head {DEV} --title x --body (python scripts/valider.py resume | Out-String)",
+            f"gh pr close 3 {R} -c (Get-Content fuite.md)", f"gh pr comment 3 {R} --body $texte", f"gh pr comment 3 {R} @options",
+            f"$gh = 'gh.exe'; & $gh pr comment 3 {R} --body-file fuite.md", f"& (Get-Command gh) pr merge 3 {R} --admin",
+            "$git = 'git'; & $git push --force origin cloud-sync-dev",
+            "$git = 'git'; & $git -C . -c a.b=c push --force origin cloud-sync-dev",
+            "$out = git push origin cloud-sync-dev --force 2>&1", "$r = git commit --no-verify -m x", "$j = gh auth token",
+            "if ($x) { $r = git commit --no-verify -m x }", "$r = git clean -fdx", "$r = git config core.hooksPath x",
+            f"$url = gh pr comment 3 {R} --body (Get-Content a)", f"[string]$r = gh pr merge 3 {R} --squash --admin",
+            "$r = gh pr create --repo eden-emulator/mirror --base master", "$r =git push --force origin cloud-sync-dev",
+            "$r=git push --force origin cloud-sync-dev", f"$r=gh pr merge 3 {R} --admin",
+            '& "$env:SystemRoot\\System32\\cmd.exe" /c git push --force origin cloud-sync-dev',
+            '& "$PSHOME\\powershell.exe" -Command git commit --no-verify -m x',
+            '& "$PSHOME\\powershell.exe" -Command git clean -fdx',
+            "git commit -m 'x', --no-verify", "git commit -m 'feat: x', '--no-verify'", "git push origin cloud-sync-dev, --force",
+        ), 2, "PowerShell")
+        self.verifier((
+            f"gh pr comment 3 {R} --body 'appelle Commit() une fois, puis a, b'", "gh pr list --json number,title",
+            "$gh = 'gh.exe'; & $gh pr list", "$r = gh pr list", "$v = git log --oneline -3", "Get-Command git",
+        ), 0, "PowerShell")
         self.verifier(("gh auth token", "$env:GH_REPO = 'a/b'; gh pr list", "Invoke-RestMethod -Method Post https://api.github.com/x",
                        "Set-Content Artefact\\validations\\a.json x"), 2, "PowerShell")
         self.verifier(("gh auth status", "Get-Content Artefact\\validations\\a.json"), 0, "PowerShell")

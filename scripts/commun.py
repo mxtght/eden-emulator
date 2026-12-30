@@ -10,10 +10,13 @@ import sys
 import tarfile
 import tempfile
 import threading
+import time
 import warnings
 from pathlib import Path
 
 DOSSIERS = ("Secrets", "Artefact")
+# Réglages et règles des sessions de travail, ignorés par Git : transportés eux aussi par l'archive.
+INTERNES = (".claude/settings.json", ".claude/hooks", ".claude/skills", "CLAUDE.md")
 # Fournis par git clone : jamais restaurés depuis l'archive.
 VERSIONNES = {"Secrets/README.md", "Secrets/.env.example", "Artefact/README.md"}
 LONGUEUR_MINIMALE = 12
@@ -95,40 +98,87 @@ def lire_mot_de_passe(depuis_stdin, confirmer):
 
 
 @contextlib.contextmanager
+def dossier_ephemere(prefixe):
+    """Comme TemporaryDirectory, mais son nettoyage ne remplace jamais une erreur et n'annule jamais un succès.
+
+    Windows retient parfois un fichier un court instant après la fin du programme qui l'écrivait.
+    """
+    dossier = tempfile.mkdtemp(prefix=prefixe)
+    try:
+        yield dossier
+    finally:
+        for essai in range(20):
+            shutil.rmtree(dossier, ignore_errors=True)
+            if not os.path.exists(dossier):
+                break
+            time.sleep(0.1)
+
+
+@contextlib.contextmanager
 def processus_gpg(options, sortie):
     """gpg isolé du trousseau du poste. Le mot de passe est la première ligne de son entrée standard."""
     gpg = exiger_gpg()
     # Le dossier de travail sert de trousseau vide : un chemin relatif évite les conversions de Git Bash.
-    with tempfile.TemporaryDirectory(prefix="gpg-") as trousseau:
+    with dossier_ephemere("gpg-") as trousseau:
         os.chmod(trousseau, 0o700)
-        processus = subprocess.Popen(
-            [gpg, "--homedir", ".", "--no-options", "--batch", "--quiet", "--no-symkey-cache",
-             "--pinentry-mode", "loopback", "--passphrase-fd", "0", *options],
-            cwd=trousseau, stdin=subprocess.PIPE, stdout=sortie, stderr=subprocess.PIPE,
-        )
+        # Messages dans un fichier : un tube plein, faute de lecteur, figerait gpg et le script.
+        messages = Path(trousseau) / "messages"
+        with open(messages, "wb") as erreurs:
+            processus = subprocess.Popen(
+                [gpg, "--homedir", ".", "--no-options", "--batch", "--quiet", "--no-symkey-cache",
+                 "--pinentry-mode", "loopback", "--passphrase-fd", "0", *options],
+                cwd=trousseau, stdin=subprocess.PIPE, stdout=sortie, stderr=erreurs,
+            )
+        processus.messages, processus.etats = messages, Path(trousseau) / ETATS_GPG
         try:
             yield processus
         finally:
             if processus.poll() is None:
                 processus.kill()
             processus.wait()
-            for flux in (processus.stdin, processus.stdout, processus.stderr):
+            for flux in (processus.stdin, processus.stdout):
                 if flux:
                     with contextlib.suppress(OSError):
                         flux.close()
 
 
 def message_gpg(processus):
-    return processus.stderr.read().decode("utf-8", "replace").strip()
+    """Attend la fin de gpg : sa sortie doit être lue ou fermée avant."""
+    processus.wait()
+    with open(processus.messages, "rb") as messages:
+        return messages.read(4000).decode("utf-8", "replace").strip()
+
+
+# « gpg --decrypt » réussit aussi sur un fichier jamais chiffré, quel que soit le mot de passe. Deux contrôles :
+# le fichier commence par une clé dérivée d'un mot de passe, et gpg atteste le déchiffrement dans un fichier à part.
+# Ses messages ordinaires recopient du texte choisi par l'auteur de l'archive : ils ne prouvent rien.
+ETATS_GPG = "etats"
+CLE_PAR_MOT_DE_PASSE = (0x8C, 0x8D, 0x8E, 0x8F, 0xC3)
+NON_CHIFFREE = ("Archive refusée : elle n'est pas chiffrée par mot de passe. Ne pas l'utiliser, "
+                "elle a pu être remplacée.")
+
+
+def verifier_dechiffrement(processus):
+    lignes = processus.etats.read_bytes().split(b"\n") if processus.etats.exists() else []
+    etats = [l.split()[1] for l in lignes if l.startswith(b"[GNUPG:] ") and len(l.split()) > 1]
+    if etats.count(b"BEGIN_DECRYPTION") != 1 or etats.count(b"PLAINTEXT") != 1 \
+            or etats.index(b"BEGIN_DECRYPTION") > etats.index(b"PLAINTEXT") \
+            or not {b"DECRYPTION_OKAY", b"GOODMDC"} <= set(etats) or b"DECRYPTION_FAILED" in etats:
+        raise Erreur(NON_CHIFFREE)
 
 
 @contextlib.contextmanager
 def archive_dechiffree(chemin, mot):
     """Ouvre l'archive en lecture séquentielle, sans rien écrire en clair sur le disque."""
-    with processus_gpg(["--decrypt"], subprocess.PIPE) as gpg:
+    with open(chemin, "rb") as source, \
+            processus_gpg(["--no-armor", "--status-file", ETATS_GPG, "--decrypt"], subprocess.PIPE) as gpg:
+        premier = source.read(1)
+        if not premier or premier[0] not in CLE_PAR_MOT_DE_PASSE:
+            raise Erreur(NON_CHIFFREE)
+
         def alimenter():
-            with contextlib.suppress(OSError), gpg.stdin, open(chemin, "rb") as source:
-                gpg.stdin.write(mot.encode("utf-8") + b"\n")
+            with contextlib.suppress(OSError), gpg.stdin:
+                gpg.stdin.write(mot.encode("utf-8") + b"\n" + premier)
                 shutil.copyfileobj(source, gpg.stdin, 1 << 20)
 
         fil = threading.Thread(target=alimenter, daemon=True)
@@ -147,6 +197,7 @@ def archive_dechiffree(chemin, mot):
         details = message_gpg(gpg)
         if gpg.wait() != 0:
             raise Erreur(f"Déchiffrement refusé par gpg (mot de passe ou intégrité) :\n{details}")
+        verifier_dechiffrement(gpg)
 
 
 def empreinte(flux):
@@ -157,10 +208,11 @@ def empreinte(flux):
 
 
 def verifier_membre(membre):
-    """Refuse tout ce qui sortirait de Secrets/ ou d'Artefact/."""
+    """Refuse tout ce qui sortirait de Secrets/, d'Artefact/ et des réglages internes."""
     parties = membre.name.split("/")
     suspect = any(p in ("", ".", "..") or "\\" in p or ":" in p for p in parties)
-    if suspect or parties[0] not in DOSSIERS or not (membre.isfile() or membre.isdir()):
+    prevu = parties[0] in DOSSIERS or any(membre.name == i or membre.name.startswith(i + "/") for i in INTERNES)
+    if suspect or not prevu or not (membre.isfile() or membre.isdir()):
         raise Erreur(f"Entrée d'archive refusée : {membre.name!r}")
 
 
@@ -175,7 +227,7 @@ def lire_archive(chemin, mot):
 
 
 def inventaire(racine):
-    """Lignes du tableau de Secrets/README.md : dictionnaires nom, fichier, copie."""
+    """Lignes du tableau de Secrets/README.md : dictionnaires nom, fichier, copie, automatique (recréé sans intervention)."""
     lignes = []
     texte = (racine / "Secrets" / "README.md").read_text(encoding="utf-8")
     dans_tableau = False
@@ -189,5 +241,6 @@ def inventaire(racine):
         elif dans_tableau:
             if len(cellules) != 6:
                 raise Erreur(f"Secrets/README.md : six colonnes attendues dans « {ligne} ».")
-            lignes.append({"nom": cellules[0], "fichier": cellules[1], "copie": cellules[5] if cellules[5].strip("-— ") else ""})
+            lignes.append({"nom": cellules[0], "fichier": cellules[1], "copie": cellules[5] if cellules[5].strip("-— ") else "",
+                           "automatique": cellules[4].startswith("Automatique")})
     return lignes

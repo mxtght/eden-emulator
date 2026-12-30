@@ -13,12 +13,12 @@
 
 namespace Service::FileSystem {
 
+struct SyncedSave;
+
 class IFile final : public ServiceFramework<IFile> {
 public:
-    explicit IFile(Core::System& system_, FileSys::VirtualFile file_);
-
-private:
-    std::unique_ptr<FileSys::Fsa::IFile> backend;
+    explicit IFile(Core::System& system_, FileSys::VirtualFile file_,
+                   std::shared_ptr<const SyncedSave> synced_save_ = nullptr);
 
     Result Read(FileSys::ReadOption option, Out<s64> out_size, s64 offset,
                 const OutBuffer<BufferAttr_HipcMapAlias | BufferAttr_HipcMapTransferAllowsNonSecure>
@@ -30,6 +30,10 @@ private:
     Result Flush();
     Result SetSize(s64 size);
     Result GetSize(Out<s64> out_size);
+
+private:
+    std::unique_ptr<FileSys::Fsa::IFile> backend;
+    std::shared_ptr<const SyncedSave> synced_save;
 };
 
 } // namespace Service::FileSystem

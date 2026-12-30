@@ -10,7 +10,7 @@ sys.path.append(str(__import__("pathlib").Path(__file__).resolve().parents[1] / 
 from validation import URL_EDEN, URL_FORK  # noqa: E402
 
 ZERO = "0" * 40
-DEV, TEST, MAIN = "cloud-sync-dev", "cloud-sync-test", "cloud-sync-main"
+EDEN, DEV, TEST, MAIN = "eden-main", "cloud-sync-dev", "cloud-sync-test", "main"
 COMPILATEUR = '''import json, os, sys
 from pathlib import Path
 r = json.loads(Path(__file__).with_name("faux.json").read_text(encoding="utf-8"))
@@ -95,9 +95,10 @@ class Publication(DepotJetable):
         self.refuse(self.pousser(DEV, sha=self.origine, distant=sha), "push forcé")
         self.refuse(self.pousser(DEV, distant="1" * 40), "a avancé sur le fork")
 
-    def test_master(self):
-        self.accepte(self.pousser("master", sha=self.origine))
-        self.refuse(self.pousser("master", sha=self.commiter("Documentation/a.md")), "copie exacte")
+    def test_copie_eden(self):
+        self.accepte(self.pousser(EDEN, sha=self.origine))
+        self.refuse(self.pousser("master", sha=self.origine), "n'est pas publiable")
+        self.refuse(self.pousser(EDEN, sha=self.commiter("Documentation/a.md")), "copie exacte")
 
     def test_branches_protegees(self):
         sha = self.commiter("Documentation/a.md")
@@ -112,6 +113,11 @@ class Publication(DepotJetable):
         for chemin, texte, message, extrait in (
             ("a.txt", "p@" + "fournisseur.fr\n", None, "adresse e-mail"),
             ("Artefact/x.log", "x\n", None, "fichier interdit"),
+            ("Secrets/cle.pfx", "\0x", None, "fichier interdit"), ("Artefact/sauve.bin", "\0x", None, "fichier interdit"),
+            ("Secrets/clé.txt", "x\n", None, "fichier interdit"), (".claude/x.md", "x\n", None, "fichier interdit"),
+            ("CLAUDE.md", "x\n", None, "fichier interdit"), ("CLAUDE.md.bak", "x\n", None, "fichier interdit"),
+            ("docs/CLAUDE.local.md", "x\n", None, "fichier interdit"), ("src/.claude/x.json", "x\n", None, "fichier interdit"), ("a/clé.pfx", "\0x", None, "fichier interdit"),
+            ("a.txt", "++ AKIA" + "Q" * 16 + "\n", None, "clé AWS"), ("a.txt", "++ p@" + "fournisseur.fr\n", None, "adresse e-mail"),
             ("a.txt", "AKIA" + "Q" * 16 + "\n", None, "clé AWS"),
             ("a.txt", "x\n", "feat: x\n\nCo-Authored-By: Claude", "mention interdite"),
         ):
@@ -122,6 +128,45 @@ class Publication(DepotJetable):
                 self.git("-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", f"fix: retirer\n\n{CORPS}")
                 self.refuse(self.pousser(DEV), extrait)
                 self.git("reset", "-q", "--hard", base)
+
+    def test_dossiers_interdits(self):
+        """Sous-dépôts et fusions compris. Retirer un fichier interdit reste permis."""
+        base = self.sha()
+        def forcer(chemin):
+            self.git("update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},{chemin}")
+            self.git("-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", f"feat: essai\n\n{CORPS}")
+        for chemin in ("Artefact/outils/depot", "Secrets/depot", "a/x.key"):
+            with self.subTest(chemin=chemin):
+                forcer(chemin)
+                self.refuse(self.pousser(DEV, distant=self.origine), "fichier interdit")
+                self.git("reset", "-q", "--hard", base)
+        self.commiter("Secrets/ancien.bin", "\0x")
+        avant = self.sha()
+        self.git("rm", "-q", "-f", "Secrets/ancien.bin")
+        self.git("-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", f"fix: retirer\n\n{CORPS}")
+        self.git("update-ref", f"refs/remotes/origin/{DEV}", avant)
+        self.accepte(self.pousser(DEV, distant=avant))
+        self.git("update-ref", "-d", f"refs/remotes/origin/{DEV}")
+        # Fusion qui ajoute elle-même le fichier, absent de ses deux parents.
+        self.git("reset", "-q", "--hard", base)
+        self.git("checkout", "-q", "-b", "autre")
+        self.commiter("Documentation/b.md")
+        self.git("checkout", "-q", DEV)
+        self.commiter("Documentation/c.md")
+        self.git("-c", "core.hooksPath=/dev/null", "merge", "-q", "--no-commit", "--no-ff", "autre")
+        self.ecrire("Secrets/fusion.bin", "\0x")
+        self.git("add", "-f", "Secrets/fusion.bin")
+        self.git("-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", f"feat: fusionner\n\n{CORPS}")
+        self.refuse(self.pousser(DEV, distant=self.origine), "fichier interdit")
+
+    def test_nom_illisible(self):
+        """Un nom qui n'est pas en UTF-8 : le contenu du fichier ne pourrait pas être relu."""
+        objet = subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=self.depot, env=self.env, input=b"\0x",
+                               capture_output=True, check=True).stdout.strip()
+        subprocess.run(["git", "update-index", "-z", "--index-info"], cwd=self.depot, env=self.env,
+                       input=b"100644 " + objet + b"\tDocumentation/caf\xe9.png\0", capture_output=True, check=True)
+        self.git("-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", f"feat: essai\n\n{CORPS}")
+        self.refuse(self.pousser(DEV, distant=self.origine), "nom de fichier illisible")
 
     def test_dev_exige_une_validation(self):
         self.commiter("src/a.cpp")
@@ -152,7 +197,13 @@ class Publication(DepotJetable):
         self.refuse(self.valider("securite", *avis, "--verdict", "negatif", "--probleme", "fuite"), "sécurité négative")
         self.accepte(self.valider("securite", *avis, "--verdict", "positif"))
         self.accepte(self.valider("verifier", "--cible", TEST))
-        self.assertIn("POSITIF", self.valider("resume", "--cible", TEST).stdout)
+        resume = self.valider("resume", "--cible", TEST).stdout
+        self.assertIn("POSITIF", resume)
+        empreinte = json.loads(self.rapport(sha, TEST).read_text(encoding="utf-8"))["controles"]
+        self.assertIn(f"empreinte `{empreinte}`", resume)
+        self.ecrire(".claude/hooks/stop.py", "# modifié\n")
+        self.accepte(self.valider("tests", "--cible", DEV))
+        self.assertNotEqual(json.loads(self.rapport(sha, DEV).read_text(encoding="utf-8"))["controles"], empreinte)
         fichier = self.rapport(sha, TEST)
         fichier.write_text(fichier.read_text(encoding="utf-8").replace('"reussis": 10', '"reussis": 11'), encoding="utf-8")
         self.refuse(self.valider("verifier", "--cible", TEST), "modifié à la main")

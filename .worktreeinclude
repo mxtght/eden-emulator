@@ -1,3 +1,8 @@
 # Secrets nécessaires à l'exécution, copiés dans chaque nouveau worktree.
 # L'original reste dans Secrets/ du dossier principal.
 Secrets/.env
+# Réglages et règles des sessions, ignorés par Git. Jamais .claude/worktrees/.
+.claude/settings.json
+.claude/hooks/**
+.claude/skills/**
+CLAUDE.md

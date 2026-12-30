@@ -28,6 +28,9 @@ def executer(test):
 def main():
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     sys.path.insert(0, str(RACINE))
+    if not (RACINE / ".claude" / "hooks").is_dir():
+        sys.exit("Réglages internes absents (.claude/) : ils ne sont pas publiés. Les restaurer avec "
+                 "« python scripts/installer.py --archive ... », puis relancer.")
     debut = time.monotonic()
     decouverts = identifiants(unittest.TestLoader().discover(str(RACINE / "tests"), top_level_dir=str(RACINE)))
     tests = [t for t in decouverts if all(filtre in t for filtre in sys.argv[1:])]

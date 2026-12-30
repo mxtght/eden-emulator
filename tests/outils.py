@@ -46,6 +46,7 @@ class DepotJetable(unittest.TestCase):
             elif source.exists():
                 cible.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(source, cible)
+        self.ecrire("Secrets/donnees-personnelles.txt", "# Essai\nzorglub\nprénom.fictif\n")
         self.git("init", "-q", "-b", "principal")
         self.git("config", "user.name", "Testeur")
         self.git("config", "user.email", EMAIL)
@@ -55,6 +56,9 @@ class DepotJetable(unittest.TestCase):
         self.git("config", "core.hooksPath", ".githooks")
         self.worktree = self.depot / ".claude" / "worktrees" / "essai"
         self.git("worktree", "add", "-q", "-b", "essai", str(self.worktree))
+        # Ignorés par Git : .worktreeinclude les fait copier à la création d'un worktree.
+        shutil.copytree(self.depot / ".claude" / "hooks", self.worktree / ".claude" / "hooks")
+        shutil.copy2(self.depot / ".claude" / "settings.json", self.worktree / ".claude")
 
     def git(self, *args, cwd=None, ok=True, env=None):
         resultat = subprocess.run(

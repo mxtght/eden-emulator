@@ -13,4 +13,7 @@ Les originaux sont toujours dans le dossier principal du projet, jamais seulemen
 | `logs/` | Journaux d'exécution |
 | `telechargements/` | Fichiers téléchargés |
 | `builds/` | Compilations temporaires |
+| `outils/` | Outils de compilation portables installés par `scripts/outils.py` : CMake, Ninja, glslang, NSIS |
+| `installateurs/` | Installateurs Windows créés par `scripts/creer_installateur.py` |
+| `sauvegardes-eden/` | Copies vérifiées des vraies sauvegardes du propriétaire. **Ne jamais modifier ni supprimer** : dossier verrouillé par Windows, voir `Documentation/README.md` |
 | `validations/` | Rapports de validation scellés, écrits seulement par `scripts/valider.py`. À conserver : ils autorisent les push et les fusions |

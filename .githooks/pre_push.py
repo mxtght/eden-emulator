@@ -1,4 +1,4 @@
-"""Hook pre-push : seul le fork, seules les quatre branches, et cloud-sync-* seulement si validées."""
+"""Hook pre-push : seul le fork, seules les quatre branches, et les nôtres seulement si validées."""
 import re
 import subprocess
 import sys
@@ -9,9 +9,9 @@ sys.path.append(str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from commun import git, git_souple, preparer_sorties  # noqa: E402
 from commit_msg import mention  # noqa: E402
-from personnel import NOREPLY, donnee_personnelle, noms_du_poste  # noqa: E402
-from pre_commit import FICHIERS_SECRETS, type_de_secret  # noqa: E402
-from validation import DEV, FORK, MAIN, TEST, URL_EDEN, Refus, est_ancetre, verifier_dev  # noqa: E402
+from personnel import NOREPLY, ListeAbsente, contenu_personnel, donnee_personnelle, noms_du_poste  # noqa: E402
+from pre_commit import FICHIERS_SECRETS, INTERNES, type_de_secret  # noqa: E402
+from validation import COPIE_EDEN, DEV, FORK, MAIN, TEST, URL_EDEN, Refus, est_ancetre, verifier_dev  # noqa: E402
 
 URLS = {f"https://github.com/{FORK}{fin}" for fin in ("", ".git")} | {f"git@github.com:{FORK}.git"}
 ZERO = re.compile(r"^0+$")
@@ -28,7 +28,7 @@ def master_eden():
 def controler_commits(sha):
     """Rattrape ce que cherry-pick, rebase ou une branche sans hooks ont laissé passer."""
     noms = noms_du_poste()
-    liste = git("rev-list", "--no-merges", sha, "--not", "refs/remotes/upstream/master", "--remotes=origin")
+    liste = git("rev-list", sha, "--not", "refs/remotes/upstream/master", "--remotes=origin")
     for commit in liste.decode().split():
         court = commit[:10]
         auteur, committer, message = git("show", "-s", "--format=%ae%x00%ce%x00%an %cn%n%B", commit).decode(
@@ -42,25 +42,46 @@ def controler_commits(sha):
             nature = donnee_personnelle(ligne, noms)
             if nature:
                 raise Refus(f"commit {court} : {nature} dans le message.")
-        fichier = "?"
-        for ligne in git("show", "--format=", "--no-color", "--no-ext-diff", "--no-renames", "--unified=0", commit).decode(
+        lister = ("diff-tree", "-r", "--root", "--cc", "--no-commit-id", "--name-only", "-z")
+        # Retirer un fichier interdit reste permis. Un sous-dépôt ou un nom illisible compte aussi.
+        for fichier in filter(None, git(*lister, "--diff-filter=d", commit).decode("utf-8", "replace").split("\0")):
+            if "\ufffd" in fichier:
+                raise Refus(f"commit {court} : nom de fichier illisible, contenu impossible à contrôler.")
+            interdit = fichier.lower().startswith(("secrets/", "artefact/")) and fichier not in (
+                "Secrets/README.md", "Secrets/.env.example", "Artefact/README.md")
+            interdit = interdit or INTERNES.search(fichier)
+            if interdit or FICHIERS_SECRETS.search(fichier):
+                raise Refus(f"commit {court} : fichier interdit {fichier}.")
+        for fichier in filter(None, git(*lister, commit).decode("utf-8", "replace").split("\0")):
+            nature = donnee_personnelle(fichier, noms)
+            if git_souple("cat-file", "-t", f"{commit}:{fichier}") == "blob":
+                contenu = git("cat-file", "blob", f"{commit}:{fichier}")
+                nature = nature or contenu_personnel(contenu, noms)
+            if nature:
+                raise Refus(f"commit {court}, {fichier} : {nature}.")
+        fichier, entete = "?", True
+        for ligne in git("show", "--cc", "--format=", "--no-color", "--no-ext-diff", "--no-renames", "--unified=0", commit).decode(
                 "utf-8", "replace").split("\n"):
-            if ligne.startswith("+++ "):
-                fichier = ligne[6:].strip().strip('"')
-                interdit = fichier.lower().startswith(("secrets/", "artefact/")) and fichier not in (
-                    "Secrets/README.md", "Secrets/.env.example", "Artefact/README.md")
-                if ligne != "+++ /dev/null" and (interdit or FICHIERS_SECRETS.search(fichier)):
-                    raise Refus(f"commit {court} : fichier interdit {fichier}.")
-            elif ligne.startswith("+"):
-                nature = type_de_secret(ligne[1:]) or donnee_personnelle(ligne[1:], noms)
+            # Dans un bloc, « +++ » est une ligne ajoutée qui commence par « ++ ».
+            if ligne.startswith("diff --"):
+                entete = True
+            elif ligne.startswith("@@"):
+                entete = False
+            elif entete:
+                if ligne.startswith("+++ "):
+                    fichier = ligne[6:].strip().strip('"')
+            elif re.match(r" ?\+", ligne):
+                # Une fusion est affichée avec deux colonnes : seules ses lignes propres apparaissent.
+                texte = ligne.lstrip(" +")
+                nature = type_de_secret(texte) or donnee_personnelle(texte, noms)
                 if nature:
                     raise Refus(f"commit {court}, {fichier} : {nature}.")
 
 
 def controler(ref_locale, sha, ref_distante, sha_distant):
     branche = ref_distante[len("refs/heads/"):] if ref_distante.startswith("refs/heads/") else None
-    if branche not in ("master", DEV, TEST, MAIN):
-        raise Refus(f"{ref_distante} n'est pas publiable. Seules master et cloud-sync-dev/test/main le sont.")
+    if branche not in (COPIE_EDEN, MAIN, DEV, TEST):
+        raise Refus(f"{ref_distante} n'est pas publiable. Seules {COPIE_EDEN}, {MAIN}, {DEV} et {TEST} le sont.")
     if ZERO.match(sha):
         raise Refus(f"suppression de {branche} interdite.")
     creation = bool(ZERO.match(sha_distant))
@@ -69,9 +90,9 @@ def controler(ref_locale, sha, ref_distante, sha_distant):
             raise Refus(f"{branche} a avancé sur le fork : lancer git fetch origin, puis fusionner.")
         if not est_ancetre(".", sha_distant, sha):
             raise Refus(f"push forcé interdit sur {branche} : il effacerait des commits publiés.")
-    if branche == "master":
+    if branche == COPIE_EDEN:
         if not est_ancetre(".", sha, master_eden()):
-            raise Refus("master doit rester une copie exacte d'Eden : ce commit n'en vient pas.")
+            raise Refus(f"{COPIE_EDEN} doit rester une copie exacte d'Eden : ce commit n'en vient pas.")
         return "commit d'Eden"
     if branche in (TEST, MAIN):
         if not creation:
@@ -91,7 +112,7 @@ def main():
         for ligne in sys.stdin.read().splitlines():
             print(f"pre-push : {ligne.split()[2]} accepté ({controler(*ligne.split())})", file=sys.stderr)
     except Exception as erreur:
-        detail = str(erreur) if isinstance(erreur, Refus) else f"contrôle impossible ({type(erreur).__name__}: {erreur})"
+        detail = str(erreur) if isinstance(erreur, (Refus, ListeAbsente)) else f"contrôle impossible ({type(erreur).__name__}: {erreur})"
         print(f"\nPUSH REFUSÉ : {detail}\nCorriger la cause. Ne pas contourner le hook.\n", file=sys.stderr)
         sys.exit(1)
 

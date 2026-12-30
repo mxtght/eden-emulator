@@ -1,0 +1,65 @@
+// SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include <QDialog>
+
+#include "cloud_sync/service.h"
+
+class QLabel;
+class QListWidget;
+class QPushButton;
+class QTreeWidget;
+
+namespace CloudSyncUi {
+
+class Controller;
+
+/// State of the synchronization, and the way in to everything else.
+class CloudSyncDialog final : public QDialog {
+    Q_OBJECT
+
+public:
+    CloudSyncDialog(QWidget* parent, Controller& controller);
+
+private:
+    void Refresh();
+
+    Controller& controller;
+    QLabel* state;
+    QLabel* details;
+    QPushButton* connect_button;
+    QPushButton* retry;
+    QPushButton* history;
+    QPushButton* disconnect_button;
+};
+
+/// Every version of every save.
+class HistoryDialog final : public QDialog {
+    Q_OBJECT
+
+public:
+    HistoryDialog(QWidget* parent, Controller& controller);
+
+private:
+    void LoadSaves();
+    void LoadVersions();
+    void UpdateButtons();
+    void Restore();
+    void Copy();
+    [[nodiscard]] const CloudSync::VersionInfo* Selected() const;
+
+    Controller& controller;
+    std::vector<std::string> keys;
+    std::vector<CloudSync::VersionInfo> versions;
+    QListWidget* saves;
+    QTreeWidget* list;
+    QPushButton* restore;
+    QPushButton* copy;
+};
+
+} // namespace CloudSyncUi

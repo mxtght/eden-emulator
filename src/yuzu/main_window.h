@@ -57,6 +57,9 @@ import common.settings;
 import frontend.content;
 
 class QtConfig;
+namespace CloudSyncUi {
+class Controller;
+}
 class EmuThread;
 class GameList;
 class GImageInfo;
@@ -522,6 +525,7 @@ private:
 
     std::unique_ptr<DiscordRPC::DiscordInterface> discord_rpc;
     std::unique_ptr<PlayTime::PlayTimeManager> play_time_manager;
+    CloudSyncUi::Controller* cloud_sync = nullptr;
     std::shared_ptr<InputCommon::InputSubsystem> input_subsystem;
 
 #ifdef ENABLE_UPDATE_CHECKER

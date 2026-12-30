@@ -7,11 +7,14 @@
 #include "core/file_sys/errors.h"
 #include "core/hle/service/cmif_serialization.h"
 #include "core/hle/service/filesystem/fsp/fs_i_file.h"
+#include "core/hle/service/filesystem/save_sync.h"
 
 namespace Service::FileSystem {
 
-IFile::IFile(Core::System& system_, FileSys::VirtualFile file_)
-    : ServiceFramework{system_, "IFile"}, backend{std::make_unique<FileSys::Fsa::IFile>(file_)} {
+IFile::IFile(Core::System& system_, FileSys::VirtualFile file_,
+             std::shared_ptr<const SyncedSave> synced_save_)
+    : ServiceFramework{system_, "IFile"}, backend{std::make_unique<FileSys::Fsa::IFile>(file_)},
+      synced_save{std::move(synced_save_)} {
     // clang-format off
     static const FunctionInfo functions[] = {
         {0, D<&IFile::Read>, "Read"},
@@ -44,6 +47,12 @@ Result IFile::Write(
     LOG_DEBUG(Service_FS, "called, option={}, offset={:#x}, length={}", option.value, offset,
               size);
 
+    if (synced_save) {
+        const auto modification = SyncedSave::Modify(synced_save);
+        R_TRY(backend->Write(offset, buffer.data(), size, option));
+        // What stays in a buffer would be missing from the version sent to the cloud.
+        R_RETURN(backend->Flush());
+    }
     R_RETURN(backend->Write(offset, buffer.data(), size, option));
 }
 
@@ -56,6 +65,7 @@ Result IFile::Flush() {
 Result IFile::SetSize(s64 size) {
     LOG_DEBUG(Service_FS, "called, size={}", size);
 
+    const auto modification = SyncedSave::Modify(synced_save);
     R_RETURN(backend->SetSize(size));
 }
 

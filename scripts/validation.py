@@ -14,17 +14,18 @@ from pathlib import Path
 FORK = "mxtght/eden-emulator"
 URL_FORK = f"https://github.com/{FORK}.git"
 URL_EDEN = "https://github.com/eden-emulator/mirror.git"
-DEV, TEST, MAIN = "cloud-sync-dev", "cloud-sync-test", "cloud-sync-main"
+# Copie exacte d'Eden, version fiable, puis intégration et version candidate, qui partent de la version fiable.
+COPIE_EDEN, MAIN, DEV, TEST = "eden-main", "main", "cloud-sync-dev", "cloud-sync-test"
 # Cible d'une PR : branche dont elle doit provenir.
 PROVENANCE = {TEST: DEV, MAIN: TEST}
 REFERENCE = "Documentation/reference/tests.json"
 CLE = "Secrets/validation.key"
 ESSAIS_MAIN = ("perte_donnees", "restauration")
 
-DOCUMENTATION = re.compile(r"^(?:Documentation/|CLAUDE\.md$)")
+DOCUMENTATION = re.compile(r"^Documentation/")
 A_NOUS = re.compile(
-    r"^(?:Documentation/|Secrets/|Artefact/|scripts/|tests/|\.claude/|\.githooks/"
-    r"|CLAUDE\.md$|\.gitignore$|\.gitattributes$|\.worktreeinclude$)"
+    r"^(?:Documentation/|Secrets/|Artefact/|scripts/|tests/|\.githooks/"
+    r"|\.gitignore$|\.gitattributes$|\.worktreeinclude$)"
 )
 
 
@@ -104,6 +105,16 @@ def lire_rapport(principal, sha, cible):
 
 
 # --- Règles -------------------------------------------------------------------------------------------------------
+
+def empreinte_controles(principal):
+    """Contrôles de session du dossier principal, absents de Git : une modification se voit d'un rapport à l'autre."""
+    somme = hashlib.sha256()
+    for fichier in sorted([principal / ".claude" / "settings.json", *(principal / ".claude" / "hooks").glob("*.py")]):
+        if fichier.is_file():
+            contenu = fichier.read_bytes().replace(b"\r\n", b"\n")
+            somme.update(f"{fichier.name} {len(contenu)}\n".encode() + contenu)
+    return somme.hexdigest()[:16]
+
 
 def problemes_tests(rapport):
     """Compilation et tests. Les écarts justifiés doivent l'être par le relecteur."""

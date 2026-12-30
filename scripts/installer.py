@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 from commun import (
-    VERSIONNES, Erreur, archive_dechiffree, empreinte, git, inventaire, lire_archive, lire_mot_de_passe,
+    INTERNES, VERSIONNES, Erreur, archive_dechiffree, empreinte, git, inventaire, lire_archive, lire_mot_de_passe,
     preparer_sorties, trouver_gpg, verifier_membre, worktrees,
 )
 
@@ -101,20 +101,33 @@ def retablir_hooks(racine, bilan):
         bilan.probleme(".githooks/ est absent du dossier principal : la branche extraite n'a pas les hooks.")
 
 
+def verifier_internes(racine, bilan):
+    absents = [i for i in INTERNES if not (racine / i).exists()]
+    if absents:
+        bilan.probleme(f"Réglages internes absents ({', '.join(absents)}) : les contrôles de session ne tournent pas. "
+                       "Les restaurer avec --archive.")
+    else:
+        bilan.ok("Réglages internes présents")
+
+
 def confirmer(question):
     if not sys.stdin.isatty():
         return False
     return input(f"{question} [o/N] ").strip().lower() in ("o", "oui")
 
 
-def ecrire(cible, source, mode=0o600, date=None):
-    """Écriture complète avant remplacement : une interruption ne laisse pas de fichier tronqué."""
+def ecrire(cible, source, mode=0o600, date=None, somme=None):
+    """Écriture complète avant remplacement : une interruption ne laisse pas de fichier tronqué. somme : empreinte exigée."""
     cible.parent.mkdir(parents=True, exist_ok=True)
     provisoire = cible.with_name(cible.name + ".provisoire")
     try:
         with open(os.open(provisoire, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), 0o600), "wb") as sortie:
             for bloc in iter(lambda: source.read(1 << 20), b""):
                 sortie.write(bloc)
+        if somme is not None:
+            with open(provisoire, "rb") as ecrit:
+                if empreinte(ecrit) != somme:
+                    raise Erreur(f"L'archive a changé pendant la restauration : {cible.name} n'a pas été écrit.")
         os.chmod(provisoire, mode)
         if date is not None:
             os.utime(provisoire, (date, date))
@@ -150,7 +163,7 @@ def restaurer(racine, archive, mot, bilan):
                 verifier_membre(membre)
                 if membre.name in a_ecrire:
                     mode = 0o600 if membre.name.startswith("Secrets/") else membre.mode & 0o777
-                    ecrire(racine / membre.name, flux.extractfile(membre), mode, membre.mtime)
+                    ecrire(racine / membre.name, flux.extractfile(membre), mode, membre.mtime, contenu[membre.name])
     bilan.ok(f"Archive restaurée : {len(a_ecrire)} fichier(s) écrit(s), {identiques} déjà identique(s)")
 
 
@@ -195,6 +208,9 @@ def verifier_secrets(racine, bilan):
     secrets = inventaire(racine)
     presents = {f.relative_to(racine / "Secrets").as_posix() for f in (racine / "Secrets").rglob("*") if f.is_file()}
     for secret in secrets:
+        if secret["fichier"] not in presents and secret["automatique"]:
+            bilan.ok(f"Secret absent, recréé au premier besoin : {secret['nom']}")
+            continue
         if secret["fichier"] not in presents:
             bilan.probleme(f"Secret manquant : {secret['nom']} (Secrets/{secret['fichier']}), voir Secrets/README.md.")
             continue
@@ -227,6 +243,7 @@ def main():
         if not choix.archive.is_file():
             raise Erreur(f"Archive introuvable : {choix.archive}")
         restaurer(racine, choix.archive.resolve(), lire_mot_de_passe(choix.mot_de_passe_stdin, confirmer=False), bilan)
+    verifier_internes(racine, bilan)
     reparer_worktrees(racine, bilan)
     verifier_secrets(racine, bilan)
 

@@ -137,14 +137,26 @@ Eden documente déjà [Syncthing](../docs/user/SyncthingGuide.md). Il est gratui
 
 ## Décisions du propriétaire
 
-| Sujet | Recommandation |
+Réponses du 30 décembre 2026. La reformulation attend sa confirmation ; aucun développement avant. En cas d'écart avec les parties plus haut, ce tableau prime.
+
+| Sujet | Décision |
 | --- | --- |
-| Service cloud | Backblaze B2 |
-| Phrase de passe | Oui : chiffrement avant envoi, phrase à conserver hors du PC |
-| Données partagées avec l'Eden officiel | Oui pour la version fiable ; dossier isolé pour les versions d'essai |
-| Cloud injoignable au lancement | Prévenir et laisser jouer |
-| Cloud plus récent, sans conflit | Récupérer automatiquement, après une copie locale |
-| Diffusion | Installateur pour l'usage personnel d'abord ; publication sur GitHub à décider plus tard |
+| Service cloud | Au choix de l'utilisateur. Backblaze B2, marqué « (recommandé) », et OneDrive. D'autres services plus tard |
+| Connexion | Eden a sa propre connexion à chaque service. Il ne parle jamais à l'application OneDrive du PC, ni à celle d'un futur service |
+| Dossier cloud | Un seul dossier Eden pour tous les jeux. À la connexion : reprendre un dossier Eden existant, ou en créer un en choisissant son emplacement |
+| Chiffrement | Au choix de l'utilisateur, comme les sauvegardes WhatsApp |
+| Données locales | Même dossier que l'Eden officiel, après mise à l'abri des sauvegardes du propriétaire |
+| Cloud injoignable | Prévenir et laisser jouer |
+| Cloud plus récent, sans conflit | L'utilisateur choisit. Avant remplacement, Eden propose de télécharger la sauvegarde la moins récente |
+| Diffusion | Le propriétaire pendant le développement, puis tous les PC Windows 11 pris en charge par Eden |
+
+### OneDrive : points à trancher
+
+- **Droits.** Choisir librement l'emplacement demande l'accès à tous les fichiers du OneDrive (`Files.ReadWrite`). Le droit limité (`Files.ReadWrite.AppFolder`) impose un dossier dans « Applications » et ne vaut que pour les comptes personnels.
+- **Inscription.** Eden doit être inscrit une fois auprès de Microsoft, dans un annuaire Entra. L'obtention d'un annuaire peut demander une carte bancaire (témoignages, non confirmé). Les utilisateurs n'ont rien à inscrire.
+- **Effacement.** Eden n'efface rien, mais OneDrive n'a pas de verrou équivalent à B2. La corbeille d'un compte personnel garde les fichiers 30 jours.
+
+Sources : [droits OneDrive](https://learn.microsoft.com/en-us/onedrive/developer/rest-api/concepts/permissions_reference?view=odsp-graph-online), [dossier d'application](https://learn.microsoft.com/en-us/onedrive/developer/rest-api/concepts/special-folders-appfolder?view=odsp-graph-online), [inscription](https://learn.microsoft.com/en-ca/entra/identity-platform/reference-breaking-changes), [corbeille](https://support.microsoft.com/en-us/onedrive/restore-your-onedrive-files).
 
 ## Ordre de réalisation
 

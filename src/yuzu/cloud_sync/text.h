@@ -28,8 +28,10 @@ public:
     static QString Describe(CloudSync::Origin origin);
     /// The first trouble of the two.
     static QString Describe(const CloudSync::SyncManager::ApplyResult& result);
-    /// Instead of a failure, when the user gave up.
-    static QString Canceled();
+    /// Giving up looks like a service that does not answer. Any other failure is a real one, even
+    /// after the user gave up.
+    static QString Describe(CloudSync::CloudStatus status, bool canceled);
+    static QString Describe(const CloudSync::SyncManager::ApplyResult& result, bool canceled);
 
     /// Eden does not ship the translation of the standard buttons.
     static void NameButtons(QDialogButtonBox* box);

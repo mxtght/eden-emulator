@@ -350,8 +350,12 @@ Each save will be compared with the cloud when the game starts, then uploaded ea
 Chaque sauvegarde sera comparée au cloud au lancement du jeu, puis envoyée à chaque enregistrement du jeu.</translation>
     </message>
     <message>
-        <source>Play Without Synchronization</source>
-        <translation>Jouer sans synchronisation</translation>
+        <source>Start the Game</source>
+        <translation>Démarrer le jeu</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Annuler</translation>
     </message>
     <message>
         <source>Loading cloud profiles...</source>
@@ -376,6 +380,10 @@ Les nouveaux profils ne peuvent pas être associés au cloud actuellement. Leurs
     <message>
         <source>None ("%1" is a new profile)</source>
         <translation>Aucun (« %1 » est un nouveau profil)</translation>
+    </message>
+    <message>
+        <source>Select a profile</source>
+        <translation>Sélectionner un profil</translation>
     </message>
     <message>
         <source>Select the cloud profile that corresponds to the local profile "%1".
@@ -434,10 +442,6 @@ Le jeu peut être lancé. Sa progression sera envoyée au rétablissement de la 
     <message>
         <source>Restoring the save...</source>
         <translation>Restauration de la sauvegarde...</translation>
-    </message>
-    <message>
-        <source>Cancel</source>
-        <translation>Annuler</translation>
     </message>
     <message>
         <source>The save of %1 was not replaced.
@@ -525,6 +529,10 @@ Only local versions are displayed.</source>
 Seules les versions locales sont affichées.</translation>
     </message>
     <message>
+        <source>The cloud check was skipped.</source>
+        <translation>Vérification du cloud ignorée.</translation>
+    </message>
+    <message>
         <source>Loading history...</source>
         <translation>Chargement de l'historique...</translation>
     </message>
@@ -553,6 +561,16 @@ Seules les versions locales sont affichées.</translation>
         <translation>Indisponible pendant l'exécution d'un jeu.</translation>
     </message>
     <message>
+        <source>Loading local saves...</source>
+        <translation>Chargement des sauvegardes locales...</translation>
+    </message>
+    <message>
+        <source>The save was not replaced.
+%1</source>
+        <translation>La sauvegarde n'a pas été remplacée.
+%1</translation>
+    </message>
+    <message>
         <source>Restore this version?
 %1
 
@@ -577,12 +595,6 @@ Elle remplacera la sauvegarde actuelle sur tous les ordinateurs synchronisés. L
     <message>
         <source>The save was restored.</source>
         <translation>La sauvegarde a été restaurée.</translation>
-    </message>
-    <message>
-        <source>The save was not replaced.
-%1</source>
-        <translation>La sauvegarde n'a pas été remplacée.
-%1</translation>
     </message>
 </context>
 <context>
@@ -808,6 +820,10 @@ Dans le cas contraire, une nouvelle sélection sera nécessaire lorsque les deux
     <message>
         <source>Conflict resolved by the user</source>
         <translation>Conflit résolu par l'utilisateur</translation>
+    </message>
+    <message>
+        <source>The operation was canceled.</source>
+        <translation>Opération annulée.</translation>
     </message>
     <message>
         <source>Yes</source>

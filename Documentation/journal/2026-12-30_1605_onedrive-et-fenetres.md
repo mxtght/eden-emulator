@@ -8,7 +8,7 @@
 - Programme : second test masqué de `src/tests/cloud_sync/real_service.cpp`, par le même chemin qu'Eden (`Service`), avec les données de l'Eden d'essai connecté. Fausses sauvegardes, rien n'est supprimé en ligne.
 - Vérifié, avec chiffrement : envoi, suppression locale, restauration identique, reprise sans aucune donnée locale hormis la connexion, retour à une version antérieure, jeton renouvelé et enregistré.
 - 20 Mio envoyés en 10,9 s, petite sauvegarde suivante en 1,3 s (un seul essai).
-- Copie des fichiers d'accès faite avant l'essai : `Artefact/tests/essai_reel/copie-acces-onedrive/`, à supprimer à la fin des essais.
+- Copie des fichiers d'accès faite avant l'essai : `Secrets/acces-onedrive-essai/` (rangée d'abord dans `Artefact/`, où les secrets sont interdits, puis déplacée ; jamais publiée), à supprimer à la fin des essais.
 
 ## Fenêtres
 

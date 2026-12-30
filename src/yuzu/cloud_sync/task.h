@@ -25,11 +25,15 @@ public:
 
 /// Runs work on another thread behind a small window, and returns its result. cancel is called if
 /// the user gives up: work then has to end soon. Every other window is blocked from the start, so
-/// that nothing can happen in the middle of what the caller does.
+/// that nothing can happen in the middle of what the caller does. out_canceled tells whether the
+/// user gave up: a failure is then not one of the service.
 template <typename Work>
 auto RunTask(QWidget* parent, const QString& text, const QString& cancel_text,
-             const std::function<void()>& cancel, Work&& work) {
+             const std::function<void()>& cancel, Work&& work, bool* out_canceled = nullptr) {
     using Result = std::invoke_result_t<Work>;
+    if (out_canceled) {
+        *out_canceled = false;
+    }
     WaitingDialog progress{text, cancel_text, 0, 0, parent};
     progress.setWindowTitle(QObject::tr("Cloud Save Sync"));
     progress.setWindowModality(Qt::ApplicationModal);
@@ -44,11 +48,18 @@ auto RunTask(QWidget* parent, const QString& text, const QString& cancel_text,
     QEventLoop loop;
     QObject::connect(&watcher, &QFutureWatcherBase::finished, &loop, &QEventLoop::quit);
     QObject::connect(&progress, &QProgressDialog::canceled, &loop, [&] {
-        cancel();
-        progress.setLabelText(QObject::tr("Stopping..."));
-        progress.setCancelButton(nullptr);
         // The window hides itself after this signal.
         QTimer::singleShot(0, &progress, [&progress] { progress.show(); });
+        if (cancel_text.isEmpty() || progress.windowOpacity() < 1.0) {
+            // This work cannot be stopped, or nobody could see yet what was about to be.
+            return;
+        }
+        cancel();
+        if (out_canceled) {
+            *out_canceled = true;
+        }
+        progress.setLabelText(QObject::tr("Stopping..."));
+        progress.setCancelButton(nullptr);
     });
     watcher.setFuture(QtConcurrent::run(std::forward<Work>(work)));
     progress.show();

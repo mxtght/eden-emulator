@@ -135,6 +135,10 @@ QString Text::Describe(const SyncManager::ApplyResult& result) {
     return result.cloud != CloudStatus::Success ? Describe(result.cloud) : Describe(result.local);
 }
 
+QString Text::Canceled() {
+    return tr("The operation was canceled.");
+}
+
 void Text::NameButtons(QDialogButtonBox* box) {
     for (const auto& [kind, name] :
          {std::pair{QDialogButtonBox::Yes, tr("Yes")}, std::pair{QDialogButtonBox::No, tr("No")},
@@ -149,8 +153,9 @@ void Text::NameButtons(QDialogButtonBox* box) {
 void Text::WidenButtons(const QWidget* window) {
     for (auto* button : window->findChildren<QPushButton*>()) {
         button->ensurePolished();
-        button->setMinimumWidth(button->sizeHint().width() +
-                                2 * button->fontMetrics().averageCharWidth());
+        const auto needed = button->sizeHint();
+        button->setMinimumSize(needed.width() + 2 * button->fontMetrics().averageCharWidth(),
+                               needed.height());
     }
 }
 
@@ -222,18 +227,19 @@ void SaveCopy(QWidget* parent, CloudSync::Service& service, SyncManager& manager
         QStringLiteral("eden-save-%1-%2")
             .arg(QString::fromStdString(save_key.substr(save_key.rfind('-') + 1)),
                  QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"))));
+    bool canceled = false;
     const auto result = RunTask(
         parent, Text::tr("Exporting the save..."), Text::tr("Cancel"),
         [&service] { service.CancelQuestions(); },
-        [&] { return manager.Export(save_key, version, directory.toStdU16String()); });
+        [&] { return manager.Export(save_key, version, directory.toStdU16String()); }, &canceled);
     service.ResumeQuestions();
     if (Succeeded(result)) {
         QMessageBox::information(parent, Text::tr("Cloud Save Sync"),
                                  Text::tr("The save was exported to:\n%1").arg(directory));
     } else {
-        QMessageBox::warning(
-            parent, Text::tr("Cloud Save Sync"),
-            Text::tr("The save was not exported.\n%1").arg(Text::Describe(result)));
+        QMessageBox::warning(parent, Text::tr("Cloud Save Sync"),
+                             Text::tr("The save was not exported.\n%1")
+                                 .arg(canceled ? Text::Canceled() : Text::Describe(result)));
     }
 }
 

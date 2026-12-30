@@ -17,6 +17,7 @@
 #include "qt_common/qt_common.h"
 #include "yuzu/cloud_sync/cloud_sync_dialog.h"
 #include "yuzu/cloud_sync/controller.h"
+#include "yuzu/cloud_sync/scrolling_page.h"
 #include "yuzu/cloud_sync/task.h"
 #include "yuzu/cloud_sync/text.h"
 
@@ -34,7 +35,6 @@ CloudSyncDialog::CloudSyncDialog(QWidget* parent, Controller& controller_)
         new QLabel(tr("Save data is uploaded to personal cloud storage each time a game saves, "
                       "protecting it against the loss of this computer."));
     introduction->setWordWrap(true);
-    introduction->setMinimumWidth(460);
     state->setWordWrap(true);
     state->setTextFormat(Qt::PlainText);
     details->setWordWrap(true);
@@ -47,12 +47,14 @@ CloudSyncDialog::CloudSyncDialog(QWidget* parent, Controller& controller_)
     auto* close = new QDialogButtonBox(QDialogButtonBox::Close);
     Text::NameButtons(close);
     auto* layout = new QVBoxLayout(this);
-    // The window always has the size of what it shows, whatever the font and the language.
     layout->setSizeConstraint(QLayout::SetFixedSize);
-    layout->addWidget(introduction);
-    layout->addWidget(state);
-    layout->addWidget(details);
-    layout->addStretch();
+    auto* texts = new QVBoxLayout;
+    texts->setContentsMargins({});
+    texts->addWidget(introduction);
+    texts->addWidget(state);
+    texts->addWidget(details);
+    texts->addStretch();
+    layout->addWidget(new ScrollingPage(texts, 460));
     layout->addLayout(actions);
     layout->addWidget(close);
 
@@ -124,7 +126,7 @@ HistoryDialog::HistoryDialog(QWidget* parent, Controller& controller_)
       restore{new QPushButton(tr("Restore This Version..."))},
       copy{new QPushButton(tr("Export a Copy..."))} {
     setWindowTitle(tr("Saves and History"));
-    resize(1240, 460);
+    resize(QSize{1240, 460}.boundedTo(screen()->availableGeometry().size() * 9 / 10));
     list->setRootIsDecorated(false);
     list->setHeaderLabels(
         {tr("Date"), tr("Computer"), tr("Size"), tr("Origin"), tr("Location"), tr("State")});
@@ -160,14 +162,16 @@ void HistoryDialog::LoadSaves() {
         return;
     }
     std::vector<std::string> found;
+    bool canceled = false;
     const auto status = RunTask(
         this, tr("Loading saves..."), tr("Skip"), [&service] { service.CancelQuestions(); },
-        [&] { return manager->ListSaves(&found); });
+        [&] { return manager->ListSaves(&found); }, &canceled);
     service.ResumeQuestions();
     if (status != CloudStatus::Success) {
         QMessageBox::warning(
             this, windowTitle(),
-            tr("%1\nOnly local versions are displayed.").arg(Text::Describe(status)));
+            tr("%1\nOnly local versions are displayed.")
+                .arg(canceled ? tr("The cloud check was skipped.") : Text::Describe(status)));
     }
     keys = std::move(found);
     const QSignalBlocker blocker{saves};
@@ -193,14 +197,16 @@ void HistoryDialog::LoadVersions() {
                               : std::filesystem::path{};
     std::vector<VersionInfo> found;
     bool damaged = false;
+    bool canceled = false;
     const auto status = RunTask(
         this, tr("Loading history..."), tr("Skip"), [&service] { service.CancelQuestions(); },
-        [&] { return manager->GetHistory(key, &found, &damaged, directory); });
+        [&] { return manager->GetHistory(key, &found, &damaged, directory); }, &canceled);
     service.ResumeQuestions();
     if (status != CloudStatus::Success) {
         QMessageBox::warning(
             this, windowTitle(),
-            tr("%1\nOnly local versions are displayed.").arg(Text::Describe(status)));
+            tr("%1\nOnly local versions are displayed.")
+                .arg(canceled ? tr("The cloud check was skipped.") : Text::Describe(status)));
     }
     if (damaged) {
         QMessageBox::warning(this, windowTitle(),
@@ -245,31 +251,49 @@ void HistoryDialog::UpdateButtons() {
 void HistoryDialog::Restore() {
     auto& service = controller.GetService();
     const auto manager = service.GetManager();
-    const auto* version = Selected();
-    if (!manager || !version) {
+    const auto* selected = Selected();
+    if (!manager || !selected) {
         return;
     }
+    // A copy: the list is loaded again below.
+    const auto version = *selected;
     const auto key = keys[static_cast<std::size_t>(saves->currentRow())];
     const auto id = service.ReadSaveKey(key);
-    const auto chosen = version->id;
+    const auto chosen = version.id;
     if (!id) {
         return;
+    }
+    const auto directory = ::Service::FileSystem::GetSyncedSavePath(*QtCommon::vfs, *id);
+    // Another program may have changed the save since: what is about to be replaced has to be
+    // known, and offered for export.
+    const auto recorded = RunTask(
+        this, tr("Loading local saves..."), {}, [] {},
+        [&] { return manager->RecordSave(key, directory); });
+    if (recorded != Status::Success && recorded != Status::Unchanged &&
+        recorded != Status::EmptySave) {
+        QMessageBox::warning(this, windowTitle(),
+                             tr("The save was not replaced.\n%1").arg(Text::Describe(recorded)));
+        return;
+    }
+    if (recorded == Status::Success) {
+        LoadVersions();
     }
     QMessageBox question{
         QMessageBox::Question, windowTitle(),
         tr("Restore this version?\n%1\n\nIt will replace the current save on all synchronized "
            "computers. The current save remains available in the history.")
-            .arg(Text::Version(*version, service.GetDevice())),
+            .arg(Text::Version(version, service.GetDevice())),
         QMessageBox::Yes | QMessageBox::No, this};
     question.setTextFormat(Qt::PlainText);
     Text::NameButtons(question.findChild<QDialogButtonBox*>());
     // As before any replacement.
     const auto current = std::ranges::find_if(versions, &VersionInfo::current);
     QPushButton* download =
-        current == versions.end()
+        recorded == Status::EmptySave || current == versions.end()
             ? nullptr
             : question.addButton(tr("Export the Current Save..."), QMessageBox::ActionRole);
     Text::WidenButtons(&question);
+    question.setDefaultButton(QMessageBox::No);
     while (true) {
         question.exec();
         if (download && question.clickedButton() == download) {
@@ -288,16 +312,17 @@ void HistoryDialog::Restore() {
             replaced.push_back(other.id);
         }
     }
-    const auto directory = ::Service::FileSystem::GetSyncedSavePath(*QtCommon::vfs, *id);
+    bool canceled = false;
     const auto result = RunTask(
         this, tr("Restoring the save..."), tr("Cancel"), [&service] { service.CancelQuestions(); },
-        [&] { return manager->Choose(key, directory, chosen, replaced); });
+        [&] { return manager->Choose(key, directory, chosen, replaced); }, &canceled);
     service.ResumeQuestions();
     if (Succeeded(result)) {
         QMessageBox::information(this, windowTitle(), tr("The save was restored."));
     } else {
         QMessageBox::warning(this, windowTitle(),
-                             tr("The save was not replaced.\n%1").arg(Text::Describe(result)));
+                             tr("The save was not replaced.\n%1")
+                                 .arg(canceled ? Text::Canceled() : Text::Describe(result)));
     }
     LoadVersions();
 }

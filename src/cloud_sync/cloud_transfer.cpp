@@ -84,10 +84,11 @@ CloudTransfer::UploadResult CloudTransfer::UploadPending(std::string_view save_k
         if (result.cloud != CloudStatus::Success) {
             return result;
         }
-        ++result.uploaded;
-        // Without the receipt the version is merely uploaded again.
+        // Without the receipt the version is merely uploaded again: that is no progress.
         if (const auto status = store.AddReceipt(save_key, id); status != Status::Success) {
             result.local = status;
+        } else {
+            ++result.uploaded;
         }
     }
     return result;

@@ -84,7 +84,7 @@ private:
     void Update();
     void OpenDialog();
     /// Tells through out_linked whether saves can be sent that could not be before.
-    [[nodiscard]] bool LinkProfiles(bool* out_linked = nullptr);
+    [[nodiscard]] bool LinkProfiles(bool launching, bool* out_linked = nullptr);
     [[nodiscard]] Decision CheckSave(const std::string& save_key);
     /// Warns that the save will not be synchronized for now.
     [[nodiscard]] bool AskToPlayAnyway(const QString& text);

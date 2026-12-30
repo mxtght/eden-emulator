@@ -329,9 +329,7 @@ void SyncManager::UploadLoop(std::stop_token stop) {
             retry_delay = options.first_retry;
             uploads_changed.wait(lock, stop, new_request);
         } else {
-            // Without its receipt, a version is sent again each time: that one must slow down.
-            if (total.cloud == CloudStatus::Success && upload_errors.empty() &&
-                total.uploaded != 0) {
+            if (total.cloud == CloudStatus::Success && total.uploaded != 0) {
                 // More came in the meantime: that is not a failure.
                 retry_delay = options.first_retry;
             }
@@ -530,8 +528,8 @@ Status SyncManager::JoinTwins(std::string_view save_key, const Hash& version,
     if (!loaded) {
         return Status::NotFound;
     }
-    // This is not progress: it must not look more recent than what was played.
-    auto request = MakeRequest(save_key, Origin::Merge);
+    // This is not progress, and nobody chose anything: it must look like what was played.
+    auto request = MakeRequest(save_key, loaded->origin);
     request.created = loaded->created;
     return RecordChoice(request, version, twins, out_id);
 }

@@ -16,7 +16,7 @@
 
 ## En cours
 
-- Étape 5 : validation vers `cloud-sync-test`. Quatorze versions ont été refusées en relecture (`ff5b8864ec`, `99fb354152`, puis `41f9fe2818`, `992bae068d`, `8a0053ae8d` et `b62464ba91` pour les seuls hooks, enfin `1450491d4d`, `d076ff3af6`, `1ad26ee579`, `eac18b3de8`, `00263fadde`, `85e08c7d09`, `dffff88fb9` et `834fce5d4c`) ; les défauts sont corrigés avec un test chacun, sauf ceux des fenêtres, essayés à la main, et le lien vers un autre disque, non essayé ([journal](journal/2026-12-30_0744_corrections-premiere-relecture.md)). La validation recommence depuis le début.
+- Étape 5 : validation vers `cloud-sync-test`. Quinze versions ont été refusées en relecture (`ff5b8864ec`, `99fb354152`, puis `41f9fe2818`, `992bae068d`, `8a0053ae8d` et `b62464ba91` pour les seuls hooks, enfin `1450491d4d`, `d076ff3af6`, `1ad26ee579`, `eac18b3de8`, `00263fadde`, `85e08c7d09`, `dffff88fb9`, `834fce5d4c` et `26bcde8469`) ; les défauts sont corrigés avec un test chacun, sauf ceux des fenêtres, essayés à la main, et le lien vers un autre disque, non essayé ([journal](journal/2026-12-30_0744_corrections-premiere-relecture.md)). La validation recommence depuis le début.
 - Installateur : fabriqué et essayé dans un dossier d'essai (installation, mise à jour, refus, lancement, désinstallation). Reste l'essai sur un Windows sans outil de développement, puis la fabrication depuis `cloud-sync-main` ([journal](journal/2026-12-30_1215_installateur-et-verrou.md)).
 
 ## À faire
@@ -39,6 +39,8 @@
 - « Garder cette version » crée d'abord la nouvelle version, puis remplace la sauvegarde : si le remplacement échoue, la version reste dans l'historique, part aussi vers les autres PC, et le choix est proposé à nouveau.
 - Si le dossier de données d'Eden est remplacé à la main par une ancienne copie, ses sauvegardes sont prises pour les plus récentes. Les versions précédentes restent dans l'historique.
 - Quelqu'un qui entre dans le compte cloud peut y ajouter des versions et remplir le disque du PC : 16 Mio par version et 2 Gio par fichier, sans limite de nombre. « Passer » arrête le téléchargement.
+- Environ 10 000 versions en conflit pour un même jeu : 34 à 56 s de comparaison à chaque lancement, que « Passer » n'interrompt pas. 300 versions : moins d'une seconde.
+- Une ancienne copie remise à la main dans le dossier de sauvegarde, puis jouée avant toute comparaison avec le cloud : une question est posée une fois, même si l'une des deux semble dépassée.
 - Un bucket Backblaze rendu public après la connexion n'est pas détecté.
 - Une sauvegarde partagée avec un autre émulateur par un lien est remplacée à travers le lien : les deux émulateurs voient la nouvelle. Si le lien mène à un autre disque, Eden refuse et l'explique.
 - Eden fermé de force pendant une partie lancée sans synchro : la progression est retrouvée à la prochaine ouverture, pas avant.

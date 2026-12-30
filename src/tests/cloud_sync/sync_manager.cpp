@@ -324,6 +324,16 @@ TEST_CASE("CloudSync: decisions before a game starts", "[cloud_sync][cloud_perte
         REQUIRE(two.WaitForUploads(Timeout));
         // The first computer just sees a newer version, and both saves are still in the cloud.
         plan = one.PrepareLaunch(SaveKey, first.Save());
+        if (chosen_data == "2") {
+            // It already has these very files: there is nothing to ask.
+            REQUIRE(plan.action == LaunchAction::Play);
+            // What it does next follows the version of the cloud.
+            play(first, one, "3");
+            plan = two.PrepareLaunch(SaveKey, second.Save());
+            REQUIRE(plan.action == LaunchAction::Update);
+            REQUIRE(plan.versions.size() == 1);
+            return;
+        }
         REQUIRE(plan.action == LaunchAction::Update);
         REQUIRE(one.Update(SaveKey, first.Save(), plan.versions.front()).local == Status::Success);
         REQUIRE(first.Read("a.bin") == chosen_data);
@@ -339,9 +349,14 @@ TEST_CASE("CloudSync: decisions before a game starts", "[cloud_sync][cloud_perte
         REQUIRE(second.Read("a.bin") == "1");
         REQUIRE(two.WaitForUploads(Timeout));
         REQUIRE(two.PrepareLaunch(SaveKey, second.Save()).action == LaunchAction::Play);
-        plan = one.PrepareLaunch(SaveKey, first.Save());
-        REQUIRE(plan.action == LaunchAction::Update);
         REQUIRE(std::ranges::contains(CloudHistory(cloud, "a.bin"), "worse"));
+        // The first computer never left that save.
+        REQUIRE(first.Read("a.bin") == "1");
+        REQUIRE(one.PrepareLaunch(SaveKey, first.Save()).action == LaunchAction::Play);
+        play(first, one, "2");
+        plan = two.PrepareLaunch(SaveKey, second.Save());
+        REQUIRE(plan.action == LaunchAction::Update);
+        REQUIRE(plan.versions.size() == 1);
     }
     SECTION("The save was deleted") {
         fs::remove_all(second.Save());

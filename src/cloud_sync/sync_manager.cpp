@@ -444,6 +444,14 @@ LaunchPlan SyncManager::PrepareLaunch(std::string_view save_key,
     }
     if (remote.heads.size() == 1 &&
         Compare(local, remote.heads.front(), load) == Relation::RemoteNewer) {
+        const auto mine = store.LoadVersion(save_key, local);
+        const auto theirs = store.LoadVersion(save_key, remote.heads.front());
+        if (mine && theirs && mine->contents == theirs->contents &&
+            store.SetHead(save_key, remote.heads.front()) == Status::Success) {
+            // Another computer chose the save this one already has.
+            plan.action = LaunchAction::Play;
+            return plan;
+        }
         plan.action = LaunchAction::Update;
         plan.local = local;
         plan.versions = std::move(remote.heads);

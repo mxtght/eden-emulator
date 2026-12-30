@@ -129,6 +129,32 @@ TEST_CASE("CloudSync: an interrupted upload resumes", "[cloud_sync][cloud_perte]
     REQUIRE(cloud.puts == 0);
 }
 
+TEST_CASE("CloudSync: a single failed call never publishes an incomplete version",
+          "[cloud_sync][cloud_perte]") {
+    // Two versions of two files each: six calls.
+    const int failed_call = GENERATE(0, 1, 2, 3, 4, 5);
+    const auto failure = GENERATE(CloudStatus::Unavailable, CloudStatus::Rejected);
+    INFO("call " << failed_call);
+    TemporarySave save;
+    FakeCloud cloud;
+    VersionStore store{save.StoreRoot()};
+    for (const auto* data : {"1", "2"}) {
+        save.Write("a.bin", std::string{"a"} + data);
+        save.Write("b.bin", std::string{"b"} + data);
+        static_cast<void>(save.Snapshot(store));
+    }
+    cloud.calls_before_failure = failed_call;
+    cloud.fails_once = true;
+    cloud.failure_status = failure;
+    CloudTransfer transfer{store, cloud};
+    REQUIRE(transfer.UploadPending(SaveKey).cloud == failure);
+    RequireCompleteCloud(cloud);
+    REQUIRE_FALSE(store.ListPending(SaveKey).empty());
+    REQUIRE(transfer.UploadPending(SaveKey).cloud == CloudStatus::Success);
+    RequireCompleteCloud(cloud);
+    REQUIRE(store.ListPending(SaveKey).empty());
+}
+
 TEST_CASE("CloudSync: unchanged files are sent once", "[cloud_sync]") {
     TemporarySave save;
     FakeCloud cloud;

@@ -65,12 +65,17 @@ public:
     int puts{};
     /// Calls that succeed before the failures start. Negative: never fails.
     int calls_before_failure{-1};
+    /// Only one call fails, then the service works again.
+    bool fails_once{};
     CloudStatus failure_status{CloudStatus::Unavailable};
     bool answer_lost{};
 
 private:
     std::optional<CloudStatus> NextCall() {
         if (calls_before_failure == 0) {
+            if (fails_once) {
+                calls_before_failure = -1;
+            }
             return failure_status;
         }
         if (calls_before_failure > 0) {

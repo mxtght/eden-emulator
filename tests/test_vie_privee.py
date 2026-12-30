@@ -115,6 +115,15 @@ class ViePrivee(Publication):
         for commande, code in (
             (f"gh pr comment 3 {R} --body 'vu par Zorglub'", 2), (f"gh pr comment 3 {R} --body-file fuite.md", 2),
             (f"gh pr comment 3 {R} --body-file propre.md", 0), (f"gh pr comment 3 {R} --body-file absent.md", 2),
+            # Le fichier contrôlé doit être celui qui part : rien d'autre dans la commande.
+            (f"echo zorglub > propre.md; gh pr comment 3 {R} --body-file propre.md", 2),
+            (f"cat > propre.md <<'E'\nzorglub\nE\ngh pr comment 3 {R} --body-file propre.md", 2),
+            (f"cp fuite.md propre.md && gh pr comment 3 {R} --body-file propre.md", 2),
+            (f'cd "$D" && gh pr comment 3 {R} --body-file propre.md', 2),
+            (f"cd - && gh pr create {R} --base cloud-sync-test --head cloud-sync-dev -t x --body-file propre.md", 2),
+            (f"bash -c 'cp fuite.md propre.md; gh pr comment 3 {R} --body-file propre.md'", 2),
+            (f"cp fuite.md propre.md; gh api repos/mxtght/eden-emulator/issues/3/comments -F body=@propre.md", 2),
+            (f"gh api repos/mxtght/eden-emulator/issues/3/comments -F body=@propre.md", 0),
             (f"gh pr comment 3 {R} --body-file -", 2), (f'gh pr comment 3 {R} --body "$(cat fuite.md)"', 2),
             (f'gh pr comment 3 {R} --body "`cat fuite.md`"', 2), (f"gh pr comment 3 {R} --body `cat fuite.md`", 2),
             (f"gh pr comment 3 {R} --body 'appelle Commit() une fois'", 0),

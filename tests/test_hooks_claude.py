@@ -123,13 +123,13 @@ ACCEPTEES = (
     ("Bash", "ls -la Artefact/sauvegardes-eden; cp -r Artefact/sauvegardes-eden/2026 copie"),
     ("Bash", "cd Artefact/tests && rm -rf ./essai ../logs/vieux && find ../logs -name '*.log' -delete"),
     ("Bash", "rm -rf build/* && mv a.txt Artefact/logs/ && mv b.txt c.txt"),
-    ("Bash", 'cd build && rm -f "$FICHIER"; for f in *.tmp; do rm "$f"; done; python -c "print(1)"'),
+    ("Bash", 'cd build && rm -f a.o; for f in *.tmp; do echo "$f"; done; python -c "print(1)"'),
     ("PowerShell", "Copy-Item -Recurse Artefact\\sauvegardes-eden -Destination D:\\cle -Force -ErrorAction Stop"),
     ("PowerShell", "Expand-Archive Artefact\\sauvegardes-eden\\a.zip -DestinationPath C:\\essai"),
     ("PowerShell", "robocopy Artefact\\sauvegardes-eden D:\\cle /E; Move-Item a.txt b.txt -Force"),
     ("Bash", "tar -xf Artefact/sauvegardes-eden/a.tar -C ../essai; python -c 'print(1)'"),
     ("PowerShell", "Remove-Item -Recurse -Force C:\\ailleurs\\build; cmd /c dir"),
-    ("Bash", "cd build && ls *.o | xargs rm"),
+    ("Bash", "cd build && ls *.o; rm build/*.o"),
     ("Bash", "rm -rf Artefact/tests/essai; git clean -fdxn; git clean -fd"),
     ("PowerShell", "git commit -m @'\nfix: refuser --no-verify\n\nL'option -n est \"refusée\".\n'@"),
     ("PowerShell", "Get-ChildItem 'C:\\dossier\\' | Where-Object { $_.Name -eq \"git\" }"),
@@ -137,12 +137,6 @@ ACCEPTEES = (
 
 
 class HooksClaude(DepotJetable):
-    def setUp(self):
-        super().setUp()
-        # Un « cd » vers un dossier absent échoue : ceux-ci doivent exister.
-        for dossier in ("build", "Artefact/logs", "Artefact/tests"):
-            (self.depot / dossier).mkdir(parents=True, exist_ok=True)
-
     def lancer(self, evenement, entree, cwd=None, projet=None, brut=None):
         commande = REGLAGES["hooks"][evenement][0]["hooks"][0]["command"]
         cwd = cwd or self.depot

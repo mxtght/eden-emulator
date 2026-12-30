@@ -5,6 +5,8 @@
 
 #include <filesystem>
 #include <memory>
+#include <string>
+#include <vector>
 
 #include "cloud_sync/service.h"
 #include "core/file_sys/fs_save_data_types.h"
@@ -36,5 +38,8 @@ void CloseSyncedSaves();
 
 /// Where a save is, or would be created.
 std::filesystem::path GetSyncedSavePath(FileSys::VfsFilesystem& vfs, const CloudSync::SaveId& id);
+
+/// Saves found on this computer. An empty profile stands for those shared by every profile.
+std::vector<CloudSync::SaveId> ListSavesToSync(const std::vector<std::string>& profiles);
 
 } // namespace Service::FileSystem

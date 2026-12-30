@@ -110,9 +110,11 @@ struct LaunchPlan {
     LaunchAction action{};
     /// Update, OfferRestore: the only entry is the version to use. Conflict: the choices.
     std::vector<Hash> versions;
-    /// Update, Conflict: the version found on this computer. A conflict also lists it in versions,
+    /// Update, Conflict: the version found on this computer, if any. A conflict also lists it in versions,
     /// unless one of them already contains it.
     std::optional<Hash> local;
+    /// Some versions of the cloud cannot be read, and were left out.
+    bool damaged{};
     Status error{Status::Success};
 };
 
@@ -146,6 +148,9 @@ struct SyncOptions {
     std::chrono::milliseconds last_retry{300000};
     /// Commits in a row the background may miss before the game waits for its snapshot.
     int max_missed_commits{3};
+    /// Tells whether the cloud folder is still the right one. May be empty. The argument is true when
+    /// the user is waiting for the answer.
+    std::function<CloudStatus(bool)> check_folder{};
 };
 
 /// Records and uploads saves in the background. Only one may exist per root directory.
@@ -181,6 +186,10 @@ public:
     [[nodiscard]] LaunchPlan PrepareLaunch(std::string_view save_key,
                                            const std::filesystem::path& directory);
 
+    /// Records what a save holds now, without asking the cloud anything.
+    [[nodiscard]] Status RecordSave(std::string_view save_key,
+                                    const std::filesystem::path& directory);
+
     struct ApplyResult {
         CloudStatus cloud{CloudStatus::Success};
         Status local{Status::Success};
@@ -203,8 +212,10 @@ public:
     [[nodiscard]] CloudStatus ListSaves(std::vector<std::string>* out_keys);
 
     /// Every version of a save, most recent first. The local ones are listed whatever the result is.
+    /// out_damaged tells whether some versions of the cloud cannot be read.
     [[nodiscard]] CloudStatus GetHistory(std::string_view save_key,
-                                         std::vector<VersionInfo>* out_versions);
+                                         std::vector<VersionInfo>* out_versions,
+                                         bool* out_damaged = nullptr);
 
     /// Writes a copy of a version for the user, in a directory that must be missing or empty.
     [[nodiscard]] ApplyResult Export(std::string_view save_key, const Hash& version,
@@ -223,7 +234,12 @@ private:
     void UploadLoop(std::stop_token stop);
     /// Records a session if nothing changes meanwhile. sessions_mutex must not be held.
     Status Record(SaveSession& session, std::uint64_t generation, Origin origin);
+    /// Asks the cloud about a save. Sends again what it lost.
+    [[nodiscard]] CloudStatus FetchHistory(VersionStore& view, std::string_view save_key,
+                                           CloudTransfer::RemoteState* out_state);
     void ReportLocal(Status status, std::string_view save_key);
+    /// state_mutex must be held.
+    void ShowLocalError();
     void WakeUploads(std::size_t new_versions,
                      std::chrono::steady_clock::time_point since = std::chrono::steady_clock::now());
     [[nodiscard]] SnapshotRequest MakeRequest(std::string_view save_key, Origin origin) const;
@@ -247,6 +263,9 @@ private:
     mutable std::mutex state_mutex;
     std::condition_variable_any uploads_changed;
     SyncState state;
+    /// Saves that could not be recorded, and those that could not be read to be sent.
+    std::map<std::string, Status, std::less<>> record_errors;
+    std::map<std::string, Status, std::less<>> upload_errors;
     /// Increases whenever there may be something to upload.
     std::uint64_t upload_requests{1};
     std::uint64_t uploads_done{};

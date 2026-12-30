@@ -172,6 +172,15 @@ Status VersionStore::AddReceipt(std::string_view save_key, const Hash& id) {
     return WriteFileAtomic(SentPath(save_key) / id, id);
 }
 
+Status VersionStore::ForgetReceipts(std::string_view save_key) {
+    if (!IsSaveKey(save_key)) {
+        return Status::UnsafePath;
+    }
+    std::error_code ec;
+    fs::remove_all(SentPath(save_key), ec);
+    return ec ? Status::IoError : Status::Success;
+}
+
 bool VersionStore::HasReceipt(std::string_view save_key, const Hash& id) const {
     // Uploading once more is harmless, forgetting to is not: only an intact receipt counts.
     return IsSaveKey(save_key) && IsHash(id) &&

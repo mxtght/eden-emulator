@@ -72,6 +72,8 @@ public:
     [[nodiscard]] std::vector<Hash> ListVersions(std::string_view save_key) const;
 
     [[nodiscard]] Status AddReceipt(std::string_view save_key, const Hash& id);
+    /// The cloud lost what it had received: everything will be sent again.
+    [[nodiscard]] Status ForgetReceipts(std::string_view save_key);
     [[nodiscard]] bool HasReceipt(std::string_view save_key, const Hash& id) const;
 
     /// Complete versions without a receipt. Parents always come before their children.

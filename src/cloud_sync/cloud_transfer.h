@@ -45,6 +45,8 @@ public:
         std::vector<Hash> versions;
         /// Some remote versions are damaged. The others are still usable.
         bool damaged{};
+        /// The cloud no longer has versions it had received.
+        bool missing{};
     };
 
     /// Learns the remote history, without downloading any save.

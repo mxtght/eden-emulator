@@ -224,7 +224,12 @@ ServiceStatus Service::Launch(Connection connection) {
         SyncOptions{.root = root,
                     .work_root = work_root,
                     .device = device,
-                    .cloud_folder = next->connection.folder.id},
+                    .cloud_folder = next->connection.folder.id,
+                    .check_folder =
+                        [target = next.get(), id = next->connection.folder.id](bool user_waits) {
+                            auto& link = user_waits ? target->questions : target->uploads;
+                            return CheckFolder(*link.raw, id);
+                        }},
         next->uploads.Get(), next->questions.Get());
     running = std::move(next);
     return ServiceStatus::Running;

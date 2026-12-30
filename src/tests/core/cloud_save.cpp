@@ -11,6 +11,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "cloud_sync/backblaze.h"
+#include "cloud_sync/cloud_folder.h"
 #include "cloud_sync/service.h"
 #include "core/core.h"
 #include "core/file_sys/fssrv/fssrv_sf_path.h"
@@ -23,6 +25,7 @@
 #include "tests/cloud_sync/temporary_save.h"
 
 import common;
+import common.fs;
 import common.types;
 
 using namespace Service::FileSystem;
@@ -57,8 +60,10 @@ struct EnabledSync {
         CloudSync::Connection connection{.kind = CloudSync::ServiceKind::Backblaze,
                                          .key = {"key", "secret"},
                                          .directory = "b1/mine/Eden/",
-                                         .directory_label = "Eden",
-                                         .folder = {.id = "0123", .master_key = std::nullopt}};
+                                         .directory_label = "Eden"};
+        CloudSync::BackblazeProvider provider{cloud, connection.key, connection.directory};
+        REQUIRE(CloudSync::CreateFolder(provider, std::nullopt, &connection.folder) ==
+                CloudSync::FolderStatus::Success);
         REQUIRE(service->Enable(connection) == CloudSync::ServiceStatus::Running);
         CloudSync::SetGlobalService(service);
         computer.Write("old.bin", "old");
@@ -151,6 +156,36 @@ TEST_CASE("CloudSync: only the saves of games are followed", "[cloud_sync][core]
     CloudSync::SetGlobalService(nullptr);
     REQUIRE_FALSE(OpenSyncedSave(Title, User, EnabledSync::Attribute(Type::Device),
                                  sync.directory));
+}
+
+TEST_CASE("CloudSync: the saves of this computer are found", "[cloud_sync][core]") {
+    TemporarySave computer;
+    const auto previous = Common::FS::GetEdenPath(Common::FS::EdenPath::SaveDir);
+    struct Restore {
+        std::filesystem::path path;
+        ~Restore() {
+            Common::FS::SetEdenPath(Common::FS::EdenPath::SaveDir, path);
+        }
+    } restore{previous};
+    Common::FS::SetEdenPath(Common::FS::EdenPath::SaveDir, computer.root);
+
+    const std::string profile = "0123456789abcdef0123456789abcdef";
+    FileSys::RealVfsFilesystem vfs;
+    const std::vector<CloudSync::SaveId> expected{{Title, {}}, {Title + 0x1000, profile}};
+    for (const auto& id : expected) {
+        const auto path = GetSyncedSavePath(vfs, id);
+        REQUIRE(CloudSync::PathToUtf8(path).starts_with(CloudSync::PathToUtf8(computer.root)));
+        std::filesystem::create_directories(path);
+        // Not saves.
+        std::filesystem::create_directories(path.parent_path() / "0100");
+        std::filesystem::create_directories(path.parent_path() / "not a title !!!!");
+    }
+    const auto found = ListSavesToSync({{}, profile});
+    REQUIRE(found.size() == expected.size());
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+        REQUIRE(found[i].title == expected[i].title);
+        REQUIRE(found[i].profile == expected[i].profile);
+    }
 }
 
 #endif

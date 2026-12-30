@@ -136,6 +136,17 @@ FolderStatus CreateFolder(CloudProvider& provider, const std::optional<std::stri
     return status == FolderStatus::NotFound ? FolderStatus::Unavailable : status;
 }
 
+CloudStatus CheckFolder(CloudProvider& provider, std::string_view id) {
+    std::string text;
+    if (const auto status = provider.Get(FolderFileName, MaxFolderFileSize, &text);
+        status != CloudStatus::Success) {
+        return status;
+    }
+    return text.starts_with(Header) && text.contains(std::format("\nid {}\n", id))
+               ? CloudStatus::Success
+               : CloudStatus::NotFound;
+}
+
 EncryptedProvider::EncryptedProvider(CloudProvider& provider_, FolderKeys keys_)
     : provider{provider_}, keys{std::move(keys_)} {}
 

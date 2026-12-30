@@ -41,11 +41,21 @@ SnapshotRequest SyncManager::MakeRequest(std::string_view save_key, Origin origi
 void SyncManager::ReportLocal(Status status, std::string_view save_key) {
     std::scoped_lock lock{state_mutex};
     if (status != Status::Success) {
-        state.local = status;
-        state.local_save_key = save_key;
-    } else if (state.local_save_key == save_key) {
+        record_errors.insert_or_assign(std::string{save_key}, status);
+    } else if (const auto it = record_errors.find(save_key); it != record_errors.end()) {
+        record_errors.erase(it);
+    }
+    ShowLocalError();
+}
+
+void SyncManager::ShowLocalError() {
+    const auto& errors = record_errors.empty() ? upload_errors : record_errors;
+    if (errors.empty()) {
         state.local = Status::Success;
         state.local_save_key.clear();
+    } else {
+        state.local_save_key = errors.begin()->first;
+        state.local = errors.begin()->second;
     }
 }
 
@@ -232,6 +242,7 @@ void SyncManager::UploadLoop(std::stop_token stop) {
     VersionStore upload_store{options.root / "store", options.cloud_folder};
     CloudTransfer transfer{upload_store, uploads};
     auto retry_delay = options.first_retry;
+    bool checked = !options.check_folder;
 
     while (!stop.stop_requested()) {
         std::uint64_t request{};
@@ -241,15 +252,19 @@ void SyncManager::UploadLoop(std::stop_token stop) {
         }
         CloudTransfer::UploadResult total;
         std::size_t pending = 0;
-        std::string damaged_save;
+        std::map<std::string, Status, std::less<>> errors;
+        if (!checked) {
+            // Sending to a folder that was emptied, or that has another key, would look like a success.
+            total.cloud = options.check_folder(false);
+            checked = total.cloud == CloudStatus::Success;
+        }
         for (const auto& save_key : upload_store.ListSaves()) {
             if (total.cloud == CloudStatus::Success && !stop.stop_requested()) {
                 const auto result = transfer.UploadPending(save_key);
                 total.cloud = result.cloud;
                 total.uploaded += result.uploaded;
                 if (result.local != Status::Success) {
-                    total.local = result.local;
-                    damaged_save = save_key;
+                    errors.emplace(save_key, result.local);
                 }
             }
             pending += upload_store.ListPending(save_key).size();
@@ -266,9 +281,10 @@ void SyncManager::UploadLoop(std::stop_token stop) {
                 SteadyClock::now() - *pending_since);
             pending_since.reset();
         }
-        if (total.local != Status::Success) {
-            state.local = total.local;
-            state.local_save_key = damaged_save;
+        upload_errors = std::move(errors);
+        ShowLocalError();
+        if (total.cloud == CloudStatus::NotFound) {
+            checked = !options.check_folder;
         }
         uploads_done = request;
         uploads_changed.notify_all();
@@ -284,6 +300,43 @@ void SyncManager::UploadLoop(std::stop_token stop) {
             retry_delay = std::min(retry_delay * 2, options.last_retry);
         }
     }
+}
+
+Status SyncManager::RecordSave(std::string_view save_key, const std::filesystem::path& directory) {
+    std::scoped_lock lock{store_mutex};
+    if (std::ranges::contains(unrecovered, save_key)) {
+        return Status::Interrupted;
+    }
+    Hash id;
+    const auto status =
+        TakeSnapshot(store, directory, MakeRequest(save_key, Origin::Untracked), &id);
+    if (status == Status::Success) {
+        WakeUploads(1);
+    }
+    const bool recorded = status == Status::Success || status == Status::Unchanged ||
+                          status == Status::EmptySave;
+    ReportLocal(recorded ? Status::Success : status, save_key);
+    return status;
+}
+
+CloudStatus SyncManager::FetchHistory(VersionStore& view, std::string_view save_key,
+                                      CloudTransfer::RemoteState* out_state) {
+    const auto status = CloudTransfer{view, questions}.FetchHistory(save_key, out_state);
+    if (status != CloudStatus::Success || (!out_state->missing && !out_state->damaged)) {
+        return status;
+    }
+    if (options.check_folder) {
+        if (const auto folder = options.check_folder(true); folder != CloudStatus::Success) {
+            std::scoped_lock lock{state_mutex};
+            state.cloud = folder;
+            return folder;
+        }
+    }
+    if (out_state->missing) {
+        ReportLocal(view.ForgetReceipts(save_key), save_key);
+        WakeUploads(0);
+    }
+    return CloudStatus::Success;
 }
 
 LaunchPlan SyncManager::PrepareLaunch(std::string_view save_key,
@@ -309,10 +362,11 @@ LaunchPlan SyncManager::PrepareLaunch(std::string_view save_key,
     }
 
     CloudTransfer::RemoteState remote;
-    if (CloudTransfer{store, questions}.FetchHistory(save_key, &remote) != CloudStatus::Success) {
+    if (FetchHistory(store, save_key, &remote) != CloudStatus::Success) {
         plan.action = LaunchAction::CloudUnavailable;
         return plan;
     }
+    plan.damaged = remote.damaged;
     const auto load = [this, save_key](const Hash& id) { return store.LoadVersion(save_key, id); };
     if (status == Status::EmptySave) {
         // Versions that were never sent count too.
@@ -357,8 +411,8 @@ LaunchPlan SyncManager::PrepareLaunch(std::string_view save_key,
             return Compare(local, other, load) == Relation::RemoteNewer;
         })) {
         plan.versions.push_back(local);
-        plan.local = local;
     }
+    plan.local = local;
     return plan;
 }
 
@@ -378,6 +432,11 @@ SyncManager::ApplyResult SyncManager::Update(std::string_view save_key,
         if (result.cloud != CloudStatus::Success || result.local != Status::Success) {
             return {.cloud = result.cloud, .local = result.local};
         }
+    }
+    // A game may have started during the download. None can open its save during the replacement.
+    std::scoped_lock sessions_lock{sessions_mutex};
+    if (sessions.contains(save_key)) {
+        return {.local = Status::Interrupted};
     }
     const auto status = restorer.Restore(
         {.save_key = std::string{save_key}, .version = version, .save_directory = directory});
@@ -433,30 +492,34 @@ SyncManager::ApplyResult SyncManager::Choose(std::string_view save_key,
 
 CloudStatus SyncManager::ListSaves(std::vector<std::string>* out_keys) {
     std::vector<std::string> remote;
-    std::scoped_lock lock{store_mutex};
-    const auto result = CloudTransfer{store, questions}.ListSaves(&remote);
+    // Its own instance, as below: a game may be running, and must not wait for the network.
+    VersionStore view{options.root / "store", options.cloud_folder};
+    const auto result = CloudTransfer{view, questions}.ListSaves(&remote);
     std::set<std::string> keys{remote.begin(), remote.end()};
-    keys.insert_range(store.ListSaves());
+    keys.insert_range(view.ListSaves());
     out_keys->assign(keys.begin(), keys.end());
     return result;
 }
 
 CloudStatus SyncManager::GetHistory(std::string_view save_key,
-                                    std::vector<VersionInfo>* out_versions) {
-    std::scoped_lock lock{store_mutex};
+                                    std::vector<VersionInfo>* out_versions, bool* out_damaged) {
+    VersionStore view{options.root / "store", options.cloud_folder};
     CloudTransfer::RemoteState remote;
-    const auto result = CloudTransfer{store, questions}.FetchHistory(save_key, &remote);
-    const auto local = store.ListVersions(save_key);
+    const auto result = FetchHistory(view, save_key, &remote);
+    if (out_damaged) {
+        *out_damaged = remote.damaged;
+    }
+    const auto local = view.ListVersions(save_key);
     const std::set<Hash> complete{local.begin(), local.end()};
     std::set<Hash> all{complete};
     all.insert(remote.versions.begin(), remote.versions.end());
     std::optional<Hash> head;
-    static_cast<void>(store.GetHead(save_key, &head));
+    static_cast<void>(view.GetHead(save_key, &head));
 
     out_versions->clear();
     std::set<Hash> replaced;
     for (const auto& id : all) {
-        const auto version = store.LoadVersion(save_key, id);
+        const auto version = view.LoadVersion(save_key, id);
         if (!version) {
             continue;
         }
@@ -465,7 +528,7 @@ CloudStatus SyncManager::GetHistory(std::string_view save_key,
                          .device = version->device,
                          .origin = version->origin,
                          .in_cloud = std::ranges::contains(remote.versions, id) ||
-                                     store.HasReceipt(save_key, id),
+                                     view.HasReceipt(save_key, id),
                          .on_this_computer = complete.contains(id),
                          .current = head == id};
         for (const auto& file : version->contents.files) {
@@ -483,7 +546,7 @@ CloudStatus SyncManager::GetHistory(std::string_view save_key,
         const auto newer = std::find_if(
             out_versions->begin() + static_cast<std::ptrdiff_t>(i) + 1, out_versions->end(),
             [&](const VersionInfo& other) {
-                const auto version = store.LoadVersion(save_key, other.id);
+                const auto version = view.LoadVersion(save_key, other.id);
                 return version && std::ranges::contains(version->parents, (*out_versions)[i].id);
             });
         if (newer != out_versions->end()) {
@@ -501,14 +564,15 @@ SyncManager::ApplyResult SyncManager::Export(std::string_view save_key, const Ha
     if (std::filesystem::exists(directory, ec) && !std::filesystem::is_empty(directory, ec)) {
         return {.local = Status::IoError};
     }
-    std::scoped_lock lock{store_mutex};
-    if (store.VerifyVersion(save_key, version) != Status::Success) {
-        const auto result = CloudTransfer{store, questions}.Download(save_key, version);
+    VersionStore view{options.root / "store", options.cloud_folder};
+    if (view.VerifyVersion(save_key, version) != Status::Success) {
+        const auto result = CloudTransfer{view, questions}.Download(save_key, version);
         if (result.cloud != CloudStatus::Success || result.local != Status::Success) {
             return {.cloud = result.cloud, .local = result.local};
         }
     }
-    const auto loaded = store.LoadVersion(save_key, version);
+    const auto loaded = view.LoadVersion(save_key, version);
+    std::scoped_lock lock{store_mutex};
     return {.local = loaded ? restorer.Export(*loaded, directory) : Status::Corrupted};
 }
 

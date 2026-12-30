@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <algorithm>
+#include <charconv>
 #include <cstring>
+#include <system_error>
 
 #include "common/logging.h"
 #include "core/file_sys/savedata_factory.h"
@@ -9,7 +12,9 @@
 #include "core/hle/service/filesystem/save_sync.h"
 
 import common;
+import common.fs;
 import common.types;
+import common.uuid;
 
 namespace Service::FileSystem {
 
@@ -77,6 +82,41 @@ std::filesystem::path GetSyncedSavePath(FileSys::VfsFilesystem& vfs, const Cloud
         id.profile.empty() ? FileSys::SaveDataType::Device : FileSys::SaveDataType::Account,
         id.title, user_id, 0);
     return Common::FS::ConcatPathSafe(root, relative);
+}
+
+std::vector<CloudSync::SaveId> ListSavesToSync(const std::vector<std::string>& profiles) {
+    const auto root = Common::FS::GetEdenPath(Common::FS::EdenPath::SaveDir);
+    std::vector<CloudSync::SaveId> saves;
+    for (const auto& profile : profiles) {
+        u128 user_id{};
+        if (!profile.empty()) {
+            user_id = Common::UUID{profile}.AsU128();
+        }
+        // Saves may be at either of two places, see SaveDataFactory::GetFullPath.
+        for (const auto& relative :
+             {FileSys::SaveDataFactory::GetUserGameSaveDataRoot(user_id, false),
+              profile.empty() ? std::string{"/user/save/device"}
+                              : FileSys::SaveDataFactory::GetUserGameSaveDataRoot(user_id, true)}) {
+            std::error_code ec;
+            for (std::filesystem::directory_iterator
+                     it{Common::FS::ConcatPathSafe(root, relative), ec},
+                 end;
+                 !ec && it != end; it.increment(ec)) {
+                const auto name = CloudSync::PathToUtf8(it->path().filename());
+                u64 title{};
+                const auto [last, error] =
+                    std::from_chars(name.data(), name.data() + name.size(), title, 16);
+                if (name.size() == 16 && error == std::errc{} &&
+                    last == name.data() + name.size() &&
+                    std::ranges::none_of(saves, [&](const CloudSync::SaveId& other) {
+                        return other.title == title && other.profile == profile;
+                    })) {
+                    saves.push_back({title, profile});
+                }
+            }
+        }
+    }
+    return saves;
 }
 
 } // namespace Service::FileSystem

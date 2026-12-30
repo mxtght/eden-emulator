@@ -50,6 +50,9 @@ enum class FolderStatus {
                                         const std::optional<std::string>& password,
                                         FolderInfo* out_info, const PasswordCost& cost = {});
 
+/// Success only if the directory still is the Eden folder with this identifier, else NotFound.
+[[nodiscard]] CloudStatus CheckFolder(CloudProvider& provider, std::string_view id);
+
 /// Encrypts names and contents on their way to another provider.
 class EncryptedProvider final : public CloudProvider {
 public:

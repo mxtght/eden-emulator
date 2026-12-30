@@ -32,7 +32,10 @@ CloudTransfer::UploadResult CloudTransfer::UploadPending(std::string_view save_k
     if (pending.empty()) {
         return result;
     }
-    if (!announced.contains(save_key)) {
+    const auto versions = store.ListVersions(save_key);
+    const bool first = std::ranges::none_of(
+        versions, [&](const Hash& id) { return store.HasReceipt(save_key, id); });
+    if (first || !announced.contains(save_key)) {
         // Before the first version: one that nobody can find would be lost with this computer.
         result.cloud = provider.Put(std::format("keys/{}", save_key), save_key);
         if (result.cloud != CloudStatus::Success) {
@@ -41,7 +44,7 @@ CloudTransfer::UploadResult CloudTransfer::UploadPending(std::string_view save_k
         announced.emplace(save_key);
     }
     std::unordered_set<Hash> remote_blobs;
-    for (const auto& id : store.ListVersions(save_key)) {
+    for (const auto& id : versions) {
         if (store.HasReceipt(save_key, id)) {
             if (const auto version = store.LoadVersion(save_key, id)) {
                 for (const auto& file : version->contents.files) {
@@ -101,11 +104,17 @@ CloudStatus CloudTransfer::ListSaves(std::vector<std::string>* out_keys) {
 }
 
 CloudStatus CloudTransfer::FetchHistory(std::string_view save_key, RemoteState* out_state) {
+    // Read first: a version sent during the listing must not look lost.
+    auto received = store.ListVersions(save_key);
+    std::erase_if(received, [&](const Hash& id) { return !store.HasReceipt(save_key, id); });
     std::vector<std::string> names;
-    if (const auto status = provider.List(std::format("saves/{}", save_key), &names); status != CloudStatus::Success) {
+    if (const auto status = provider.List(std::format("saves/{}", save_key), &names);
+        status != CloudStatus::Success) {
         return status;
     }
     RemoteState state;
+    state.missing = std::ranges::any_of(
+        received, [&names](const Hash& id) { return !std::ranges::contains(names, id); });
     std::unordered_set<Hash> replaced;
     for (const auto& id : names) {
         if (!IsHash(id)) {

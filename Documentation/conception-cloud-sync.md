@@ -169,7 +169,7 @@ Réponses du 30 décembre 2026, confirmées. En cas d'écart avec les parties pl
 | Cloud plus récent, sans conflit | L'utilisateur choisit. Avant remplacement, Eden propose de télécharger la sauvegarde la moins récente. S'il refuse, elle est remplacée sans copie de sécurité |
 | Sauvegarde locale gardée alors que le cloud est plus récent | Eden propose de mettre le cloud à jour avec la version locale ; l'utilisateur accepte ou refuse. Dans les deux cas, l'ancienne version du cloud reste dans l'historique |
 | Emplacement local | Inchangé : même dossier et même format que l'Eden officiel |
-| Mises à jour d'Eden | `master` suit Eden, puis est fusionnée dans `cloud-sync-dev` ; la fonction doit continuer de marcher |
+| Mises à jour d'Eden | `eden-main` suit Eden, puis est fusionnée dans `cloud-sync-dev` ; la fonction doit continuer de marcher |
 | Diffusion | Le propriétaire pendant le développement, puis tous les PC Windows 11 pris en charge par Eden |
 
 ### OneDrive

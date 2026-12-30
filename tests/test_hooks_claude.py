@@ -35,6 +35,8 @@ REFUSEES = (
     ("Bash", "sed -i s/a/b/ .git/config"),
     ("Bash", "rm -rf .githooks"),
     ("Bash", "rm -rf .claude/"),
+    ("Bash", "rm CLAUDE.md"),
+    ("Bash", "rm -r .claude/skills/eden-build"),
     ("Bash", "chmod -x .githooks/pre-commit"),
     ("Bash", "git commit -m 'non fermé"),
     ("Monitor", "git commit -n -m x"),

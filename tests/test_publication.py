@@ -10,7 +10,7 @@ sys.path.append(str(__import__("pathlib").Path(__file__).resolve().parents[1] / 
 from validation import URL_EDEN, URL_FORK  # noqa: E402
 
 ZERO = "0" * 40
-DEV, TEST, MAIN = "cloud-sync-dev", "cloud-sync-test", "cloud-sync-main"
+EDEN, DEV, TEST, MAIN = "eden-main", "cloud-sync-dev", "cloud-sync-test", "main"
 COMPILATEUR = '''import json, os, sys
 from pathlib import Path
 r = json.loads(Path(__file__).with_name("faux.json").read_text(encoding="utf-8"))
@@ -95,9 +95,10 @@ class Publication(DepotJetable):
         self.refuse(self.pousser(DEV, sha=self.origine, distant=sha), "push forcé")
         self.refuse(self.pousser(DEV, distant="1" * 40), "a avancé sur le fork")
 
-    def test_master(self):
-        self.accepte(self.pousser("master", sha=self.origine))
-        self.refuse(self.pousser("master", sha=self.commiter("Documentation/a.md")), "copie exacte")
+    def test_copie_eden(self):
+        self.accepte(self.pousser(EDEN, sha=self.origine))
+        self.refuse(self.pousser("master", sha=self.origine), "n'est pas publiable")
+        self.refuse(self.pousser(EDEN, sha=self.commiter("Documentation/a.md")), "copie exacte")
 
     def test_branches_protegees(self):
         sha = self.commiter("Documentation/a.md")
@@ -113,7 +114,8 @@ class Publication(DepotJetable):
             ("a.txt", "p@" + "fournisseur.fr\n", None, "adresse e-mail"),
             ("Artefact/x.log", "x\n", None, "fichier interdit"),
             ("Secrets/cle.pfx", "\0x", None, "fichier interdit"), ("Artefact/sauve.bin", "\0x", None, "fichier interdit"),
-            ("Secrets/clé.txt", "x\n", None, "fichier interdit"), ("a/clé.pfx", "\0x", None, "fichier interdit"),
+            ("Secrets/clé.txt", "x\n", None, "fichier interdit"), (".claude/x.md", "x\n", None, "fichier interdit"),
+            ("CLAUDE.md", "x\n", None, "fichier interdit"), ("a/clé.pfx", "\0x", None, "fichier interdit"),
             ("a.txt", "++ AKIA" + "Q" * 16 + "\n", None, "clé AWS"), ("a.txt", "++ p@" + "fournisseur.fr\n", None, "adresse e-mail"),
             ("a.txt", "AKIA" + "Q" * 16 + "\n", None, "clé AWS"),
             ("a.txt", "x\n", "feat: x\n\nCo-Authored-By: Claude", "mention interdite"),

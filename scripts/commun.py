@@ -14,6 +14,8 @@ import warnings
 from pathlib import Path
 
 DOSSIERS = ("Secrets", "Artefact")
+# Réglages et règles des sessions de travail, ignorés par Git : transportés eux aussi par l'archive.
+INTERNES = (".claude/settings.json", ".claude/hooks", ".claude/skills", "CLAUDE.md")
 # Fournis par git clone : jamais restaurés depuis l'archive.
 VERSIONNES = {"Secrets/README.md", "Secrets/.env.example", "Artefact/README.md"}
 LONGUEUR_MINIMALE = 12
@@ -157,10 +159,11 @@ def empreinte(flux):
 
 
 def verifier_membre(membre):
-    """Refuse tout ce qui sortirait de Secrets/ ou d'Artefact/."""
+    """Refuse tout ce qui sortirait de Secrets/, d'Artefact/ et des réglages internes."""
     parties = membre.name.split("/")
     suspect = any(p in ("", ".", "..") or "\\" in p or ":" in p for p in parties)
-    if suspect or parties[0] not in DOSSIERS or not (membre.isfile() or membre.isdir()):
+    prevu = parties[0] in DOSSIERS or any(membre.name == i or membre.name.startswith(i + "/") for i in INTERNES)
+    if suspect or not prevu or not (membre.isfile() or membre.isdir()):
         raise Erreur(f"Entrée d'archive refusée : {membre.name!r}")
 
 

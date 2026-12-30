@@ -1,4 +1,4 @@
-"""Crée dans Artefact/exports/ une archive chiffrée de Secrets/ et d'Artefact/ (dossier principal).
+"""Crée dans Artefact/exports/ une archive chiffrée de Secrets/, d'Artefact/ et des réglages internes (dossier principal).
 
 Usage : python scripts/exporter.py
 """
@@ -12,7 +12,7 @@ from datetime import datetime
 from pathlib import Path
 
 from commun import (
-    DOSSIERS, VERSIONNES, Erreur, exiger_gpg, git, lire_archive, lire_mot_de_passe, message_gpg, preparer_sorties,
+    DOSSIERS, INTERNES, VERSIONNES, Erreur, exiger_gpg, git, lire_archive, lire_mot_de_passe, message_gpg, preparer_sorties,
     processus_gpg, worktrees,
 )
 
@@ -38,8 +38,11 @@ def lever(erreur):
 
 def elements(racine):
     """Dossiers et fichiers à exporter, sauf les outils que scripts/outils.py recrée ; les liens vers des dossiers sont signalés et ignorés."""
-    for dossier in DOSSIERS:
-        for courant, sous_dossiers, fichiers in os.walk(racine / dossier, onerror=lever):
+    for dossier in (*DOSSIERS, *INTERNES):
+        if (racine / dossier).is_file():
+            yield racine / dossier, dossier
+        for courant, sous_dossiers, fichiers in os.walk(racine / dossier, onerror=lever if (racine / dossier).is_dir() else None):
+            sous_dossiers[:] = [s for s in sous_dossiers if s != "__pycache__" or dossier in DOSSIERS]
             relatif = Path(courant).relative_to(racine)
             if relatif.as_posix() == "Artefact":
                 sous_dossiers[:] = [s for s in sous_dossiers if s.lower() != "exports"]
@@ -61,6 +64,18 @@ def oublies_dans_les_worktrees(racine):
             for fichier in (worktree / dossier).rglob("*"):
                 relatif = fichier.relative_to(worktree)
                 if fichier.is_file() and relatif.as_posix() not in VERSIONNES and not (racine / relatif).exists():
+                    yield fichier
+
+
+def internes_differents(racine):
+    """Réglages internes modifiés dans un worktree sans être reportés dans le dossier principal."""
+    for worktree in worktrees(racine)[1:]:
+        for interne in INTERNES:
+            base = worktree / interne
+            for fichier in [base] if base.is_file() else base.rglob("*"):
+                original = racine / fichier.relative_to(worktree)
+                if fichier.is_file() and "__pycache__" not in fichier.parts and (
+                        not original.is_file() or original.read_bytes() != fichier.read_bytes()):
                     yield fichier
 
 
@@ -106,7 +121,7 @@ def exporter(racine, mot):
 
 def main():
     preparer_sorties()
-    options = argparse.ArgumentParser(description="Exporte Secrets/ et Artefact/ dans une archive chiffrée.")
+    options = argparse.ArgumentParser(description="Exporte Secrets/, Artefact/ et les réglages internes dans une archive chiffrée.")
     options.add_argument("--mot-de-passe-stdin", action="store_true", help="lire le mot de passe sur l'entrée standard")
     choix = options.parse_args()
 
@@ -115,8 +130,13 @@ def main():
     for dossier in DOSSIERS:
         if not (racine / dossier).is_dir():
             raise Erreur(f"{racine / dossier} est absent : rien à exporter.")
+    for interne in INTERNES:
+        if not (racine / interne).exists():
+            raise Erreur(f"{racine / interne} est absent : le remettre en place avant d'exporter.")
     for fichier in oublies_dans_les_worktrees(racine):
         print(f"ATTENTION : présent seulement dans un worktree, non exporté : {fichier}")
+    for fichier in internes_differents(racine):
+        print(f"ATTENTION : différent du dossier principal, version du worktree non exportée : {fichier}")
     cible, nombre = exporter(racine, lire_mot_de_passe(choix.mot_de_passe_stdin, confirmer=True))
     print(f"Archive créée et vérifiée ({nombre} fichiers) : {cible}")
     print("Conserver le mot de passe séparément : sans lui, l'archive est irrécupérable.")

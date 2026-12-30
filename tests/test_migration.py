@@ -23,6 +23,8 @@ class Migration(DepotJetable):
         self.ecrire("Secrets/sous dossier/clé.pem", "fausse clé\n")
         self.ecrire("Artefact/captures/image.bin").write_bytes(bytes(range(256)) * 9000)
         self.ecrire("Artefact/exports/ancien.gpg", "ancien\n")
+        self.ecrire(".claude/skills/essai/SKILL.md", "# Essai\n")
+        self.ecrire("CLAUDE.md", "# Règles\n")
         # Recréé par scripts/outils.py : trop lourd pour l'archive.
         self.ecrire("Artefact/outils/venv/outil.exe", "outil\n")
         self.ecrire("Artefact/outils/autre/outil.exe", "outil gardé\n")
@@ -56,25 +58,33 @@ class Migration(DepotJetable):
     def contenu(self, racine):
         return {
             f.relative_to(racine).as_posix(): f.read_bytes()
-            for nom in ("Secrets", "Artefact") for f in (racine / nom).rglob("*")
+            for nom in ("Secrets", "Artefact", ".claude/hooks", ".claude/skills") for f in (racine / nom).rglob("*")
             if f.is_file() and "exports" not in f.parts and "venv" not in f.parts and "copie" not in f.parts and f.name not in ("README.md", ".env.example")
         }
 
     def test_export_clone_installation(self):
         # Export lancé depuis un worktree : il doit porter sur le dossier principal.
         self.ecrire("Artefact/logs/oublié.log", cwd=self.worktree)
+        self.ecrire("CLAUDE.md", "# Règles modifiées\n", cwd=self.worktree)
         archive, resultat = self.exporter(depuis=self.worktree)
         self.assertIn("oublié.log", resultat.stdout)
+        self.assertRegex(resultat.stdout, r"version du worktree non exportée : .*CLAUDE\.md")
         self.assertNotIn("témoin-secret".encode(), archive.read_bytes())
         clone = self.cloner()
 
+        # Ni les réglages ni les règles des sessions ne sont publiés.
+        self.assertFalse((clone / ".claude").exists() or (clone / "CLAUDE.md").exists())
         sans_archive = self.installer(clone)
+        self.assertIn("Réglages internes absents", sans_archive.stdout)
         self.assertEqual(sans_archive.returncode, 1)
         self.assertIn("Secret manquant : Env", sans_archive.stdout)
 
         r = self.installer(clone, archive)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.contenu(clone), self.contenu(self.depot))
+        self.assertEqual((clone / "CLAUDE.md").read_text(encoding="utf-8"), "# Règles\n")
+        self.assertTrue((clone / ".claude/settings.json").is_file())
+        self.assertFalse((clone / ".claude/worktrees").exists())
         self.assertTrue((clone / "Artefact/logs").is_dir())
         self.assertFalse((clone / "Artefact/exports").exists())
         self.assertFalse((clone / "Artefact/outils/venv").exists())

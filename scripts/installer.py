@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 from commun import (
-    VERSIONNES, Erreur, archive_dechiffree, empreinte, git, inventaire, lire_archive, lire_mot_de_passe,
+    INTERNES, VERSIONNES, Erreur, archive_dechiffree, empreinte, git, inventaire, lire_archive, lire_mot_de_passe,
     preparer_sorties, trouver_gpg, verifier_membre, worktrees,
 )
 
@@ -99,6 +99,15 @@ def retablir_hooks(racine, bilan):
         bilan.probleme("core.hooksPath n'a pas pu être réglé sur .githooks.")
     if not (racine / ".githooks" / "pre-commit").is_file():
         bilan.probleme(".githooks/ est absent du dossier principal : la branche extraite n'a pas les hooks.")
+
+
+def verifier_internes(racine, bilan):
+    absents = [i for i in INTERNES if not (racine / i).exists()]
+    if absents:
+        bilan.probleme(f"Réglages internes absents ({', '.join(absents)}) : les contrôles de session ne tournent pas. "
+                       "Les restaurer avec --archive.")
+    else:
+        bilan.ok("Réglages internes présents")
 
 
 def confirmer(question):
@@ -230,6 +239,7 @@ def main():
         if not choix.archive.is_file():
             raise Erreur(f"Archive introuvable : {choix.archive}")
         restaurer(racine, choix.archive.resolve(), lire_mot_de_passe(choix.mot_de_passe_stdin, confirmer=False), bilan)
+    verifier_internes(racine, bilan)
     reparer_worktrees(racine, bilan)
     verifier_secrets(racine, bilan)
 

@@ -288,6 +288,30 @@ TEST_CASE("CloudSync: a file held for an instant by an antivirus", "[cloud_sync]
         REQUIRE(manager.WaitForUploads(10s));
         REQUIRE(store.ListVersions(key).size() == 2);
     }
+    SECTION("It no longer counts once the cloud lost something") {
+        const auto lost =
+            "blobs/" + store.LoadVersion(key, first)->contents.files.at(0).digest.hash;
+        save.Write("b.bin", "two");
+        REQUIRE(manager.RecordSave(key, save.Save()) == Status::Success);
+        REQUIRE(manager.WaitForUploads(10s));
+        // The most recent version and a file it shares with the first one.
+        {
+            std::scoped_lock lock{cloud.cloud.mutex};
+            for (const auto& id : store.ListVersions(key)) {
+                if (id != first) {
+                    REQUIRE(cloud.cloud.objects.erase("saves/" + key + "/" + id) == 1);
+                }
+            }
+            REQUIRE(cloud.cloud.objects.erase(lost) == 1);
+        }
+        held = hold(receipt, 1s);
+        REQUIRE(manager.PrepareLaunch(key, save.Save()).action == LaunchAction::Play);
+        REQUIRE(manager.WaitForUploads(10s));
+        held.get();
+        REQUIRE(manager.WaitForUploads(10s));
+        std::scoped_lock lock{cloud.cloud.mutex};
+        REQUIRE(cloud.cloud.objects.contains(lost));
+    }
     SECTION("Uploads do not stop there") {
         cloud.on_version = [&] { held = hold(receipt, 300ms); };
         save.Write("a.bin", "two");

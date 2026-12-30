@@ -62,7 +62,7 @@ def bibliotheques_requises(programmes, source):
 
 def verifier_revision(contenu, commit, version):
     """Le programme affiche la révision lue à la configuration de CMake : elle doit être celle du commit livré."""
-    attendue = commit[:10] + ("-" if "-" in version else "-cloud-sync-main")
+    attendue = commit[:10] + ("-" if "-" in version else "-main")
     if attendue.encode() not in contenu:
         raise Refus(f"eden.exe n'affiche pas la révision {attendue}. Se placer sur la bonne branche, puis lancer "
                     "scripts/compiler.py --reconfigurer.")

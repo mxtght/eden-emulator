@@ -1,0 +1,300 @@
+// SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include <algorithm>
+#include <utility>
+
+#include <QDialogButtonBox>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QListWidget>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QTreeWidget>
+#include <QVBoxLayout>
+
+#include "core/hle/service/filesystem/save_sync.h"
+#include "qt_common/qt_common.h"
+#include "yuzu/cloud_sync/cloud_sync_dialog.h"
+#include "yuzu/cloud_sync/controller.h"
+#include "yuzu/cloud_sync/task.h"
+#include "yuzu/cloud_sync/text.h"
+
+namespace CloudSyncUi {
+
+using namespace CloudSync;
+
+CloudSyncDialog::CloudSyncDialog(QWidget* parent, Controller& controller_)
+    : QDialog(parent), controller{controller_}, state{new QLabel}, details{new QLabel},
+      connect_button{new QPushButton(tr("Connect..."))}, retry{new QPushButton(tr("Send Now"))},
+      history{new QPushButton(tr("Saves and History..."))},
+      disconnect_button{new QPushButton(tr("Disconnect..."))} {
+    setWindowTitle(tr("Cloud Save Sync"));
+    setMinimumWidth(460);
+    auto* introduction = new QLabel(
+        tr("Sends your saves to your own cloud storage as soon as a game saves, so that nothing is "
+           "lost with this computer."));
+    introduction->setWordWrap(true);
+    state->setWordWrap(true);
+    state->setTextFormat(Qt::PlainText);
+    details->setWordWrap(true);
+    details->setTextFormat(Qt::PlainText);
+    auto* actions = new QHBoxLayout;
+    for (auto* button : {connect_button, retry, history, disconnect_button}) {
+        button->setAutoDefault(false);
+        actions->addWidget(button);
+    }
+    auto* close = new QDialogButtonBox(QDialogButtonBox::Close);
+    auto* layout = new QVBoxLayout(this);
+    layout->addWidget(introduction);
+    layout->addWidget(state);
+    layout->addWidget(details);
+    layout->addStretch();
+    layout->addLayout(actions);
+    layout->addWidget(close);
+
+    connect(close, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    connect(&controller, &Controller::Changed, this, &CloudSyncDialog::Refresh);
+    connect(connect_button, &QPushButton::clicked, this, [this] {
+        controller.Connect();
+        Refresh();
+    });
+    connect(retry, &QPushButton::clicked, this, [this] {
+        controller.SendEverything();
+    });
+    connect(history, &QPushButton::clicked, this, [this] {
+        HistoryDialog dialog{this, controller};
+        dialog.exec();
+    });
+    connect(disconnect_button, &QPushButton::clicked, this, [this] {
+        const auto answer = QMessageBox::question(
+            this, windowTitle(),
+            tr("Stop synchronizing on this computer?\n\nYour saves stay on this computer, and the "
+               "cloud keeps what it has. Eden forgets your access."));
+        if (answer == QMessageBox::Yes) {
+            controller.Disconnect();
+            Refresh();
+        }
+    });
+    Refresh();
+}
+
+void CloudSyncDialog::Refresh() {
+    const auto& service = controller.GetService();
+    const auto manager = service.GetManager();
+    const auto connection = service.GetConnection();
+    const bool playing = controller.IsGameRunning();
+    state->setText(controller.StateText());
+    connect_button->setVisible(!manager);
+    disconnect_button->setVisible(controller.IsEnabled());
+    retry->setVisible(manager != nullptr);
+    history->setVisible(manager != nullptr);
+    connect_button->setEnabled(!playing);
+    disconnect_button->setEnabled(!playing);
+    connect_button->setToolTip(playing ? tr("Stop the game first.") : QString{});
+    disconnect_button->setToolTip(connect_button->toolTip());
+
+    QStringList lines;
+    if (manager && connection) {
+        const auto current = manager->GetState();
+        lines << tr("Service: %1").arg(Text::Service(connection->kind));
+        lines << tr("Folder: %1").arg(QString::fromStdString(connection->directory_label));
+        lines << (connection->folder.master_key ? tr("Encryption: on") : tr("Encryption: off"));
+        lines << tr("Last successful upload: %1")
+                     .arg(current.last_upload
+                              ? Text::Date(std::chrono::duration_cast<std::chrono::seconds>(
+                                               current.last_upload->time_since_epoch())
+                                               .count())
+                              : tr("none since Eden was opened"));
+        if (current.last_delay) {
+            lines << tr("Time it took after the game saved: %1 s")
+                         .arg(static_cast<double>(current.last_delay->count()) / 1000.0, 0, 'f', 1);
+        }
+        lines << tr("Versions not sent yet: %1").arg(current.pending);
+    }
+    details->setText(lines.join(QLatin1Char('\n')));
+}
+
+HistoryDialog::HistoryDialog(QWidget* parent, Controller& controller_)
+    : QDialog(parent), controller{controller_}, saves{new QListWidget}, list{new QTreeWidget},
+      restore{new QPushButton(tr("Go Back to This Version..."))},
+      copy{new QPushButton(tr("Download a Copy..."))} {
+    setWindowTitle(tr("Saves and History"));
+    resize(860, 460);
+    list->setRootIsDecorated(false);
+    list->setHeaderLabels(
+        {tr("Date"), tr("Computer"), tr("Size"), tr("Why"), tr("Kept in"), tr("State")});
+    auto* columns = new QHBoxLayout;
+    columns->addWidget(saves, 1);
+    columns->addWidget(list, 3);
+    auto* close = new QDialogButtonBox(QDialogButtonBox::Close);
+    close->addButton(copy, QDialogButtonBox::ActionRole);
+    close->addButton(restore, QDialogButtonBox::ActionRole);
+    auto* layout = new QVBoxLayout(this);
+    layout->addLayout(columns);
+    layout->addWidget(close);
+
+    connect(close, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    connect(saves, &QListWidget::currentRowChanged, this, &HistoryDialog::LoadVersions);
+    connect(list, &QTreeWidget::itemSelectionChanged, this, &HistoryDialog::UpdateButtons);
+    connect(restore, &QPushButton::clicked, this, &HistoryDialog::Restore);
+    connect(copy, &QPushButton::clicked, this, &HistoryDialog::Copy);
+    UpdateButtons();
+    // Once the window is there.
+    QMetaObject::invokeMethod(this, &HistoryDialog::LoadSaves, Qt::QueuedConnection);
+}
+
+void HistoryDialog::LoadSaves() {
+    auto& service = controller.GetService();
+    const auto manager = service.GetManager();
+    if (!manager) {
+        return;
+    }
+    std::vector<std::string> found;
+    const auto status = RunTask(
+        this, tr("Reading the list of saves..."), tr("Skip"),
+        [&service] { service.CancelQuestions(); }, [&] { return manager->ListSaves(&found); });
+    service.ResumeQuestions();
+    if (status != CloudStatus::Success) {
+        QMessageBox::warning(this, windowTitle(),
+                             tr("%1\nOnly what is on this computer is shown.")
+                                 .arg(Text::Describe(status)));
+    }
+    keys = std::move(found);
+    const QSignalBlocker blocker{saves};
+    saves->clear();
+    for (const auto& key : keys) {
+        saves->addItem(Text::Save(service, key));
+    }
+}
+
+void HistoryDialog::LoadVersions() {
+    auto& service = controller.GetService();
+    const auto manager = service.GetManager();
+    const int row = saves->currentRow();
+    list->clear();
+    versions.clear();
+    if (!manager || row < 0) {
+        UpdateButtons();
+        return;
+    }
+    std::vector<VersionInfo> found;
+    bool damaged = false;
+    const auto status = RunTask(
+        this, tr("Reading the history..."), tr("Skip"), [&service] { service.CancelQuestions(); },
+        [&, key = keys[static_cast<std::size_t>(row)]] {
+            return manager->GetHistory(key, &found, &damaged);
+        });
+    service.ResumeQuestions();
+    if (status != CloudStatus::Success) {
+        QMessageBox::warning(this, windowTitle(),
+                             tr("%1\nOnly what is on this computer is shown.")
+                                 .arg(Text::Describe(status)));
+    }
+    if (damaged) {
+        QMessageBox::warning(this, windowTitle(),
+                             tr("Some versions cannot be read in the cloud. They are not shown."));
+    }
+    versions = std::move(found);
+    for (const auto& version : versions) {
+        const auto place = version.in_cloud && version.on_this_computer ? tr("Cloud and computer")
+                           : version.in_cloud                           ? tr("Cloud")
+                                                                        : tr("This computer only");
+        list->addTopLevelItem(new QTreeWidgetItem(
+            {Text::Date(version.created), Text::Computer(version.device, service.GetDevice()),
+             QLocale().formattedDataSize(static_cast<qint64>(version.size)),
+             Text::Describe(version.origin), place, version.current ? tr("In use") : QString{}}));
+    }
+    for (int column = 0; column < list->columnCount(); ++column) {
+        list->resizeColumnToContents(column);
+    }
+    UpdateButtons();
+}
+
+const VersionInfo* HistoryDialog::Selected() const {
+    const auto items = list->selectedItems();
+    const int row = items.isEmpty() ? -1 : list->indexOfTopLevelItem(items.front());
+    return row < 0 || static_cast<std::size_t>(row) >= versions.size()
+               ? nullptr
+               : &versions[static_cast<std::size_t>(row)];
+}
+
+void HistoryDialog::UpdateButtons() {
+    const auto* version = Selected();
+    const int row = saves->currentRow();
+    const bool here =
+        row >= 0 &&
+        controller.GetService().ReadSaveKey(keys[static_cast<std::size_t>(row)]).has_value();
+    copy->setEnabled(version != nullptr);
+    restore->setEnabled(version && here && !controller.IsGameRunning());
+    restore->setToolTip(controller.IsGameRunning() ? tr("Stop the game first.") : QString{});
+}
+
+void HistoryDialog::Restore() {
+    auto& service = controller.GetService();
+    const auto manager = service.GetManager();
+    const auto* version = Selected();
+    if (!manager || !version) {
+        return;
+    }
+    const auto key = keys[static_cast<std::size_t>(saves->currentRow())];
+    const auto id = service.ReadSaveKey(key);
+    const auto chosen = version->id;
+    if (!id) {
+        return;
+    }
+    QMessageBox question{
+        QMessageBox::Question, windowTitle(),
+            tr("Go back to this version?\n%1\n\nIt replaces the save in use, on all of your "
+               "computers. The save in use stays in the history: you can go back to it too.")
+                .arg(Text::Version(*version, service.GetDevice())),
+        QMessageBox::Yes | QMessageBox::No, this};
+    // As before any replacement.
+    const auto current = std::ranges::find_if(versions, &VersionInfo::current);
+    QPushButton* download =
+        current == versions.end()
+            ? nullptr
+            : question.addButton(tr("Download the Save in Use..."), QMessageBox::ActionRole);
+    while (true) {
+        question.exec();
+        if (download && question.clickedButton() == download) {
+            SaveCopy(this, service, *manager, key, Hash{current->id});
+            continue;
+        }
+        if (question.standardButton(question.clickedButton()) != QMessageBox::Yes) {
+            return;
+        }
+        break;
+    }
+    // Otherwise the most recent versions would compete with the one chosen.
+    std::vector<Hash> replaced;
+    for (const auto& other : versions) {
+        if (other.latest && other.id != chosen) {
+            replaced.push_back(other.id);
+        }
+    }
+    const auto directory = ::Service::FileSystem::GetSyncedSavePath(*QtCommon::vfs, *id);
+    const auto result = RunTask(
+        this, tr("Putting your save in place..."), tr("Cancel"),
+        [&service] { service.CancelQuestions(); },
+        [&] { return manager->Choose(key, directory, chosen, replaced); });
+    service.ResumeQuestions();
+    if (Succeeded(result)) {
+        QMessageBox::information(this, windowTitle(), tr("The save was put in place."));
+    } else {
+        QMessageBox::warning(this, windowTitle(),
+                             tr("The save was not replaced.\n%1").arg(Text::Describe(result)));
+    }
+    LoadVersions();
+}
+
+void HistoryDialog::Copy() {
+    const auto manager = controller.GetService().GetManager();
+    const auto* version = Selected();
+    if (manager && version) {
+        SaveCopy(this, controller.GetService(), *manager,
+                 keys[static_cast<std::size_t>(saves->currentRow())], Hash{version->id});
+    }
+}
+
+} // namespace CloudSyncUi

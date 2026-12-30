@@ -30,6 +30,8 @@ ESSAIS = {"perte_donnees": "[cloud_perte]", "restauration": "[cloud_restauration
 OPTIONS = [
     "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_C_COMPILER=clang-cl", "-DCMAKE_CXX_COMPILER=clang-cl",
     "-DYUZU_TESTS=ON", "-DBUILD_TESTING=ON", "-DUSE_CCACHE=OFF",
+    # Comme les versions officielles : interface dans la langue de l'utilisateur.
+    "-DENABLE_QT_TRANSLATION=ON",
 ]
 
 

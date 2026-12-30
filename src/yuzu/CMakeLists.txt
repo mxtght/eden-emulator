@@ -209,6 +209,17 @@ add_executable(yuzu
     startup_checks.h
     set_play_time_dialog.cpp
     set_play_time_dialog.h
+    cloud_sync/cloud_sync_dialog.cpp
+    cloud_sync/cloud_sync_dialog.h
+    cloud_sync/connect_dialog.cpp
+    cloud_sync/connect_dialog.h
+    cloud_sync/controller.cpp
+    cloud_sync/controller.h
+    cloud_sync/launch_dialog.cpp
+    cloud_sync/launch_dialog.h
+    cloud_sync/task.h
+    cloud_sync/text.cpp
+    cloud_sync/text.h
     util/clickable_label.cpp
     util/clickable_label.h
     util/controller_navigation.cpp
@@ -417,7 +428,13 @@ elseif(WIN32)
 endif()
 
 target_link_libraries(yuzu PRIVATE hydro::carbon jacinth::jacinth)
-target_link_libraries(yuzu PRIVATE common core input_common frontend_common network video_core qt_common)
+# Kept apart from dist/languages, whose files are generated.
+find_package(Qt6 QUIET OPTIONAL_COMPONENTS LinguistTools)
+if (TARGET Qt6::lrelease)
+    qt_add_translation(CLOUD_SYNC_QM cloud_sync/translations/cloud_sync_fr.ts)
+    qt_add_resources(yuzu cloud_sync_translations PREFIX "/cloud_sync" BASE "${CMAKE_CURRENT_BINARY_DIR}" FILES ${CLOUD_SYNC_QM})
+endif()
+target_link_libraries(yuzu PRIVATE cloud_sync common core input_common frontend_common network video_core qt_common)
 if (ENABLE_WEB_SERVICE)
     target_link_libraries(yuzu PRIVATE web_service)
 endif()

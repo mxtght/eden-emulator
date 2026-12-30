@@ -37,12 +37,12 @@ def lever(erreur):
 
 
 def elements(racine):
-    """Dossiers et fichiers à exporter ; les liens vers des dossiers sont signalés et ignorés."""
+    """Dossiers et fichiers à exporter, sauf Artefact/outils, que scripts/outils.py recrée ; les liens vers des dossiers sont signalés et ignorés."""
     for dossier in DOSSIERS:
         for courant, sous_dossiers, fichiers in os.walk(racine / dossier, onerror=lever):
             relatif = Path(courant).relative_to(racine)
             if relatif.as_posix() == "Artefact":
-                sous_dossiers[:] = [s for s in sous_dossiers if s.lower() != "exports"]
+                sous_dossiers[:] = [s for s in sous_dossiers if s.lower() not in ("exports", "outils")]
             for nom in list(sous_dossiers):
                 if (Path(courant) / nom).is_symlink():
                     print(f"ATTENTION : lien vers un dossier ignoré : {relatif / nom}")

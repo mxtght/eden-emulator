@@ -52,7 +52,8 @@ public:
         }
         out_names->clear();
         for (const auto& [name, data] : objects) {
-            if (name.starts_with(directory) && name.find('/', directory.size()) == directory.size() &&
+            if (name.starts_with(directory) &&
+                name.find('/', directory.size()) == directory.size() &&
                 name.find('/', directory.size() + 1) == std::string::npos) {
                 out_names->push_back(name.substr(directory.size() + 1));
             }

@@ -95,11 +95,13 @@ TEST_CASE("CloudSync: a cloud folder is created once", "[cloud_sync][cloud_perte
         REQUIRE_FALSE(created.master_key);
         REQUIRE(OpenFolder(cloud, std::nullopt, &opened) == FolderStatus::Success);
         REQUIRE(opened.id == created.id);
-        // Asking again, even with a password, only finds the existing one.
+        // Asking again only finds the existing one.
         const auto before = cloud.objects;
-        REQUIRE(CreateFolder(cloud, "password", &opened, FastCost) == FolderStatus::Success);
+        REQUIRE(CreateFolder(cloud, std::nullopt, &opened) == FolderStatus::Success);
         REQUIRE(opened.id == created.id);
-        REQUIRE_FALSE(opened.master_key);
+        // Someone who wants encryption must not be told that everything is fine.
+        REQUIRE(CreateFolder(cloud, "password", &opened, FastCost) == FolderStatus::NotEncrypted);
+        REQUIRE(OpenFolder(cloud, "password", &opened) == FolderStatus::NotEncrypted);
         REQUIRE(cloud.objects == before);
     }
     SECTION("With encryption") {
@@ -111,6 +113,11 @@ TEST_CASE("CloudSync: a cloud folder is created once", "[cloud_sync][cloud_perte
         REQUIRE(OpenFolder(cloud, "password", &opened) == FolderStatus::WrongPassword);
         REQUIRE(OpenFolder(cloud, "pässword", &opened) == FolderStatus::Success);
         REQUIRE(opened.master_key == created.master_key);
+    }
+    SECTION("Someone removes the encryption") {
+        REQUIRE(CreateFolder(cloud, "password", &created, FastCost) == FolderStatus::Success);
+        FolderFile(cloud) = "eden-cloud-sync 1\nid " + created.id + "\nencryption none\nend\n";
+        REQUIRE(OpenFolder(cloud, "password", &opened) == FolderStatus::NotEncrypted);
     }
     SECTION("Unexpected contents") {
         REQUIRE(CreateFolder(cloud, "password", &created, FastCost) == FolderStatus::Success);

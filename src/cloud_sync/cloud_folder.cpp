@@ -66,8 +66,8 @@ FolderStatus OpenFolder(CloudProvider& provider, const std::optional<std::string
     if (lines[0].substr(Header.size()) != Version) {
         return FolderStatus::Unsupported;
     }
-    if (lines.size() != 5 || !lines[1].starts_with("id ") ||
-        !lines[2].starts_with("encryption ") || lines[3] != "end" || !lines[4].empty()) {
+    if (lines.size() != 5 || !lines[1].starts_with("id ") || !lines[2].starts_with("encryption ") ||
+        lines[3] != "end" || !lines[4].empty()) {
         return FolderStatus::Damaged;
     }
     FolderInfo info{.id = std::string{lines[1].substr(3)}, .master_key = std::nullopt};
@@ -76,6 +76,10 @@ FolderStatus OpenFolder(CloudProvider& provider, const std::optional<std::string
     }
     const auto fields = Split(lines[2].substr(11), ' ');
     if (fields.size() == 1 && fields[0] == "none") {
+        if (password) {
+            // Saves the user wants hidden must not leave in clear.
+            return FolderStatus::NotEncrypted;
+        }
         *out_info = std::move(info);
         return FolderStatus::Success;
     }

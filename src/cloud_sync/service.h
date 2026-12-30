@@ -126,7 +126,10 @@ public:
 private:
     struct Running;
 
-    [[nodiscard]] ServiceStatus Launch(Connection connection);
+    /// Makes sure that this program is the only one to use the settings. Sets status on failure.
+    [[nodiscard]] std::unique_ptr<FileLock> Prepare();
+    [[nodiscard]] ServiceStatus Launch(Connection connection,
+                                       std::unique_ptr<FileLock> file_lock = nullptr);
     [[nodiscard]] Status SaveSettings(const Connection& connection, bool enabled) const;
     [[nodiscard]] Status SaveCredentials(const Connection& connection) const;
     [[nodiscard]] std::filesystem::path RememberedPath(std::uint64_t title) const;

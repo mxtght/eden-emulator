@@ -22,9 +22,8 @@ std::int64_t Now() {
 } // Anonymous namespace
 
 std::string_view HttpResponse::Header(std::string_view name) const {
-    const auto it = std::ranges::find(headers, name, [](const auto& header) {
-        return std::string_view{header.first};
-    });
+    const auto it = std::ranges::find(
+        headers, name, [](const auto& header) { return std::string_view{header.first}; });
     return it == headers.end() ? std::string_view{} : std::string_view{it->second};
 }
 

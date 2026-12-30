@@ -1,0 +1,22 @@
+# Corrections après la première relecture
+
+- **Contexte** : deux relecteurs indépendants (code, sécurité) ont refusé `ff5b8864ec` avant toute PR. Premier refus.
+- **But** : corriger tous les défauts confirmés, avec un test qui les reproduit quand c'est possible.
+- **Fait, moteur** :
+  - conflit entre deux PC : choisir la version du cloud règle le conflit pour de bon ;
+  - l'état ne dit plus « à jour » tant que le nombre d'envois restants n'est pas connu ;
+  - une deuxième fenêtre ne peut plus écraser la connexion de la première ;
+  - une sauvegarde dont le remplacement a échoué n'est plus suivie ni envoyée ;
+  - un fichier local momentanément illisible est renvoyé sans intervention ;
+  - un dossier non chiffré est refusé si un mot de passe est donné, et demande un accord explicite sinon ;
+  - historique et file d'attente triés en temps linéaire ;
+  - versions hostiles refusées : texte non UTF-8, noms réservés de Windows, tailles excessives ;
+  - bucket Backblaze public refusé aussi avec une clé limitée à un bucket ;
+  - sauvegarde placée derrière un lien : la cible est remplacée, le lien reste.
+- **Fait, fenêtres** : relecture des sauvegardes au démarrage de la synchro (ou à la fin du jeu en cours), noms venus du cloud affichés en texte brut, nouveaux messages traduits.
+- **Fait, outils** : le hook bloque aussi les motifs (`cd Artefact && rm -rf *`, `sauv*`) ; les termes accentués sont cherchés dans les binaires ; l'export ignore `Artefact/outils/` ; `outils.py` recrée un environnement déplacé.
+- **Fichiers** : `src/cloud_sync/`, `src/tests/cloud_sync/`, `src/yuzu/cloud_sync/`, `.claude/hooks/pre_tool_use.py`, `scripts/`, `tests/`, conception, avancement.
+- **Changement de tests** : la section « Without encryption » figeait l'ancien comportement (mot de passe ignoré sans rien dire). Elle vérifie maintenant le refus.
+- **Vérifications** : suite rapide 79 cas réussis ; outils 69/69. En retirant quatre corrections (conflit, file inconnue, nouvel essai, lien), leurs quatre tests échouent. Les autres nouveaux tests n'ont pas été essayés sans leur correction.
+- **Doutes** : la relecture au démarrage et les fenêtres modifiées n'ont pas de test automatique.
+- **Suite** : compilation complète, essai des fenêtres, puis nouvelle validation depuis le début.

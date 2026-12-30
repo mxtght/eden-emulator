@@ -59,8 +59,7 @@ bool JsonValue::IsObject() const {
     return yyjson_is_obj(value);
 }
 
-JsonDocument::JsonDocument(std::string_view text)
-    : doc{yyjson_read(text.data(), text.size(), 0)} {}
+JsonDocument::JsonDocument(std::string_view text) : doc{yyjson_read(text.data(), text.size(), 0)} {}
 
 JsonValue JsonDocument::Root() const {
     return JsonValue{yyjson_doc_get_root(doc.get())};

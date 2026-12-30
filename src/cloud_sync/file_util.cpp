@@ -138,6 +138,35 @@ Status Discard(const fs::path& temporary, Status status) {
     return status;
 }
 
+/// Other text would make conversions to native paths throw.
+bool IsUtf8(std::string_view text) {
+    for (std::size_t i = 0; i < text.size();) {
+        const auto first = static_cast<unsigned char>(text[i]);
+        const std::size_t size = first < 0x80             ? 1
+                                 : (first & 0xE0) == 0xC0 ? 2
+                                 : (first & 0xF0) == 0xE0 ? 3
+                                 : (first & 0xF8) == 0xF0 ? 4
+                                                          : 0;
+        if (size == 0 || i + size > text.size()) {
+            return false;
+        }
+        std::uint32_t code = size == 1 ? first : first & (0x7Fu >> size);
+        for (std::size_t j = 1; j < size; ++j) {
+            const auto next = static_cast<unsigned char>(text[i + j]);
+            if ((next & 0xC0) != 0x80) {
+                return false;
+            }
+            code = (code << 6) | (next & 0x3Fu);
+        }
+        constexpr std::array<std::uint32_t, 5> Smallest{0, 0, 0x80, 0x800, 0x10000};
+        if (code < Smallest[size] || code > 0x10FFFF || (code >= 0xD800 && code < 0xE000)) {
+            return false;
+        }
+        i += size;
+    }
+    return true;
+}
+
 bool IsReservedOnWindows(std::string_view component) {
     std::string stem{component.substr(0, component.find('.'))};
     std::ranges::transform(stem, stem.begin(), [](char c) {
@@ -204,7 +233,7 @@ fs::path LongPath(const fs::path& path) {
 }
 
 bool IsSafeRelativePath(std::string_view path) {
-    if (path.empty() || path.size() > MaxPathLength) {
+    if (path.empty() || path.size() > MaxPathLength || !IsUtf8(path)) {
         return false;
     }
     while (true) {

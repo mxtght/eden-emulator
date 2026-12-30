@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include <chrono>
+#include <format>
 #include <map>
 #include <optional>
 #include <string>
@@ -67,9 +69,10 @@ TEST_CASE("CloudSync: malformed versions are refused", "[cloud_sync][cloud_perte
 
 TEST_CASE("CloudSync: hostile paths are refused", "[cloud_sync][cloud_perte]") {
     for (const auto* path :
-         {"", ".", "..", "../a", "a/../b", "a/..", "/a", "a/", "a//b", "C:/a", "C:a", "a\\b",
-          "..\\a", "a:stream", "a\nfile", "NUL", "a/con.txt", "Com1", "lpt9.sav", "a.", "a ",
-          "a*", "a?", "//server/share"}) {
+         {"",         ".",        "..",      "../a", "a/../b",    "a/..",
+          "/a",       "a/",       "a//b",    "C:/a", "C:a",       "a\\b",
+          "..\\a",    "a:stream", "a\nfile", "NUL",  "a/con.txt", "Com1",
+          "lpt9.sav", "a.",       "a ",      "a*",   "a?",        "//server/share"}) {
         INFO(path);
         REQUIRE_FALSE(IsSafeRelativePath(path));
         auto version = Sample();
@@ -77,7 +80,8 @@ TEST_CASE("CloudSync: hostile paths are refused", "[cloud_sync][cloud_perte]") {
         REQUIRE_FALSE(ParseVersion(Serialize(version)));
     }
     REQUIRE_FALSE(IsSafeRelativePath(std::string(5000, 'a')));
-    for (const auto* path : {"a", "a/b.sav", ".yuzu_save_size", "a b/c", "é/日本", "console", "com"}) {
+    for (const auto* path :
+         {"a", "a/b.sav", ".yuzu_save_size", "a b/c", "é/日本", "console", "com"}) {
         INFO(path);
         REQUIRE(IsSafeRelativePath(path));
     }
@@ -113,4 +117,37 @@ TEST_CASE("CloudSync: ancestry decides, not clocks", "[cloud_sync][cloud_perte]"
     // With a hole in the history nothing can be asserted.
     history.erase(FakeHash('b'));
     REQUIRE(Compare(FakeHash('a'), FakeHash('c'), load) == Relation::Unknown);
+}
+
+TEST_CASE("CloudSync: hostile versions are refused", "[cloud_sync][cloud_perte]") {
+    const auto text = [](std::string_view key, std::string_view name, std::string_view size) {
+        return std::format("eden-save-version 1\nsave {}\ndevice pc\ncreated 1\norigin commit\n"
+                           "file {} {} {}\nend\n",
+                           key, std::string(64, 'a'), size, name);
+    };
+    REQUIRE(ParseVersion(text("device-1", "é.bin", "5")));
+    for (const auto* name : {"\xFF", "a\xC3", "\xC0\xAF", "\xED\xA0\x80", "\xF5\x80\x80\x80"}) {
+        REQUIRE_FALSE(ParseVersion(text("device-1", name, "5")));
+    }
+    REQUIRE_FALSE(ParseVersion(text("device-1", "a", "99999999999999")));
+    for (const auto* key : {"con", "nul", "com1"}) {
+        REQUIRE_FALSE(IsSaveKey(key));
+        REQUIRE_FALSE(ParseVersion(text(key, "a", "5")));
+    }
+}
+
+TEST_CASE("CloudSync: a long history is sorted at once", "[cloud_sync]") {
+    ParentsOf parents;
+    const auto name = [](int i) { return std::format("{:064x}", (i * 7919) % 20011); };
+    for (int i = 0; i < 20000; ++i) {
+        parents[name(i)] = i == 0 ? std::vector{std::string{"unknown"}}
+                                  : std::vector{name(i - 1), name(i / 2), name(i - 1)};
+    }
+    const auto start = std::chrono::steady_clock::now();
+    const auto sorted = SortByAncestry(parents);
+    REQUIRE(std::chrono::steady_clock::now() - start < std::chrono::seconds{5});
+    REQUIRE(sorted.size() == parents.size());
+    for (int i = 0; i < 20000; ++i) {
+        REQUIRE(sorted[static_cast<std::size_t>(i)] == name(i));
+    }
 }

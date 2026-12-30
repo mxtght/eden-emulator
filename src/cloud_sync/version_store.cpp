@@ -98,7 +98,7 @@ Status VersionStore::ExportBlob(const FileDigest& digest, const fs::path& destin
 
 Status VersionStore::AddVersion(const Version& version, Hash* out_id) {
     const auto text = Serialize(version);
-    if (!ParseVersion(text)) {
+    if (text.size() > MaxVersionSize || !ParseVersion(text)) {
         return Status::UnsafePath;
     }
     for (const auto& file : version.contents.files) {
@@ -187,34 +187,21 @@ bool VersionStore::HasReceipt(std::string_view save_key, const Hash& id) const {
            ReadSmallFile(SentPath(save_key) / id, id.size()) == id;
 }
 
+std::size_t VersionStore::CountPending(std::string_view save_key) const {
+    const auto versions = ListVersions(save_key);
+    return static_cast<std::size_t>(
+        std::ranges::count_if(versions, [&](const Hash& id) { return !HasReceipt(save_key, id); }));
+}
+
 std::vector<Hash> VersionStore::ListPending(std::string_view save_key) const {
-    std::vector<Hash> waiting;
+    ParentsOf waiting;
     for (const auto& id : ListVersions(save_key)) {
         if (!HasReceipt(save_key, id)) {
-            waiting.push_back(id);
-        }
-    }
-    std::vector<Hash> sorted;
-    std::unordered_set<Hash> unsorted{waiting.begin(), waiting.end()};
-    while (!waiting.empty()) {
-        // Each pass takes the versions whose parents are all sent or already sorted. A hash cannot
-        // contain itself, so there is no cycle and every pass takes at least one.
-        std::vector<Hash> ready;
-        for (const auto& id : waiting) {
             const auto version = LoadVersion(save_key, id);
-            if (!version || std::ranges::none_of(version->parents, [&unsorted](const Hash& parent) {
-                    return unsorted.contains(parent);
-                })) {
-                ready.push_back(id);
-            }
+            waiting.emplace(id, version ? version->parents : std::vector<Hash>{});
         }
-        for (const auto& id : ready) {
-            unsorted.erase(id);
-            sorted.push_back(id);
-        }
-        std::erase_if(waiting, [&unsorted](const Hash& id) { return !unsorted.contains(id); });
     }
-    return sorted;
+    return SortByAncestry(waiting);
 }
 
 std::vector<Hash> VersionStore::ListVersions(std::string_view save_key) const {

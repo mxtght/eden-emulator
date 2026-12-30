@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "cloud_sync/file_util.h"
@@ -73,6 +74,10 @@ enum class Relation {
     /// Part of the history is missing: must be handled as a conflict.
     Unknown,
 };
+
+/// The versions a list holds, each after its parents.
+using ParentsOf = std::unordered_map<Hash, std::vector<Hash>>;
+[[nodiscard]] std::vector<Hash> SortByAncestry(const ParentsOf& parents);
 
 using VersionLoader = std::function<std::optional<Version>(const Hash&)>;
 

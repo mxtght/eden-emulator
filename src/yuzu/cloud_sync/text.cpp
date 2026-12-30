@@ -92,6 +92,9 @@ QString Text::Describe(FolderStatus status) {
         return tr("This Eden folder is protected by a password.");
     case FolderStatus::WrongPassword:
         return tr("Wrong password.");
+    case FolderStatus::NotEncrypted:
+        return tr("This Eden folder is not encrypted, although you gave a password. Nothing was "
+                  "sent. To encrypt your saves, create another folder.");
     case FolderStatus::Unsupported:
         return tr("This Eden folder was made by a more recent version of Eden.");
     case FolderStatus::Damaged:
@@ -143,6 +146,8 @@ QMessageBox::StandardButton Text::Ask(QWidget* parent, const QString& title,
                                       const QString& question,
                                       QMessageBox::StandardButtons buttons) {
     QMessageBox box{QMessageBox::Question, title, question, buttons, parent};
+    // Names may come from the cloud.
+    box.setTextFormat(Qt::PlainText);
     NameButtons(box.findChild<QDialogButtonBox*>());
     return static_cast<QMessageBox::StandardButton>(box.exec());
 }

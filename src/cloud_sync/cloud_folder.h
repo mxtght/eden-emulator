@@ -30,6 +30,8 @@ enum class FolderStatus {
     /// Encrypted, and no password was given.
     PasswordNeeded,
     WrongPassword,
+    /// A password was given, but the folder is not encrypted.
+    NotEncrypted,
     /// Made by a more recent version.
     Unsupported,
     Damaged,

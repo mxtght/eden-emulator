@@ -18,6 +18,8 @@ CHEMIN = re.compile(
 NOMS_GENERIQUES = {"public", "default", "runner", "user", "utilisateur", "username", "nom", "name", "you", "me"}
 EMAIL = re.compile(r"(?<![\w.+-])[A-Za-z0-9][\w.+-]*@(?P<domaine>[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})(?![\w-])")
 DOMAINES_PERMIS = re.compile(r"(?:^|\.)(?:noreply\.github\.com|invalid|example\.(?:com|org|net)|test)$", re.I)
+# Tout sauf l'ASCII, les lettres latines accentuées et les accents séparés.
+AUTRES = re.compile(r"[^\x00-\x7f\u00c0-\u024f\u0300-\u036f]+")
 UTILISATEURS_SSH = {"git@github.com"}
 
 
@@ -78,6 +80,15 @@ def binaire(contenu):
 def binaire_personnel(contenu, noms):
     """Termes personnels dans un fichier binaire (image, programme), en UTF-8 ou UTF-16."""
     contenu = contenu.lower()
+    # Les termes sont sans accents : ceux du fichier sont retirés aussi, dans chaque codage.
+    versions = [contenu]
+    for codage in ("utf-8", "utf-16-le"):
+        for debut in range(1 if codage == "utf-8" else 2):
+            # Seuls les mots latins comptent : le reste devient un séparateur.
+            texte = AUTRES.sub("\0", contenu[debut:].decode(codage, "replace"))
+            if not texte.isascii():
+                versions.append(simplifier(texte).encode("utf-8", "replace"))
+    contenu = b"\0\0".join(versions)
     for nom in noms:
         for codage, zero in (("utf-8", b""), ("utf-16-le", b"\0")):
             mot = re.escape(nom.encode(codage))

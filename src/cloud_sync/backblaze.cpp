@@ -29,8 +29,7 @@ struct Location {
 std::optional<Location> ParseDirectory(std::string_view id) {
     const auto first = id.find('/');
     const auto second = first == std::string_view::npos ? first : id.find('/', first + 1);
-    if (first == 0 || second == std::string_view::npos || second == first + 1 ||
-        id.back() != '/') {
+    if (first == 0 || second == std::string_view::npos || second == first + 1 || id.back() != '/') {
         return std::nullopt;
     }
     return Location{id.substr(0, first), id.substr(first + 1, second - first - 1),
@@ -103,9 +102,8 @@ CloudStatus BackblazeClient::Authorize() {
     allowed_buckets.clear();
     for (const auto& bucket : storage["allowed"]["buckets"].Items()) {
         const auto id = bucket["id"].String();
-        const auto name = bucket["name"].String();
-        if (id && name) {
-            allowed_buckets.push_back(BucketDirectory(*id, *name));
+        if (id) {
+            allowed_buckets.push_back(*id);
         }
     }
     token = *new_token;
@@ -180,11 +178,11 @@ CloudStatus BackblazeClient::Upload(std::string_view directory, std::string_view
             }
         }
         request.url = upload_url;
-        request.headers = {
-            {"Authorization", upload_token},
-            {"X-Bz-File-Name", PercentEncode(std::string{location->path} + std::string{name}, true)},
-            {"Content-Type", "application/octet-stream"},
-            {"X-Bz-Content-Sha1", *sha1}};
+        request.headers = {{"Authorization", upload_token},
+                           {"X-Bz-File-Name",
+                            PercentEncode(std::string{location->path} + std::string{name}, true)},
+                           {"Content-Type", "application/octet-stream"},
+                           {"X-Bz-Content-Sha1", *sha1}};
         const auto response = Send(request);
         if (response && response->status == 200) {
             // The service checked the data itself. Make sure that it is what was meant.
@@ -251,9 +249,9 @@ CloudStatus BackblazeClient::List(std::string_view directory, std::vector<Entry>
             fields.emplace_back("startFileName", start);
         }
         HttpResponse response;
-        const auto status = Call(
-            {.method = "GET", .url = "/b2api/v4/b2_list_file_names?" + FormEncode(fields)}, false,
-            &response);
+        const auto status =
+            Call({.method = "GET", .url = "/b2api/v4/b2_list_file_names?" + FormEncode(fields)},
+                 false, &response);
         if (status != CloudStatus::Success) {
             return status == CloudStatus::NotFound ? CloudStatus::Rejected : status;
         }
@@ -295,12 +293,24 @@ CloudStatus BackblazeClient::ListBuckets(std::vector<CloudDirectory>* out) {
             return status;
         }
     }
-    if (!allowed_buckets.empty()) {
-        *out = allowed_buckets;
-        return CloudStatus::Success;
+    out->clear();
+    if (allowed_buckets.empty()) {
+        return ListPrivateBuckets({}, out);
     }
+    // A key limited to some buckets may only ask about those.
+    for (const auto& id : std::vector{allowed_buckets}) {
+        if (const auto status = ListPrivateBuckets(id, out); status != CloudStatus::Success) {
+            return status;
+        }
+    }
+    return CloudStatus::Success;
+}
+
+CloudStatus BackblazeClient::ListPrivateBuckets(const std::string& only,
+                                                std::vector<CloudDirectory>* out) {
     HttpRequest request{.method = "POST", .url = "/b2api/v4/b2_list_buckets"};
-    request.body = std::format("{{\"accountId\":{}}}", JsonString(account_id));
+    request.body = std::format("{{\"accountId\":{}{}}}", JsonString(account_id),
+                               only.empty() ? "" : ",\"bucketId\":" + JsonString(only));
     HttpResponse response;
     if (const auto status = Call(std::move(request), false, &response);
         status != CloudStatus::Success) {
@@ -311,7 +321,6 @@ CloudStatus BackblazeClient::ListBuckets(std::vector<CloudDirectory>* out) {
     if (!buckets.IsArray()) {
         return CloudStatus::Unavailable;
     }
-    out->clear();
     for (const auto& bucket : buckets.Items()) {
         const auto id = bucket["bucketId"].String();
         const auto name = bucket["bucketName"].String();

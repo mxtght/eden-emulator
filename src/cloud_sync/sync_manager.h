@@ -78,13 +78,17 @@ private:
 };
 
 struct SyncState {
-    /// Versions that only exist on this computer.
+    /// Versions that only exist on this computer, as far as is known.
     std::size_t pending{};
+    /// What has to be sent is still being looked for: pending may be too low.
+    bool checking{true};
     std::optional<std::chrono::system_clock::time_point> last_upload;
     CloudStatus cloud{CloudStatus::Success};
     /// Last trouble while recording or reading a version, and the save it happened to.
     Status local{Status::Success};
     std::string local_save_key;
+    /// The version was recorded, but could not be read to be sent.
+    bool local_while_sending{};
     /// Longest time a game had to wait for a snapshot.
     std::chrono::microseconds longest_wait{};
     /// Time between the last commit and the moment the cloud had everything.
@@ -110,8 +114,8 @@ struct LaunchPlan {
     LaunchAction action{};
     /// Update, OfferRestore: the only entry is the version to use. Conflict: the choices.
     std::vector<Hash> versions;
-    /// Update, Conflict: the version found on this computer, if any. A conflict also lists it in versions,
-    /// unless one of them already contains it.
+    /// Update, Conflict: the version found on this computer, if any. A conflict also lists it in
+    /// versions, unless one of them already contains it.
     std::optional<Hash> local;
     /// Some versions of the cloud cannot be read, and were left out.
     bool damaged{};
@@ -148,16 +152,18 @@ struct SyncOptions {
     std::chrono::milliseconds last_retry{300000};
     /// Commits in a row the background may miss before the game waits for its snapshot.
     int max_missed_commits{3};
-    /// Tells whether the cloud folder is still the right one. May be empty. The argument is true when
-    /// the user is waiting for the answer.
+    /// Tells whether the cloud folder is still the right one. May be empty. The argument is true
+    /// when the user is waiting for the answer.
     std::function<CloudStatus(bool)> check_folder{};
+    /// See Restorer::before_step.
+    std::function<bool(int)> before_restore_step{};
 };
 
 /// Records and uploads saves in the background. Only one may exist per root directory.
 class SyncManager {
 public:
-    /// uploads is used in the background, questions while the user waits. They may be the same one if
-    /// it is thread safe, and must outlive the manager.
+    /// uploads is used in the background, questions while the user waits. They may be the same one
+    /// if it is thread safe, and must outlive the manager.
     SyncManager(SyncOptions options, CloudProvider& uploads, CloudProvider& questions);
     /// Records what is left. Does not wait for uploads: they resume next time.
     ~SyncManager();
@@ -165,13 +171,13 @@ public:
     SyncManager(const SyncManager&) = delete;
     SyncManager& operator=(const SyncManager&) = delete;
 
-    /// Saves whose interrupted replacement could not be finished. They must not be used.
-    [[nodiscard]] const std::vector<std::string>& UnrecoveredSaves() const {
-        return unrecovered;
-    }
+    /// Saves whose interrupted replacement could not be finished. They are left alone until the
+    /// next start.
+    [[nodiscard]] std::vector<std::string> UnrecoveredSaves() const;
 
     // While a game runs
 
+    /// Returns nothing when the save cannot be followed.
     [[nodiscard]] std::shared_ptr<SaveSession> OpenSave(std::string_view save_key,
                                                         const std::filesystem::path& directory);
 
@@ -186,7 +192,8 @@ public:
     [[nodiscard]] LaunchPlan PrepareLaunch(std::string_view save_key,
                                            const std::filesystem::path& directory);
 
-    /// Records what a save holds now, without asking the cloud anything.
+    /// Records what a save holds now, without asking the cloud anything. Does nothing and returns
+    /// ChangedDuringCopy when a game uses the save: its session does that better.
     [[nodiscard]] Status RecordSave(std::string_view save_key,
                                     const std::filesystem::path& directory);
 
@@ -195,15 +202,15 @@ public:
         Status local{Status::Success};
     };
 
-    /// Puts a newer version in place, downloading it if needed. The current save is replaced without
-    /// any copy: the user must have been told. Refused with ChangedDuringCopy when it holds progress
-    /// recorded nowhere: call PrepareLaunch again.
+    /// Puts a newer version in place, downloading it if needed. The current save is replaced
+    /// without any copy: the user must have been told. Refused with ChangedDuringCopy when it holds
+    /// progress recorded nowhere: call PrepareLaunch again.
     [[nodiscard]] ApplyResult Update(std::string_view save_key,
                                      const std::filesystem::path& directory, const Hash& version);
 
-    /// Settles a conflict, goes back to an older version, or makes the local version win over a newer
-    /// one. The versions in replaced and the current save stay available, but are seen as older from
-    /// now on.
+    /// Settles a conflict, goes back to an older version, or makes the local version win over a
+    /// newer one. The versions in replaced and the current save stay available, but are seen as
+    /// older from now on.
     [[nodiscard]] ApplyResult Choose(std::string_view save_key,
                                      const std::filesystem::path& directory, const Hash& chosen,
                                      std::vector<Hash> replaced);
@@ -211,8 +218,8 @@ public:
     /// Every save known here or in the cloud. The local ones are listed whatever the result is.
     [[nodiscard]] CloudStatus ListSaves(std::vector<std::string>* out_keys);
 
-    /// Every version of a save, most recent first. The local ones are listed whatever the result is.
-    /// out_damaged tells whether some versions of the cloud cannot be read.
+    /// Every version of a save, most recent first. The local ones are listed whatever the result
+    /// is. out_damaged tells whether some versions of the cloud cannot be read.
     [[nodiscard]] CloudStatus GetHistory(std::string_view save_key,
                                          std::vector<VersionInfo>* out_versions,
                                          bool* out_damaged = nullptr);
@@ -237,11 +244,12 @@ private:
     /// Asks the cloud about a save. Sends again what it lost.
     [[nodiscard]] CloudStatus FetchHistory(VersionStore& view, std::string_view save_key,
                                            CloudTransfer::RemoteState* out_state);
+    [[nodiscard]] bool IsUnrecovered(std::string_view save_key) const;
     void ReportLocal(Status status, std::string_view save_key);
     /// state_mutex must be held.
     void ShowLocalError();
-    void WakeUploads(std::size_t new_versions,
-                     std::chrono::steady_clock::time_point since = std::chrono::steady_clock::now());
+    void WakeUploads(std::size_t new_versions, std::chrono::steady_clock::time_point since =
+                                                   std::chrono::steady_clock::now());
     [[nodiscard]] SnapshotRequest MakeRequest(std::string_view save_key, Origin origin) const;
 
     const SyncOptions options;
@@ -252,9 +260,9 @@ private:
     std::mutex store_mutex;
     VersionStore store;
     Restorer restorer;
-    std::vector<std::string> unrecovered;
 
-    std::mutex sessions_mutex;
+    mutable std::mutex sessions_mutex;
+    std::vector<std::string> unrecovered;
     std::condition_variable_any sessions_changed;
     /// Increases to wake the snapshot thread up.
     std::uint64_t commits{};

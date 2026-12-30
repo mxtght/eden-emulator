@@ -53,9 +53,8 @@ private:
 };
 
 std::unique_ptr<Service> MakeService(const TemporarySave& computer, FakeService& cloud) {
-    return std::make_unique<Service>(computer.root / "sync", computer.Work(), [&cloud] {
-        return std::make_unique<Forwarder>(cloud);
-    });
+    return std::make_unique<Service>(computer.root / "sync", computer.Work(),
+                                     [&cloud] { return std::make_unique<Forwarder>(cloud); });
 }
 
 Connection Connect(FakeService& cloud, bool onedrive, bool encrypt) {
@@ -200,6 +199,32 @@ TEST_CASE("CloudSync: disabling forgets credentials but no version", "[cloud_syn
     const auto manager = service->GetManager();
     REQUIRE(manager->PrepareLaunch("device-0100000000001000", computer.Save()).action ==
             LaunchAction::Play);
+}
+
+TEST_CASE("CloudSync: another emulator keeps its connection", "[cloud_sync][cloud_perte]") {
+    TemporarySave computer;
+    FakeBackblaze cloud;
+    const auto first = MakeService(computer, cloud);
+    REQUIRE(first->Enable(Connect(cloud, false, true)) == ServiceStatus::Running);
+    const auto settings = TemporarySave::ReadFrom(computer.root / "sync" / "settings.json");
+    const auto credentials = TemporarySave::ReadFrom(computer.root / "sync" / "credentials.bin");
+    const auto second = MakeService(computer, cloud);
+    REQUIRE(second->Start() == ServiceStatus::AlreadyRunning);
+    FakeBackblaze other;
+    REQUIRE(second->Enable(Connect(other, false, false)) == ServiceStatus::AlreadyRunning);
+    REQUIRE(second->Disable() == ServiceStatus::AlreadyRunning);
+    REQUIRE(TemporarySave::ReadFrom(computer.root / "sync" / "settings.json") == settings);
+    REQUIRE(TemporarySave::ReadFrom(computer.root / "sync" / "credentials.bin") == credentials);
+}
+
+TEST_CASE("CloudSync: disabling lasts even with damaged settings", "[cloud_sync]") {
+    TemporarySave computer;
+    FakeBackblaze cloud;
+    TemporarySave::WriteTo(computer.root / "sync" / "settings.json", "damaged");
+    const auto service = MakeService(computer, cloud);
+    REQUIRE(service->Start() == ServiceStatus::ConnectAgain);
+    REQUIRE(service->Disable() == ServiceStatus::Disabled);
+    REQUIRE(MakeService(computer, cloud)->Start() == ServiceStatus::Disabled);
 }
 
 TEST_CASE("CloudSync: damaged settings are not taken for disabled", "[cloud_sync][cloud_perte]") {

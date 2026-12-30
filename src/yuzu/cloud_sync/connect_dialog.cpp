@@ -245,7 +245,10 @@ void ConnectDialog::ShowPage(Page page) {
 }
 
 void ConnectDialog::Fail(const QString& text) {
-    QMessageBox::warning(this, windowTitle(), text);
+    QMessageBox box{QMessageBox::Warning, windowTitle(), text, QMessageBox::Ok, this};
+    // It may hold names that come from the cloud.
+    box.setTextFormat(Qt::PlainText);
+    box.exec();
 }
 
 void ConnectDialog::Back() {
@@ -374,11 +377,18 @@ bool ConnectDialog::Browse() {
                        : Text::Describe(listing.status));
         return false;
     }
+    if (connection.kind == ServiceKind::Backblaze && path.size() == 1 &&
+        listing.directories.empty()) {
+        Fail(tr("This key gives access to no private bucket. Anyone could read your saves in a "
+                "public one."));
+        return false;
+    }
     shown = std::move(listing.directories);
     folders->clear();
     for (const auto& directory : shown) {
         folders->addItem(QString::fromStdString(directory.name));
     }
+    folder_path->setTextFormat(Qt::PlainText);
     folder_path->setText(PathText());
     use_folder->setEnabled(false);
     // The first level of Backblaze only has buckets, which hold the folders.
@@ -412,6 +422,16 @@ void ConnectDialog::UseFolder(const CloudDirectory& directory) {
     connection.directory_label = PathText().toStdString() + directory.name;
     creating = false;
     if (status == FolderStatus::Success) {
+        const auto answer = Text::Ask(
+            this, windowTitle(),
+            tr("This Eden folder is not encrypted: anyone who gets into your cloud account can "
+               "read "
+               "your saves. If you had chosen a password for it, someone changed it: do not go "
+               "on.\n\nUse it anyway?"),
+            QMessageBox::Yes | QMessageBox::No);
+        if (answer != QMessageBox::Yes) {
+            return;
+        }
         connection.folder = std::move(info);
         result = connection;
         accept();

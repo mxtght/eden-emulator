@@ -67,8 +67,8 @@ std::optional<std::string> Crypt(const EVP_CIPHER* cipher, bool encrypt, std::st
                           encrypt ? 1 : 0) != 1) {
         return std::nullopt;
     }
-    if (!encrypt && EVP_CIPHER_CTX_ctrl(ctx.get(), EVP_CTRL_AEAD_SET_TAG, TagSize,
-                                        tag->data()) != 1) {
+    if (!encrypt &&
+        EVP_CIPHER_CTX_ctrl(ctx.get(), EVP_CTRL_AEAD_SET_TAG, TagSize, tag->data()) != 1) {
         return std::nullopt;
     }
     int size{};

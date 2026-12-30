@@ -18,7 +18,8 @@ namespace CloudSync {
 ///
 ///   blobs/<hash>                 file contents
 ///   saves/<save key>/<hash>      serialized versions
-///   keys/<save key>              tells which saves exist: encrypted directories have no readable name
+///   keys/<save key>              tells which saves exist: encrypted directories have no readable
+///   name
 ///
 /// There is no separate upload queue to keep in sync: versions without a receipt are the queue.
 class CloudTransfer {

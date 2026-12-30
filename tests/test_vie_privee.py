@@ -24,6 +24,13 @@ class Fonctions(unittest.TestCase):
             with self.subTest(contenu=contenu):
                 self.assertEqual(bool(binaire_personnel(contenu, {"zorglub"})), attendu)
 
+    def test_binaire_accents(self):
+        for mot in ("zôrglüb", "ZÔRGLÜB", "Zo\u0302rglub"):
+            for codage in ("utf-8", "utf-16-le"):
+                for debut in (b"\0", b"\0\0"):
+                    with self.subTest(mot=mot, codage=codage, debut=debut):
+                        self.assertTrue(binaire_personnel(debut + mot.encode(codage) + b"\0\0", {"zorglub"}))
+
     def test_depot_reel(self):
         """Audit de tout ce que nous avons ajouté à Eden : contenu, binaires et noms de fichiers."""
         def git(*args):

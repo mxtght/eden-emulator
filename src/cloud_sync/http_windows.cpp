@@ -43,8 +43,8 @@ std::string Narrow(std::wstring_view text) {
     const int size = WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()),
                                          nullptr, 0, nullptr, nullptr);
     std::string narrow(static_cast<std::size_t>(std::max(size, 0)), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), narrow.data(),
-                        size, nullptr, nullptr);
+    WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), narrow.data(), size,
+                        nullptr, nullptr);
     return narrow;
 }
 
@@ -72,8 +72,7 @@ class WinHttpTransport final : public HttpTransport {
 public:
     WinHttpTransport()
         : session{WinHttpOpen(L"Eden-Cloud-Sync/1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-                              WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS,
-                              WINHTTP_FLAG_ASYNC)} {
+                              WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC)} {
         if (session.Get()) {
             WinHttpSetTimeouts(session.Get(), ConnectTimeoutMs, ConnectTimeoutMs, IdleTimeoutMs,
                                IdleTimeoutMs);
@@ -135,7 +134,8 @@ private:
     std::optional<HttpResponse> Exchange(HINTERNET handle, const HttpRequest& request);
 
     State state;
-    /// Outlives the request handle: a cancelled read may still write to it until the handle is closed.
+    /// Outlives the request handle: a cancelled read may still write to it until the handle is
+    /// closed.
     std::string buffer = std::string(BufferSize, '\0');
     Handle session;
     std::mutex send_mutex;
@@ -200,11 +200,11 @@ std::optional<HttpResponse> WinHttpTransport::Send(const HttpRequest& request) {
         return std::nullopt;
     }
     // The address is already encoded: it must be sent as it is.
-    HINTERNET handle = WinHttpOpenRequest(
-        connection.Get(), Widen(request.method).c_str(), target.c_str(), nullptr,
-        WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
-        WINHTTP_FLAG_ESCAPE_DISABLE | WINHTTP_FLAG_ESCAPE_DISABLE_QUERY |
-            (secure ? WINHTTP_FLAG_SECURE : 0));
+    HINTERNET handle =
+        WinHttpOpenRequest(connection.Get(), Widen(request.method).c_str(), target.c_str(), nullptr,
+                           WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                           WINHTTP_FLAG_ESCAPE_DISABLE | WINHTTP_FLAG_ESCAPE_DISABLE_QUERY |
+                               (secure ? WINHTTP_FLAG_SECURE : 0));
     if (!handle) {
         return std::nullopt;
     }
@@ -212,8 +212,8 @@ std::optional<HttpResponse> WinHttpTransport::Send(const HttpRequest& request) {
         std::scoped_lock lock{state.mutex};
         state.closed = false;
     }
-    DWORD disabled = WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_COOKIES |
-                     WINHTTP_DISABLE_AUTHENTICATION;
+    DWORD disabled =
+        WINHTTP_DISABLE_REDIRECTS | WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_AUTHENTICATION;
     DWORD_PTR context = reinterpret_cast<DWORD_PTR>(&state);
     const bool ready =
         WinHttpSetOption(handle, WINHTTP_OPTION_DISABLE_FEATURE, &disabled, sizeof(disabled)) &&
@@ -246,17 +246,15 @@ std::optional<HttpResponse> WinHttpTransport::Exchange(HINTERNET handle,
     }
     const auto body_size = static_cast<DWORD>(request.body.size());
     if (!Run([&] {
-            return WinHttpSendRequest(handle,
-                                      headers.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS
-                                                      : headers.c_str(),
-                                      static_cast<DWORD>(headers.size()), WINHTTP_NO_REQUEST_DATA,
-                                      0, body_size, reinterpret_cast<DWORD_PTR>(&state));
+            return WinHttpSendRequest(
+                handle, headers.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : headers.c_str(),
+                static_cast<DWORD>(headers.size()), WINHTTP_NO_REQUEST_DATA, 0, body_size,
+                reinterpret_cast<DWORD_PTR>(&state));
         })) {
         return std::nullopt;
     }
     for (std::size_t sent = 0; sent < request.body.size();) {
-        const auto size =
-            static_cast<DWORD>(std::min(BufferSize, request.body.size() - sent));
+        const auto size = static_cast<DWORD>(std::min(BufferSize, request.body.size() - sent));
         if (!Run([&] {
                 return WinHttpWriteData(handle, request.body.data() + sent, size, nullptr);
             })) {
@@ -285,9 +283,9 @@ std::optional<HttpResponse> WinHttpTransport::Exchange(HINTERNET handle,
     WinHttpQueryHeaders(handle, WINHTTP_QUERY_RAW_HEADERS_CRLF, WINHTTP_HEADER_NAME_BY_INDEX,
                         nullptr, &size, WINHTTP_NO_HEADER_INDEX);
     std::wstring raw(size / sizeof(wchar_t), L'\0');
-    if (size != 0 && WinHttpQueryHeaders(handle, WINHTTP_QUERY_RAW_HEADERS_CRLF,
-                                         WINHTTP_HEADER_NAME_BY_INDEX, raw.data(), &size,
-                                         WINHTTP_NO_HEADER_INDEX)) {
+    if (size != 0 &&
+        WinHttpQueryHeaders(handle, WINHTTP_QUERY_RAW_HEADERS_CRLF, WINHTTP_HEADER_NAME_BY_INDEX,
+                            raw.data(), &size, WINHTTP_NO_HEADER_INDEX)) {
         auto text = Narrow(std::wstring_view{raw}.substr(0, size / sizeof(wchar_t)));
         for (std::size_t start = 0; start < text.size();) {
             const auto end = std::min(text.find("\r\n", start), text.size());
@@ -321,8 +319,8 @@ std::optional<HttpResponse> WinHttpTransport::Exchange(HINTERNET handle,
         if (received == 0) {
             break;
         }
-        const auto kept = std::min<std::uint64_t>(received,
-                                                  request.max_response - response.body.size());
+        const auto kept =
+            std::min<std::uint64_t>(received, request.max_response - response.body.size());
         response.body.append(buffer, 0, static_cast<std::size_t>(kept));
         if (kept < received) {
             response.too_large = true;

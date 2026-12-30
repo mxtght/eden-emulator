@@ -141,8 +141,8 @@ Status Restorer::Restore(const RestoreRequest& given) {
     }
     // Preparing took time. Look again, as late as possible.
     if (const auto status = CheckCurrent(request); status != Status::Success) {
-        static_cast<void>(Remove(paths.journal));
-        static_cast<void>(Remove(work));
+        // In this order: a journal without the prepared directory means that the swap is done.
+        static_cast<void>(Remove(paths.journal) && Remove(work));
         return status;
     }
     if (Exists(request.save_directory)) {

@@ -116,14 +116,18 @@ def confirmer(question):
     return input(f"{question} [o/N] ").strip().lower() in ("o", "oui")
 
 
-def ecrire(cible, source, mode=0o600, date=None):
-    """Écriture complète avant remplacement : une interruption ne laisse pas de fichier tronqué."""
+def ecrire(cible, source, mode=0o600, date=None, somme=None):
+    """Écriture complète avant remplacement : une interruption ne laisse pas de fichier tronqué. somme : empreinte exigée."""
     cible.parent.mkdir(parents=True, exist_ok=True)
     provisoire = cible.with_name(cible.name + ".provisoire")
     try:
         with open(os.open(provisoire, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), 0o600), "wb") as sortie:
             for bloc in iter(lambda: source.read(1 << 20), b""):
                 sortie.write(bloc)
+        if somme is not None:
+            with open(provisoire, "rb") as ecrit:
+                if empreinte(ecrit) != somme:
+                    raise Erreur(f"L'archive a changé pendant la restauration : {cible.name} n'a pas été écrit.")
         os.chmod(provisoire, mode)
         if date is not None:
             os.utime(provisoire, (date, date))
@@ -159,7 +163,7 @@ def restaurer(racine, archive, mot, bilan):
                 verifier_membre(membre)
                 if membre.name in a_ecrire:
                     mode = 0o600 if membre.name.startswith("Secrets/") else membre.mode & 0o777
-                    ecrire(racine / membre.name, flux.extractfile(membre), mode, membre.mtime)
+                    ecrire(racine / membre.name, flux.extractfile(membre), mode, membre.mtime, contenu[membre.name])
     bilan.ok(f"Archive restaurée : {len(a_ecrire)} fichier(s) écrit(s), {identiques} déjà identique(s)")
 
 

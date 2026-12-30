@@ -17,7 +17,7 @@
 ## En cours
 
 - Étape 5 : validation vers `cloud-sync-test`. Neuf versions ont été refusées en relecture (`ff5b8864ec`, `99fb354152`, puis `41f9fe2818`, `992bae068d`, `8a0053ae8d` et `b62464ba91` pour les seuls hooks, enfin `1450491d4d`, `d076ff3af6` et `1ad26ee579`) ; les défauts sont corrigés avec un test chacun, sauf ceux des fenêtres, essayés à la main, et le lien vers un autre disque, non essayé ([journal](journal/2026-12-30_0744_corrections-premiere-relecture.md)). La validation recommence depuis le début.
-- Installateur : scripts écrits (`scripts/creer_installateur.py`, `scripts/installateur.nsi`), jamais assemblés. NSIS doit être téléchargé avec l'accord du propriétaire, puis épinglé dans `scripts/outils.py`.
+- Installateur : fabriqué et essayé dans un dossier d'essai (installation, mise à jour, refus, lancement, désinstallation). Reste l'essai sur un Windows sans outil de développement, puis la fabrication depuis `cloud-sync-main` ([journal](journal/2026-12-30_1215_installateur-et-verrou.md)).
 
 ## À faire
 
@@ -31,7 +31,6 @@
 - Un seul objet manquant dans le cloud n'est pas détecté avant une restauration.
 - Deux Eden ouverts sur les mêmes sauvegardes : risqué pendant une restauration.
 - Un jeu lancé depuis le menu HOME émulé n'est pas comparé au cloud avant son ouverture.
-
 - Un historique très long rend la première récupération lente, car chaque version est un fichier à télécharger.
 - « Garder cette version » crée d'abord la nouvelle version, puis remplace la sauvegarde : si le remplacement échoue, la version reste dans l'historique, part aussi vers les autres PC, et le choix est proposé à nouveau.
 - Si le dossier de données d'Eden est remplacé à la main par une ancienne copie, ses sauvegardes sont prises pour les plus récentes. Les versions précédentes restent dans l'historique.

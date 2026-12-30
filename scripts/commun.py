@@ -175,7 +175,7 @@ def lire_archive(chemin, mot):
 
 
 def inventaire(racine):
-    """Lignes du tableau de Secrets/README.md : dictionnaires nom, fichier, copie."""
+    """Lignes du tableau de Secrets/README.md : dictionnaires nom, fichier, copie, automatique (recréé sans intervention)."""
     lignes = []
     texte = (racine / "Secrets" / "README.md").read_text(encoding="utf-8")
     dans_tableau = False
@@ -189,5 +189,6 @@ def inventaire(racine):
         elif dans_tableau:
             if len(cellules) != 6:
                 raise Erreur(f"Secrets/README.md : six colonnes attendues dans « {ligne} ».")
-            lignes.append({"nom": cellules[0], "fichier": cellules[1], "copie": cellules[5] if cellules[5].strip("-— ") else ""})
+            lignes.append({"nom": cellules[0], "fichier": cellules[1], "copie": cellules[5] if cellules[5].strip("-— ") else "",
+                           "automatique": cellules[4].startswith("Automatique")})
     return lignes

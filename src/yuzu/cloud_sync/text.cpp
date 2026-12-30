@@ -124,9 +124,9 @@ QString Text::Describe(Origin origin) {
     case Origin::Untracked:
         return tr("Detected on the computer");
     case Origin::Restore:
-        return tr("Restored by the user");
+        return tr("Restored");
     case Origin::Merge:
-        return tr("Conflict resolved by the user");
+        return tr("Conflict resolved");
     }
     return {};
 }

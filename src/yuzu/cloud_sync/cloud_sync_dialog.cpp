@@ -129,13 +129,13 @@ HistoryDialog::HistoryDialog(QWidget* parent, Controller& controller_)
     resize(QSize{1240, 460}.boundedTo(screen()->availableGeometry().size() * 9 / 10));
     list->setRootIsDecorated(false);
     list->setHeaderLabels(
-        {tr("Date"), tr("Computer"), tr("Size"), tr("Origin"), tr("Location"), tr("State")});
+        {tr("Date"), tr("State"), tr("Computer"), tr("Location"), tr("Size"), tr("Origin")});
     auto* columns = new QHBoxLayout;
     // A long name goes on below instead of being cut.
     saves->setWordWrap(true);
     saves->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    columns->addWidget(saves, 2);
-    columns->addWidget(list, 5);
+    columns->addWidget(saves, 1);
+    columns->addWidget(list, 4);
     auto* close = new QDialogButtonBox(QDialogButtonBox::Close);
     Text::NameButtons(close);
     close->addButton(copy, QDialogButtonBox::ActionRole);
@@ -218,9 +218,10 @@ void HistoryDialog::LoadVersions() {
                            : version.in_cloud                           ? tr("Cloud")
                                                                         : tr("This computer only");
         list->addTopLevelItem(new QTreeWidgetItem(
-            {Text::Date(version.created), Text::Computer(version.device, service.GetDevice()),
+            {Text::Date(version.created), version.current ? tr("Current") : QString{},
+             Text::Computer(version.device, service.GetDevice()), place,
              QLocale().formattedDataSize(static_cast<qint64>(version.size)),
-             Text::Describe(version.origin), place, version.current ? tr("Current") : QString{}}));
+             Text::Describe(version.origin)}));
     }
     for (int column = 0; column < list->columnCount(); ++column) {
         list->resizeColumnToContents(column);

@@ -495,8 +495,16 @@ Une nouvelle tentative aura lieu au prochain démarrage.</translation>
         <translation>Date</translation>
     </message>
     <message>
+        <source>State</source>
+        <translation>État</translation>
+    </message>
+    <message>
         <source>Computer</source>
         <translation>Ordinateur</translation>
+    </message>
+    <message>
+        <source>Location</source>
+        <translation>Emplacement</translation>
     </message>
     <message>
         <source>Size</source>
@@ -505,14 +513,6 @@ Une nouvelle tentative aura lieu au prochain démarrage.</translation>
     <message>
         <source>Origin</source>
         <translation>Origine</translation>
-    </message>
-    <message>
-        <source>Location</source>
-        <translation>Emplacement</translation>
-    </message>
-    <message>
-        <source>State</source>
-        <translation>État</translation>
     </message>
     <message>
         <source>Loading saves...</source>
@@ -814,12 +814,12 @@ Dans le cas contraire, une nouvelle sélection sera nécessaire lorsque les deux
         <translation>Détectée sur l'ordinateur</translation>
     </message>
     <message>
-        <source>Restored by the user</source>
-        <translation>Restaurée par l'utilisateur</translation>
+        <source>Restored</source>
+        <translation>Restaurée</translation>
     </message>
     <message>
-        <source>Conflict resolved by the user</source>
-        <translation>Conflit résolu par l'utilisateur</translation>
+        <source>Conflict resolved</source>
+        <translation>Conflit résolu</translation>
     </message>
     <message>
         <source>The operation was canceled.</source>

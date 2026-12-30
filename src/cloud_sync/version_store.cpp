@@ -46,7 +46,7 @@ Status VersionStore::AddBlob(const fs::path& source, const FileDigest& expected)
     }
     const auto path = BlobPath(expected.hash);
     // An existing blob is not trusted blindly: relying on a damaged one would lose the file.
-    if (!HasBlob(expected)) {
+    if (!CheckBlob(expected)) {
         const auto status = CopyFileAtomic(source, path, expected);
         if (status != Status::Success) {
             return status == Status::Corrupted ? Status::ChangedDuringCopy : status;

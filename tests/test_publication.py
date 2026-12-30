@@ -126,6 +126,36 @@ class Publication(DepotJetable):
                 self.refuse(self.pousser(DEV), extrait)
                 self.git("reset", "-q", "--hard", base)
 
+    def test_dossiers_interdits(self):
+        """Sous-dépôts et fusions compris. Retirer un fichier interdit reste permis."""
+        base = self.sha()
+        def forcer(chemin):
+            self.git("update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},{chemin}")
+            self.git("-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", f"feat: essai\n\n{CORPS}")
+        for chemin in ("Artefact/outils/depot", "Secrets/depot", "a/x.key"):
+            with self.subTest(chemin=chemin):
+                forcer(chemin)
+                self.refuse(self.pousser(DEV, distant=self.origine), "fichier interdit")
+                self.git("reset", "-q", "--hard", base)
+        self.commiter("Secrets/ancien.bin", "\0x")
+        avant = self.sha()
+        self.git("rm", "-q", "-f", "Secrets/ancien.bin")
+        self.git("-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", f"fix: retirer\n\n{CORPS}")
+        self.git("update-ref", f"refs/remotes/origin/{DEV}", avant)
+        self.accepte(self.pousser(DEV, distant=avant))
+        self.git("update-ref", "-d", f"refs/remotes/origin/{DEV}")
+        # Fusion qui ajoute elle-même le fichier, absent de ses deux parents.
+        self.git("reset", "-q", "--hard", base)
+        self.git("checkout", "-q", "-b", "autre")
+        self.commiter("Documentation/b.md")
+        self.git("checkout", "-q", DEV)
+        self.commiter("Documentation/c.md")
+        self.git("-c", "core.hooksPath=/dev/null", "merge", "-q", "--no-commit", "--no-ff", "autre")
+        self.ecrire("Secrets/fusion.bin", "\0x")
+        self.git("add", "-f", "Secrets/fusion.bin")
+        self.git("-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", f"feat: fusionner\n\n{CORPS}")
+        self.refuse(self.pousser(DEV, distant=self.origine), "fichier interdit")
+
     def test_dev_exige_une_validation(self):
         self.commiter("src/a.cpp")
         self.refuse(self.pousser(DEV), "avant la compilation de référence")

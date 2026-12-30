@@ -8,10 +8,13 @@
 #ifdef _WIN32
 
 #include <chrono>
+#include <functional>
 #include <future>
 #include <stop_token>
 #include <string>
 #include <thread>
+#include <utility>
+#include <vector>
 
 #include <winsock2.h>
 
@@ -22,6 +25,8 @@
 #include "cloud_sync/file_util.h"
 #include "cloud_sync/http.h"
 #include "cloud_sync/platform.h"
+#include "cloud_sync/sync_manager.h"
+#include "tests/cloud_sync/fake_cloud.h"
 #include "tests/cloud_sync/temporary_save.h"
 
 using namespace CloudSync;
@@ -222,6 +227,65 @@ TEST_CASE("CloudSync: credentials are unreadable on the disk", "[cloud_sync]") {
     REQUIRE(hidden->find("test") == std::string::npos);
     REQUIRE(UnprotectForUser(*hidden) == "a test value");
     REQUIRE_FALSE(UnprotectForUser("not protected"));
+}
+
+TEST_CASE("CloudSync: a file held for an instant by an antivirus", "[cloud_sync][cloud_perte]") {
+    /// Nobody else can open the file, for some time.
+    const auto hold = [](const std::filesystem::path& path, std::chrono::milliseconds duration) {
+        const HANDLE file =
+            CreateFileW(path.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+        REQUIRE(file != INVALID_HANDLE_VALUE);
+        return std::async(std::launch::async, [file, duration] {
+            std::this_thread::sleep_for(duration);
+            CloseHandle(file);
+        });
+    };
+    /// Holds a file while a version is sent.
+    struct HoldingCloud final : CloudProvider {
+        CloudStatus Put(std::string_view name, std::string_view data) override {
+            if (on_version && name.starts_with("saves/")) {
+                std::exchange(on_version, nullptr)();
+            }
+            return cloud.Put(name, data);
+        }
+        CloudStatus Get(std::string_view name, std::uint64_t max_size, std::string* data) override {
+            return cloud.Get(name, max_size, data);
+        }
+        CloudStatus List(std::string_view directory, std::vector<std::string>* names) override {
+            return cloud.List(directory, names);
+        }
+        Test::FakeCloud cloud;
+        std::function<void()> on_version;
+    } cloud;
+    const std::string key = "device-0100000000001000";
+    Test::TemporarySave save;
+    const SyncOptions options{.root = save.root / "sync",
+                              .work_root = save.root / "work",
+                              .device = "pc1",
+                              .cloud_folder = "cloud",
+                              .idle_delay = 1h,
+                              .first_retry = 10ms,
+                              .last_retry = 50ms};
+    std::future<void> held;
+    SyncManager manager{options, cloud, cloud};
+    save.Write("a.bin", "one");
+    REQUIRE(manager.RecordSave(key, save.Save()) == Status::Success);
+    REQUIRE(manager.WaitForUploads(10s));
+    const VersionStore store{options.root / "store", options.cloud_folder};
+    const auto first = store.ListVersions(key).at(0);
+    const auto receipt = options.root / "store" / "saves" / key / "sent" / "cloud" / first;
+
+    SECTION("Its receipt still counts") {
+        held = hold(receipt, 20ms);
+        REQUIRE(store.HasReceipt(key, first));
+    }
+    SECTION("Uploads do not stop there") {
+        cloud.on_version = [&] { held = hold(receipt, 300ms); };
+        save.Write("a.bin", "two");
+        REQUIRE(manager.RecordSave(key, save.Save()) == Status::Success);
+        REQUIRE(manager.WaitForUploads(10s));
+        REQUIRE(manager.GetState().pending == 0);
+    }
 }
 
 #endif

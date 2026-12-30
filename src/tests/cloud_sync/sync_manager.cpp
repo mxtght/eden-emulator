@@ -1051,6 +1051,49 @@ TEST_CASE("CloudSync: the same save recorded by two computers asks nothing", "[c
         REQUIRE(plan.action == LaunchAction::Conflict);
         REQUIRE(plan.versions.size() == 2);
     }
+    SECTION("It keeps its date") {
+        // Launching a game is not progress: it must not look more recent than what others played.
+        std::this_thread::sleep_for(1100ms);
+        const VersionStore store{options.root / "store", options.cloud_folder};
+        const auto date = [&] {
+            std::optional<Hash> head;
+            REQUIRE(store.GetHead(SaveKey, second.Save(), &head) == Status::Success);
+            return store.LoadVersion(SaveKey, *head)->created;
+        };
+        const auto played = date();
+        REQUIRE(two.PrepareLaunch(SaveKey, second.Save()).action == LaunchAction::Play);
+        REQUIRE(store.ListVersions(SaveKey).size() == 2);
+        REQUIRE(date() == played);
+    }
+    SECTION("A third one has it too") {
+        REQUIRE(two.PrepareLaunch(SaveKey, second.Save()).action == LaunchAction::Play);
+        REQUIRE(two.WaitForUploads(Timeout));
+        TemporarySave third;
+        auto others = Options(third);
+        others.device = "pc3";
+        SyncManager three{others, cloud, cloud};
+        third.Write("a.bin", "50 hours");
+        REQUIRE(three.RecordSave(SaveKey, third.Save()) == Status::Success);
+        REQUIRE(three.WaitForUploads(Timeout));
+        REQUIRE(one.PrepareLaunch(SaveKey, first.Save()).action == LaunchAction::Play);
+        REQUIRE(one.WaitForUploads(Timeout));
+        REQUIRE(three.PrepareLaunch(SaveKey, third.Save()).action == LaunchAction::Play);
+        REQUIRE(three.WaitForUploads(Timeout));
+        REQUIRE(two.PrepareLaunch(SaveKey, second.Save()).action == LaunchAction::Play);
+    }
+    SECTION("A new computer has nothing yet") {
+        TemporarySave third;
+        auto others = Options(third);
+        others.device = "pc3";
+        SyncManager three{others, cloud, cloud};
+        const auto plan = three.PrepareLaunch(SaveKey, third.Save());
+        REQUIRE(plan.action == LaunchAction::OfferRestore);
+        REQUIRE(plan.versions.size() == 1);
+        REQUIRE(three.Update(SaveKey, third.Save(), plan.versions.front()).local ==
+                Status::Success);
+        REQUIRE(third.Read("a.bin") == "50 hours");
+        REQUIRE(three.PrepareLaunch(SaveKey, third.Save()).action == LaunchAction::Play);
+    }
     SECTION("A third one has its own progress") {
         TemporarySave third;
         auto others = Options(third);

@@ -32,7 +32,7 @@ Dépôt distant : [`mxtght/eden-emulator`](https://github.com/mxtght/eden-emulat
 | GitHub CLI (`gh`) | non établi | 2.108.0 | Connexion à refaire sur chaque poste : `gh auth login` |
 | Visual Studio Build Tools | 2026 | 2026 (MSVC 14.52) | Charge « Desktop development with C++ ». La version 2022 (MSVC 14.44) compile tout sauf `eden.exe` |
 | LLVM | 23 | 23.1.7 | `clang-cl` et `clangd`, dans `C:\Program Files\LLVM` ou le PATH |
-| CMake, Ninja, glslang | — | figées dans `scripts/outils.py` | Installés dans `Artefact/outils/` par ce script |
+| CMake, Ninja, glslang, NSIS | — | figées dans `scripts/outils.py` | Installés dans `Artefact/outils/` par ce script |
 | Claude Code | 2.1.295 | 2.1.358 | Minimum pour `onFailure` dans les hooks |
 
 Vérifié sur Windows 11 seulement. macOS et Linux sont prévus mais non testés.
@@ -48,6 +48,7 @@ Vérifié sur Windows 11 seulement. macOS et Linux sont prévus mais non testés
 | Identité Git | À configurer sur le nouveau poste, avec l'adresse `noreply` de GitHub |
 | Connexion GitHub | Reste dans le trousseau de l'OS : relancer `gh auth login` |
 | `build/`, `.cache/cpm/`, `Artefact/outils/` | Recréés par `scripts/outils.py` et `scripts/compiler.py` |
+| Verrou de `Artefact/sauvegardes-eden/` | Droits de fichiers propres au poste : à remettre (ci-dessous) |
 | `.claude/settings.local.json`, `.claude/worktrees/` | Propres au poste, à ne pas transporter |
 
 ## Changer de poste
@@ -90,6 +91,22 @@ Vérifié sur Windows 11 seulement. macOS et Linux sont prévus mais non testés
 ### Projet copié ou déplacé en entier
 
 Lancer `python scripts/installer.py` depuis le dossier principal, pas depuis un worktree : les liens des worktrees sont réparés.
+
+## Verrou de la copie des vraies sauvegardes
+
+Les droits de fichiers de Windows interdisent à tous les comptes de modifier, supprimer, renommer ou ajouter un fichier dans `Artefact/sauvegardes-eden/`. Lire et copier ailleurs restent possibles. Ce verrou ne dépend pas des commandes, contrairement aux hooks. Il ne protège ni d'une panne du disque, ni de quelqu'un qui le retire.
+
+Poser le verrou, depuis le dossier principal (à refaire après un changement de poste) :
+
+```powershell
+icacls "Artefact\sauvegardes-eden" /deny "*S-1-1-0:(OI)(CI)(DE,DC,WD,AD,WEA,WA)"
+```
+
+Le retirer, par exemple pour ajouter une nouvelle copie. Seul le propriétaire le décide :
+
+```powershell
+icacls "Artefact\sauvegardes-eden" /remove:d "*S-1-1-0"
+```
 
 ## Hooks : points à connaître
 

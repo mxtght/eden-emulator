@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <algorithm>
+#include <format>
 #include <system_error>
 #include <utility>
 
@@ -234,37 +235,64 @@ std::vector<Hash> VersionStore::ListHeads(std::string_view save_key) const {
     return heads;
 }
 
-Status VersionStore::GetHead(std::string_view save_key, std::optional<Hash>* out_head) const {
+fs::path VersionStore::HeadPath(const fs::path& directory) const {
+    // The same directory may be reached through a link.
+    std::error_code ec;
+    auto real = fs::weakly_canonical(LongPath(directory), ec);
+    if (ec) {
+        return {};
+    }
+    real = LongPath(real);
+    if (!real.has_filename()) {
+        real = real.parent_path();
+    }
+    const auto& text = real.native();
+    const auto name = HashBytes(
+        {reinterpret_cast<const char*>(text.data()), text.size() * sizeof(fs::path::value_type)});
+    return name ? root / "directories" / *name : fs::path{};
+}
+
+Status VersionStore::GetHead(std::string_view save_key, const fs::path& directory,
+                             std::optional<Hash>* out_head) const {
     out_head->reset();
     if (!IsSaveKey(save_key)) {
         return Status::UnsafePath;
     }
-    const auto path = SavePath(save_key) / "head";
+    const auto path = HeadPath(directory);
+    if (path.empty()) {
+        return Status::IoError;
+    }
     std::error_code ec;
     if (!fs::exists(path, ec)) {
         return ec ? Status::IoError : Status::Success;
     }
-    auto head = ReadSmallFile(path, 64);
-    if (!head || !IsHash(*head)) {
+    const auto text = ReadSmallFile(path, 1024);
+    const auto separator = text ? text->find('\n') : std::string::npos;
+    if (separator == std::string::npos || !IsHash(text->substr(0, separator))) {
         return Status::Corrupted;
     }
-    *out_head = std::move(head);
+    if (text->substr(separator + 1) == save_key) {
+        *out_head = text->substr(0, separator);
+    }
     return Status::Success;
 }
 
-Status VersionStore::SetHead(std::string_view save_key, const Hash& id) {
+Status VersionStore::SetHead(std::string_view save_key, const fs::path& directory, const Hash& id) {
     if (!LoadVersion(save_key, id)) {
         return Status::NotFound;
     }
-    return WriteFileAtomic(SavePath(save_key) / "head", id);
+    const auto path = HeadPath(directory);
+    return path.empty() ? Status::IoError
+                        : WriteFileAtomic(path, std::format("{}\n{}", id, save_key));
 }
 
-Status VersionStore::ForgetHead(std::string_view save_key) {
-    if (!IsSaveKey(save_key)) {
-        return Status::UnsafePath;
+Status VersionStore::ForgetHead(const fs::path& directory) {
+    const auto path = HeadPath(directory);
+    if (path.empty()) {
+        return Status::IoError;
     }
     std::error_code ec;
-    fs::remove(SavePath(save_key) / "head", ec);
+    fs::remove(path, ec);
     return ec ? Status::IoError : Status::Success;
 }
 

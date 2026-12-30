@@ -378,10 +378,14 @@ TEST_CASE("CloudSync: decisions before a game starts", "[cloud_sync][cloud_perte
         PlayWrite(second, *session, "a.bin", "unsent");
         REQUIRE(two.CloseSaves() == Status::Success);
         fs::remove_all(second.Save());
-        REQUIRE(two.PrepareLaunch(SaveKey, second.Save()).action == LaunchAction::CloudUnavailable);
+        // Even offline: this computer still has it.
+        plan = two.PrepareLaunch(SaveKey, second.Save());
+        REQUIRE(plan.action == LaunchAction::OfferRestore);
+        REQUIRE_FALSE(plan.cloud_checked);
         SetFailure(cloud, false);
         plan = two.PrepareLaunch(SaveKey, second.Save());
         REQUIRE(plan.action == LaunchAction::OfferRestore);
+        REQUIRE(plan.cloud_checked);
         REQUIRE(two.Update(SaveKey, second.Save(), plan.versions.front()).local == Status::Success);
         REQUIRE(second.Read("a.bin") == "unsent");
     }
@@ -429,7 +433,8 @@ TEST_CASE("CloudSync: the user sees every version and can get any of them",
     }
 
     SetFailure(cloud, true);
-    REQUIRE(manager.GetHistory(SaveKey, &versions) == CloudStatus::Unavailable);
+    REQUIRE(manager.GetHistory(SaveKey, &versions, nullptr, save.Save()) ==
+            CloudStatus::Unavailable);
     REQUIRE(versions.size() == 2);
     REQUIRE(std::ranges::count_if(versions, &VersionInfo::current) == 1);
     REQUIRE(manager.ListSaves(&keys) == CloudStatus::Unavailable);
@@ -858,3 +863,89 @@ TEST_CASE("CloudSync: a file name that is not text is reported", "[cloud_sync]")
     REQUIRE(manager.GetState().local == Status::UnsafePath);
 }
 #endif
+
+TEST_CASE("CloudSync: going back to a former save directory never hides the latest progress",
+          "[cloud_sync][cloud_perte]") {
+    // The saves were moved to another disk, which dies: the former directory is used again.
+    const bool changed = GENERATE(false, true);
+    const bool offline = GENERATE(false, true);
+    INFO("Changed: " << changed << ", offline: " << offline);
+    TemporarySave former;
+    TemporarySave moved;
+    FakeCloud cloud;
+    SyncManager manager{Options(former), cloud, cloud};
+    former.Write("a.bin", "1 hour");
+    REQUIRE(manager.RecordSave(SaveKey, former.Save()) == Status::Success);
+    moved.Write("a.bin", "1 hour");
+    // The same save, elsewhere: nothing to ask.
+    REQUIRE(manager.PrepareLaunch(SaveKey, moved.Save()).action == LaunchAction::Play);
+    moved.Write("a.bin", "50 hours");
+    REQUIRE(manager.RecordSave(SaveKey, moved.Save()) == Status::Success);
+    REQUIRE(manager.WaitForUploads(Timeout));
+
+    if (changed) {
+        former.Write("a.bin", "2 hours");
+    }
+    SetFailure(cloud, offline);
+    // As done when the directory changes, before any game starts.
+    REQUIRE(manager.RecordSave(SaveKey, former.Save()) ==
+            (changed ? Status::Success : Status::Unchanged));
+    const auto plan = manager.PrepareLaunch(SaveKey, former.Save());
+    REQUIRE(plan.cloud_checked == !offline);
+    REQUIRE(plan.action == (changed ? LaunchAction::Conflict : LaunchAction::Update));
+    const auto latest =
+        *std::ranges::find_if(plan.versions, [&](const Hash& id) { return id != plan.local; });
+    REQUIRE(manager.Choose(SaveKey, former.Save(), latest, plan.versions).local == Status::Success);
+    REQUIRE(former.Read("a.bin") == "50 hours");
+}
+
+TEST_CASE("CloudSync: a directory that held another save starts a separate progress",
+          "[cloud_sync][cloud_perte]") {
+    // A profile linked to the wrong profile of the cloud, then to the right one again.
+    constexpr std::string_view WrongKey = "account-1-0100000000001000";
+    TemporarySave save;
+    TemporarySave other;
+    FakeCloud cloud;
+    SyncManager manager{Options(save), cloud, cloud};
+    save.Write("a.bin", "50 hours");
+    REQUIRE(manager.RecordSave(SaveKey, save.Save()) == Status::Success);
+    other.Write("a.bin", "10 hours");
+    REQUIRE(manager.RecordSave(WrongKey, other.Save()) == Status::Success);
+
+    auto plan = manager.PrepareLaunch(WrongKey, save.Save());
+    REQUIRE(plan.action == LaunchAction::Conflict);
+    const auto wrong =
+        *std::ranges::find_if(plan.versions, [&](const Hash& id) { return id != plan.local; });
+    REQUIRE(manager.Choose(WrongKey, save.Save(), wrong, plan.versions).local == Status::Success);
+    REQUIRE(save.Read("a.bin") == "10 hours");
+
+    plan = manager.PrepareLaunch(SaveKey, save.Save());
+    REQUIRE(plan.action == LaunchAction::Conflict);
+    const auto right =
+        *std::ranges::find_if(plan.versions, [&](const Hash& id) { return id != plan.local; });
+    REQUIRE(manager.Choose(SaveKey, save.Save(), right, plan.versions).local == Status::Success);
+    REQUIRE(save.Read("a.bin") == "50 hours");
+}
+
+TEST_CASE("CloudSync: starting again from nothing offline does not replace the progress",
+          "[cloud_sync][cloud_perte]") {
+    TemporarySave save;
+    FakeCloud cloud;
+    SyncManager manager{Options(save), cloud, cloud};
+    save.Write("a.bin", "50 hours");
+    REQUIRE(manager.RecordSave(SaveKey, save.Save()) == Status::Success);
+    REQUIRE(manager.WaitForUploads(Timeout));
+    fs::remove_all(save.Save());
+    SetFailure(cloud, true);
+    REQUIRE(manager.PrepareLaunch(SaveKey, save.Save()).action == LaunchAction::OfferRestore);
+
+    // The user starts without it.
+    {
+        const auto session = manager.OpenSave(SaveKey, save.Save());
+        PlayWrite(save, *session, "a.bin", "5 minutes");
+    }
+    REQUIRE(manager.CloseSaves() == Status::Success);
+    SetFailure(cloud, false);
+    REQUIRE(manager.WaitForUploads(Timeout));
+    REQUIRE(manager.PrepareLaunch(SaveKey, save.Save()).action == LaunchAction::Conflict);
+}

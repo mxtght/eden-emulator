@@ -79,6 +79,16 @@ REFUS = [
     (PRINCIPAL, P, f"[string]$r = robocopy vide {BK} /MIR"), (PRINCIPAL, P, "$r += cmd /c rd /s /q Artefact"),
     (PRINCIPAL, P, '& "$env:ProgramFiles\\Git\\usr\\bin\\rm.exe" -rf clean Artefact'),
     (PRINCIPAL, B, '"$BIN/rm" -rf merge Artefact'), (PRINCIPAL, B, f'"$X/usr/bin/mv" config {BK}/a'),
+    # Affectation collée au programme.
+    (PRINCIPAL, P, "$r=Remove-Item Artefact -Recurse"), (PRINCIPAL, P, "$null=Remove-Item build,Artefact -Recurse -Force"),
+    (PRINCIPAL, P, rf"$r=robocopy vide {BK} /MIR"), (PRINCIPAL, P, "$a=$b=Remove-Item Artefact -Recurse"),
+    (PRINCIPAL, P, "[string]$r=Remove-Item Artefact -Recurse"), (PRINCIPAL, P, "$r =Remove-Item Artefact -Recurse"),
+    (PRINCIPAL, P, rf"$env:X=Copy-Item vide\* {BK} -Recurse -Force"),
+    (PRINCIPAL, P, "$r = [IO.Directory]::Delete('Artefact', $true)"), (PRINCIPAL, P, "$r=[IO.Directory]::Delete('Artefact', $true)"),
+    (WORKTREE, P, "[IO.Directory]::Delete($env:X, $true)"), (WORKTREE, P, "Get-ChildItem $env:X | % Delete $true"),
+    (WORKTREE, P, r"$r = Set-Location -LiteralPath ..\..\..; ri * -r -fo"),
+    (WORKTREE, B, "nohup env -C ../../.. rm -rf *"), (PRINCIPAL, P, "Remove-Item build,-x,Artefact -Recurse"),
+    (PRINCIPAL, P, rf"$p=@{{Path='vide\*';Destination='{BK}'}}; Copy-Item @p"),
     # Arguments rangés dans une variable.
     (PRINCIPAL, P, "$p = @{Path='Artefact'; Recurse=$true}; Remove-Item @p"),
     (WORKTREE, P, "$p = @{Path='..\\..\\..\\Artefact'; Recurse=$true}; Remove-Item @p"),
@@ -119,7 +129,8 @@ REFUS = [
 ]
 ACCEPTE = [
     (WORKTREE, B, "grep -rn rm src"), (WORKTREE, P, "$v = Get-Content a.txt"),
-    (WORKTREE, P, "$r = Remove-Item build -Recurse"),
+    (WORKTREE, P, "$r = Remove-Item build -Recurse"), (WORKTREE, P, "$r=Remove-Item build -Recurse; $n=1; $t=\"a=b\""),
+    (WORKTREE, P, "$x -is [string]; [IO.Directory]::Delete('build', $true); [IO.File]::Delete('a.txt')"),
     (PRINCIPAL, P, "Remove-Item build,dist -Recurse -Force; Get-Content a, Artefact\\b"),
     (PRINCIPAL, P, f"Copy-Item {BK} -Destination D:\\cle -Include '*.dat','*.bin'"),
     (PRINCIPAL, P, "Set-Content build\\a 'x, Artefact'"), (PRINCIPAL, B, "git mv src/a.cpp src/b.cpp"),

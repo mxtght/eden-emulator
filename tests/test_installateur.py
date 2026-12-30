@@ -1,0 +1,23 @@
+"""Installateur Windows : contrôles faits avant de le fabriquer."""
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+import creer_installateur  # noqa: E402
+
+COMMIT = "0123456789abcdef"
+
+
+class Revision(unittest.TestCase):
+    def test_revision(self):
+        verifier = creer_installateur.verifier_revision
+        verifier(b"..0123456789-agent/x..", COMMIT, "0.1.0-essai1")
+        verifier(b"..0123456789-cloud-sync-main..", COMMIT, "0.1.0")
+        for contenu, version in ((b"..aaaaaaaaaa-agent/x..", "0.1.0-essai1"), (b"..0123456789-agent/x..", "0.1.0")):
+            with self.assertRaises(creer_installateur.Refus):
+                verifier(contenu, COMMIT, version)
+
+
+if __name__ == "__main__":
+    unittest.main()

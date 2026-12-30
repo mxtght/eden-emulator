@@ -179,13 +179,15 @@ void HistoryDialog::LoadVersions() {
         UpdateButtons();
         return;
     }
+    const auto& key = keys[static_cast<std::size_t>(row)];
+    const auto id = service.ReadSaveKey(key);
+    const auto directory = id ? ::Service::FileSystem::GetSyncedSavePath(*QtCommon::vfs, *id)
+                              : std::filesystem::path{};
     std::vector<VersionInfo> found;
     bool damaged = false;
     const auto status = RunTask(
         this, tr("Reading the history..."), tr("Skip"), [&service] { service.CancelQuestions(); },
-        [&, key = keys[static_cast<std::size_t>(row)]] {
-            return manager->GetHistory(key, &found, &damaged);
-        });
+        [&] { return manager->GetHistory(key, &found, &damaged, directory); });
     service.ResumeQuestions();
     if (status != CloudStatus::Success) {
         QMessageBox::warning(

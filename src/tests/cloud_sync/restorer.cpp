@@ -110,7 +110,7 @@ TEST_CASE("CloudSync: a crash never leaves a mixed save", "[cloud_sync][cloud_pe
     Contents after;
     const auto status = ReadContents(save.Save(), &after);
     std::optional<Hash> head;
-    REQUIRE(store.GetHead(SaveKey, &head) == Status::Success);
+    REQUIRE(store.GetHead(SaveKey, save.Save(), &head) == Status::Success);
     if (crash_step >= 3 || (deleted_first && crash_step == 2)) {
         REQUIRE(status == Status::Success);
         REQUIRE(after == wanted_contents);
@@ -179,7 +179,7 @@ TEST_CASE("CloudSync: two computers that diverged keep both saves", "[cloud_sync
     save.Write("a.bin", "first");
     const auto first = save.Snapshot(store, 1);
     // The second computer started from the same version.
-    REQUIRE(store.SetHead(SaveKey, common) == Status::Success);
+    REQUIRE(store.SetHead(SaveKey, save.Save(), common) == Status::Success);
     save.Write("a.bin", "second");
     const auto second = save.Snapshot(store, 99999);
 

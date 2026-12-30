@@ -60,12 +60,22 @@ def bibliotheques_requises(programmes, source):
     return sorted(requises.values())
 
 
-def preparer(contenu):
+def verifier_revision(contenu, commit, version):
+    """Le programme affiche la révision lue à la configuration de CMake : elle doit être celle du commit livré."""
+    attendue = commit[:10] + ("-" if "-" in version else "-cloud-sync-main")
+    if attendue.encode() not in contenu:
+        raise Refus(f"eden.exe n'affiche pas la révision {attendue}. Se placer sur la bonne branche, puis lancer "
+                    "scripts/compiler.py --reconfigurer.")
+
+
+def preparer(contenu, version):
     binaires = RACINE / "build" / "bin"
     programmes = [binaires / nom for nom in PROGRAMMES]
     absents = [p.name for p in programmes if not p.is_file()]
     if absents:
         raise Refus(f"{', '.join(absents)} absent de build/bin : lancer scripts/compiler.py.")
+    commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=RACINE, capture_output=True, text=True, check=True).stdout.strip()
+    verifier_revision(programmes[0].read_bytes(), commit, version)
     for fichier in [*programmes, *bibliotheques_requises(programmes, bibliotheques_microsoft()),
                     RACINE / "LICENSE.txt"]:
         shutil.copyfile(fichier, contenu / fichier.name)
@@ -84,11 +94,10 @@ def liste_de_desinstallation(contenu):
 
 
 def trouver_nsis(principal):
-    for chemin in (principal / "Artefact/outils/nsis/clang64/bin/makensis.exe",
-                   Path(os.environ["ProgramFiles(x86)"]) / "NSIS/makensis.exe"):
-        if chemin.is_file():
-            return chemin
-    raise Refus("NSIS (makensis.exe) introuvable : voir Documentation/README.md.")
+    chemin = principal / "Artefact/outils/nsis/makensis.exe"
+    if not chemin.is_file():
+        raise Refus("NSIS (makensis.exe) introuvable : lancer scripts/outils.py.")
+    return chemin
 
 
 def main():
@@ -110,7 +119,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix=".preparation-", dir=sortie) as temporaire:
         contenu = Path(temporaire) / nom
         contenu.mkdir()
-        preparer(contenu)
+        preparer(contenu, choix.version)
         if choix.preparer:
             final = sortie / nom
             if final.exists():

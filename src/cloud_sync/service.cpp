@@ -407,38 +407,20 @@ std::optional<std::string> Service::GetCloudProfile(std::string_view local_profi
     return it == profiles.end() ? std::nullopt : std::optional{it->second};
 }
 
-bool Service::IsUsedByAnother(std::string_view local_profile,
-                              std::string_view cloud_profile) const {
-    return std::ranges::any_of(profiles, [&](const auto& link) {
-        return link.second == cloud_profile && link.first != local_profile &&
-               IsLocalProfile(link.first);
-    });
-}
-
 Status Service::LinkProfile(std::string_view local_profile, std::string_view cloud_profile) {
     if (!IsProfileId(local_profile) || !IsProfileId(cloud_profile)) {
         return Status::NotFound;
     }
-    std::shared_ptr<Running> current;
-    {
-        std::scoped_lock lock{mutex};
-        if (!running) {
-            return Status::NotFound;
-        }
-        if (IsUsedByAnother(local_profile, cloud_profile)) {
-            // Two local saves would fight for the same history.
-            return Status::Unchanged;
-        }
-        current = running;
-    }
-    // Before the link exists: no save may be recorded as the continuation of another profile.
-    if (const auto owned = current->manager->SetProfileOwner(cloud_profile, local_profile);
-        owned != Status::Success) {
-        return owned;
-    }
     std::scoped_lock lock{mutex};
-    if (running != current || IsUsedByAnother(local_profile, cloud_profile)) {
-        return Status::Interrupted;
+    if (!running) {
+        return Status::NotFound;
+    }
+    if (std::ranges::any_of(profiles, [&](const auto& link) {
+            return link.second == cloud_profile && link.first != local_profile &&
+                   IsLocalProfile(link.first);
+        })) {
+        // Two local saves would fight for the same history.
+        return Status::Unchanged;
     }
     auto previous = profiles;
     // Deleted since then, or lost: the user says who takes its place.

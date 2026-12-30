@@ -147,7 +147,9 @@ TEST_CASE("CloudSync: damaged data is detected and repaired", "[cloud_sync][clou
         REQUIRE(store.ListHeads(SaveKey).empty());
     }
     SECTION("Head: progress is still recorded") {
-        TemporarySave::WriteTo(save.StoreRoot() / "saves" / SaveKey / "head", "garbage");
+        for (const auto& entry : fs::directory_iterator{save.StoreRoot() / "directories"}) {
+            TemporarySave::WriteTo(entry.path(), "garbage");
+        }
         save.Write("b.bin", "new");
         const auto second = save.Snapshot(store);
         // Nothing links them any more: both are kept, as a conflict.

@@ -113,7 +113,6 @@ public:
     void SetLocalProfiles(std::vector<std::string> ids);
     [[nodiscard]] CloudStatus ListCloudProfiles(std::vector<CloudProfile>* out);
     [[nodiscard]] std::optional<std::string> GetCloudProfile(std::string_view local_profile) const;
-    /// May wait for a save that is being recorded.
     [[nodiscard]] Status LinkProfile(std::string_view local_profile,
                                      std::string_view cloud_profile);
     /// Makes a local profile available to other computers, and links it.
@@ -144,9 +143,6 @@ private:
     [[nodiscard]] Status SaveCredentials(const Connection& connection) const;
     /// credentials_mutex must be held, but not the other ones.
     void StoreCredentials(Running& target) const;
-    /// The mutex must be held.
-    [[nodiscard]] bool IsUsedByAnother(std::string_view local_profile,
-                                       std::string_view cloud_profile) const;
     /// The mutex must be held.
     [[nodiscard]] bool IsLocalProfile(std::string_view id) const;
     [[nodiscard]] std::filesystem::path RememberedPath(std::uint64_t title) const;

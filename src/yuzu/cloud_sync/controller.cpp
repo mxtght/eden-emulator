@@ -476,10 +476,7 @@ bool Controller::LinkProfiles(bool* out_linked) {
             }
         }
         if (chosen) {
-            const auto status = RunTask(
-                window, tr("Linking the profile to the cloud..."), {}, [] {},
-                [&] { return service->LinkProfile(profile.id, *chosen); });
-            if (status != Status::Success) {
+            if (service->LinkProfile(profile.id, *chosen) != Status::Success) {
                 return AskToPlayAnyway(
                     tr("The profile \"%1\" could not be linked to the cloud.").arg(profile.name));
             }
@@ -598,7 +595,8 @@ Controller::Decision Controller::CheckSave(const std::string& save_key) {
             Check found;
             found.plan = manager->PrepareLaunch(save_key, directory);
             if (!found.plan.versions.empty()) {
-                static_cast<void>(manager->GetHistory(save_key, &found.history));
+                static_cast<void>(
+                    manager->GetHistory(save_key, &found.history, nullptr, directory));
             }
             return found;
         });
@@ -636,6 +634,10 @@ Controller::Decision Controller::CheckSave(const std::string& save_key) {
         break;
     }
 
+    if (!check.plan.cloud_checked) {
+        // The dialog says it.
+        cloud_skipped = true;
+    }
     LaunchDialog dialog{window, *service, *manager, save_key, name, check.plan, check.history};
     if (dialog.exec() != QDialog::Accepted) {
         return Decision::Cancel;

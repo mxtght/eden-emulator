@@ -352,32 +352,6 @@ Status SyncManager::RecordSave(std::string_view save_key, const std::filesystem:
     return status;
 }
 
-Status SyncManager::SetProfileOwner(std::string_view cloud_profile,
-                                    std::string_view local_profile) {
-    if (!IsSaveKey(cloud_profile) || !IsSaveKey(local_profile)) {
-        return Status::UnsafePath;
-    }
-    std::scoped_lock lock{store_mutex};
-    const auto path = options.root / "owners" / cloud_profile;
-    if (ReadSmallFile(path, 64) == local_profile) {
-        return Status::Success;
-    }
-    const auto prefix = std::string{cloud_profile} + '-';
-    for (const auto& save_key : store.ListSaves()) {
-        if (!save_key.starts_with(prefix)) {
-            continue;
-        }
-        if (IsUnrecovered(save_key)) {
-            return Status::Interrupted;
-        }
-        if (const auto status = store.ForgetHead(save_key); status != Status::Success) {
-            return status;
-        }
-    }
-    // Last: stopping before only makes this happen again.
-    return WriteFileAtomic(path, local_profile);
-}
-
 CloudStatus SyncManager::FetchHistory(VersionStore& view, std::string_view save_key,
                                       CloudTransfer::RemoteState* out_state) {
     const auto status = CloudTransfer{view, questions}.FetchHistory(save_key, out_state);
@@ -422,12 +396,25 @@ LaunchPlan SyncManager::PrepareLaunch(std::string_view save_key,
     // An older failure is over.
     ReportLocal(Status::Success, save_key);
 
-    CloudTransfer::RemoteState remote;
-    if (FetchHistory(store, save_key, &remote) != CloudStatus::Success) {
-        plan.action = LaunchAction::CloudUnavailable;
-        return plan;
+    if (status == Status::EmptySave) {
+        // A game that starts again from nothing does not continue what was there.
+        if (const auto forgotten = store.ForgetHead(directory); forgotten != Status::Success) {
+            plan.action = LaunchAction::LocalError;
+            plan.error = forgotten;
+            return plan;
+        }
     }
-    plan.damaged = remote.damaged;
+
+    CloudTransfer::RemoteState remote;
+    if (FetchHistory(store, save_key, &remote) == CloudStatus::Success) {
+        plan.cloud_checked = true;
+        plan.damaged = remote.damaged;
+    } else {
+        // This computer may still keep more than what the directory holds.
+        remote.heads.clear();
+    }
+    const auto nothing_to_choose =
+        plan.cloud_checked ? LaunchAction::Play : LaunchAction::CloudUnavailable;
     // The same ancestors are looked at again and again.
     std::unordered_map<Hash, std::optional<Version>> loaded;
     const auto load = [&](const Hash& id) {
@@ -440,34 +427,34 @@ LaunchPlan SyncManager::PrepareLaunch(std::string_view save_key,
         }
         return it->second;
     };
-    if (status == Status::EmptySave) {
-        // Versions that were never sent count too.
-        for (const auto& head : store.ListHeads(save_key)) {
-            const bool known = std::ranges::any_of(remote.heads, [&](const Hash& other) {
-                const auto relation = Compare(head, other, load);
-                return relation == Relation::Same || relation == Relation::RemoteNewer;
+    // Versions that were never sent count too.
+    for (const auto& head : store.ListHeads(save_key)) {
+        const bool known = std::ranges::any_of(remote.heads, [&](const Hash& other) {
+            const auto relation = Compare(head, other, load);
+            return relation == Relation::Same || relation == Relation::RemoteNewer;
+        });
+        if (!known) {
+            std::erase_if(remote.heads, [&](const Hash& other) {
+                return Compare(head, other, load) == Relation::LocalNewer;
             });
-            if (!known) {
-                std::erase_if(remote.heads, [&](const Hash& other) {
-                    return Compare(head, other, load) == Relation::LocalNewer;
-                });
-                remote.heads.push_back(head);
-            }
+            remote.heads.push_back(head);
         }
+    }
+    if (status == Status::EmptySave) {
         plan.versions = std::move(remote.heads);
-        plan.action = plan.versions.empty()       ? LaunchAction::Play
+        plan.action = plan.versions.empty()       ? nothing_to_choose
                       : plan.versions.size() == 1 ? LaunchAction::OfferRestore
                                                   : LaunchAction::Conflict;
         return plan;
     }
 
-    // Remote versions the local one does not already contain.
+    // Versions the local one does not already contain.
     std::erase_if(remote.heads, [&](const Hash& other) {
         const auto relation = Compare(local, other, load);
         return relation == Relation::Same || relation == Relation::LocalNewer;
     });
     if (remote.heads.empty()) {
-        plan.action = LaunchAction::Play;
+        plan.action = nothing_to_choose;
         return plan;
     }
     if (remote.heads.size() == 1 &&
@@ -475,9 +462,9 @@ LaunchPlan SyncManager::PrepareLaunch(std::string_view save_key,
         const auto mine = store.LoadVersion(save_key, local);
         const auto theirs = store.LoadVersion(save_key, remote.heads.front());
         if (mine && theirs && mine->contents == theirs->contents &&
-            store.SetHead(save_key, remote.heads.front()) == Status::Success) {
+            store.SetHead(save_key, directory, remote.heads.front()) == Status::Success) {
             // Another computer chose the save this one already has.
-            plan.action = LaunchAction::Play;
+            plan.action = nothing_to_choose;
             return plan;
         }
         plan.action = LaunchAction::Update;
@@ -588,7 +575,7 @@ SyncManager::ApplyResult SyncManager::Choose(std::string_view save_key,
         }
         if (chosen == current) {
             // The right files are already in place.
-            const auto moved = store.SetHead(save_key, derived);
+            const auto moved = store.SetHead(save_key, directory, derived);
             WakeUploads(1);
             return {.local = moved};
         }
@@ -608,7 +595,8 @@ CloudStatus SyncManager::ListSaves(std::vector<std::string>* out_keys) {
 }
 
 CloudStatus SyncManager::GetHistory(std::string_view save_key,
-                                    std::vector<VersionInfo>* out_versions, bool* out_damaged) {
+                                    std::vector<VersionInfo>* out_versions, bool* out_damaged,
+                                    const std::filesystem::path& directory) {
     VersionStore view{options.root / "store", options.cloud_folder};
     CloudTransfer::RemoteState remote;
     const auto result = FetchHistory(view, save_key, &remote);
@@ -620,7 +608,9 @@ CloudStatus SyncManager::GetHistory(std::string_view save_key,
     std::set<Hash> all{complete};
     all.insert(remote.versions.begin(), remote.versions.end());
     std::optional<Hash> head;
-    static_cast<void>(view.GetHead(save_key, &head));
+    if (!directory.empty()) {
+        static_cast<void>(view.GetHead(save_key, directory, &head));
+    }
 
     out_versions->clear();
     std::map<Hash, std::vector<Hash>> parents;

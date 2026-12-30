@@ -84,16 +84,25 @@ public:
     /// conflict.
     [[nodiscard]] std::vector<Hash> ListHeads(std::string_view save_key) const;
 
-    /// Empty when the save was never tracked. An unreadable head is reported as Corrupted.
-    [[nodiscard]] Status GetHead(std::string_view save_key, std::optional<Hash>* out_head) const;
-    [[nodiscard]] Status SetHead(std::string_view save_key, const Hash& id);
-    /// The save directory is now another one: what it holds does not descend from the head.
-    [[nodiscard]] Status ForgetHead(std::string_view save_key);
+    // The head is the version a directory was last seen to hold: what is there now descends from
+    // it. It belongs to the directory and not to the save, whose directory may change: another
+    // profile, another place in the settings. Each directory only remembers one save.
+
+    /// Empty when the directory was not last seen to hold this save. An unreadable head is reported
+    /// as Corrupted.
+    [[nodiscard]] Status GetHead(std::string_view save_key, const std::filesystem::path& directory,
+                                 std::optional<Hash>* out_head) const;
+    [[nodiscard]] Status SetHead(std::string_view save_key, const std::filesystem::path& directory,
+                                 const Hash& id);
+    /// What comes next in this directory does not descend from what it held.
+    [[nodiscard]] Status ForgetHead(const std::filesystem::path& directory);
 
 private:
     std::filesystem::path BlobPath(const Hash& hash) const;
     std::filesystem::path SavePath(std::string_view save_key) const;
     std::filesystem::path SentPath(std::string_view save_key) const;
+    /// Empty when the directory cannot be identified.
+    std::filesystem::path HeadPath(const std::filesystem::path& directory) const;
 
     std::filesystem::path root;
     std::string cloud_folder;

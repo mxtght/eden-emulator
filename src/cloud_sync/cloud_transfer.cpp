@@ -42,6 +42,7 @@ std::unordered_set<Hash> CloudTransfer::SentBlobs(std::string_view save_key) con
 
 CloudTransfer::UploadResult CloudTransfer::UploadPending(std::string_view save_key) {
     UploadResult result;
+    const auto losses = store.CountLosses(save_key);
     const auto pending = store.ListPending(save_key);
     if (pending.empty()) {
         return result;
@@ -90,7 +91,13 @@ CloudTransfer::UploadResult CloudTransfer::UploadPending(std::string_view save_k
             return result;
         }
         // Without the receipt the version is merely uploaded again: that is no progress.
-        if (const auto status = store.AddReceipt(save_key, id); status != Status::Success) {
+        const auto status = store.AddReceipt(save_key, id, losses);
+        if (status == Status::Interrupted) {
+            // The cloud lost some files meanwhile, maybe those that were skipped above: everything
+            // is still pending, and will be sent again.
+            return result;
+        }
+        if (status != Status::Success) {
             result.local = status;
         } else {
             ++result.uploaded;
@@ -156,6 +163,7 @@ CloudStatus CloudTransfer::FetchHistory(std::string_view save_key, RemoteState* 
 }
 
 CloudTransfer::DownloadResult CloudTransfer::Download(std::string_view save_key, const Hash& id) {
+    const auto losses = store.CountLosses(save_key);
     // Repairing a version that was never sent does not send it.
     const bool never_sent = std::ranges::contains(store.ListPending(save_key), id);
     auto version = store.LoadVersion(save_key, id);
@@ -204,7 +212,11 @@ CloudTransfer::DownloadResult CloudTransfer::Download(std::string_view save_key,
     if (!proven && !store.HasReceipt(save_key, id)) {
         return {.to_send = true};
     }
-    return {.local = store.AddReceipt(save_key, id)};
+    const auto status = store.AddReceipt(save_key, id, losses);
+    if (status == Status::Interrupted) {
+        return {.to_send = true};
+    }
+    return {.local = status};
 }
 
 } // namespace CloudSync

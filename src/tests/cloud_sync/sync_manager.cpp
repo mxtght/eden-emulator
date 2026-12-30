@@ -1325,6 +1325,60 @@ TEST_CASE("CloudSync: a save made of files already here is kept after an update"
     REQUIRE(history.front().on_this_computer);
 }
 
+TEST_CASE("CloudSync: what the cloud loses during an upload is sent again",
+          "[cloud_sync][cloud_perte]") {
+    /// Waits before it accepts some objects.
+    struct SlowCloud final : CloudProvider {
+        CloudStatus Put(std::string_view name, std::string_view data) override {
+            if (name.starts_with(slow)) {
+                waiting = true;
+                while (held) {
+                    std::this_thread::sleep_for(1ms);
+                }
+            }
+            return cloud.Put(name, data);
+        }
+        CloudStatus Get(std::string_view name, std::uint64_t max_size, std::string* data) override {
+            return cloud.Get(name, max_size, data);
+        }
+        CloudStatus List(std::string_view directory, std::vector<std::string>* names) override {
+            return cloud.List(directory, names);
+        }
+        FakeCloud cloud;
+        std::string slow;
+        std::atomic<bool> held{};
+        std::atomic<bool> waiting{};
+    } cloud;
+    cloud.slow = GENERATE("blobs/", "saves/");
+    TemporarySave save;
+    save.Write("a.bin", "10 hours");
+    save.Write("b.bin", "settings");
+    SyncManager manager{Options(save), cloud, cloud.cloud};
+    REQUIRE(manager.RecordSave(SaveKey, save.Save()) == Status::Success);
+    REQUIRE(manager.WaitForUploads(Timeout));
+    cloud.waiting = false;
+    cloud.held = true;
+    save.Write("a.bin", "20 hours");
+    const auto recorded = manager.RecordSave(SaveKey, save.Save());
+    const bool waited = Eventually([&] { return cloud.waiting.load(); });
+    {
+        std::scoped_lock lock{cloud.cloud.mutex};
+        cloud.cloud.objects.clear();
+    }
+    const auto action = manager.PrepareLaunch(SaveKey, save.Save()).action;
+    cloud.held = false;
+    REQUIRE(recorded == Status::Success);
+    REQUIRE(waited);
+    REQUIRE(action == LaunchAction::Play);
+    REQUIRE(manager.WaitForUploads(Timeout));
+    REQUIRE(manager.GetState().local == Status::Success);
+    for (const auto* data : {"10 hours", "20 hours", "settings"}) {
+        const auto name = std::format("blobs/{}", *HashBytes(data));
+        std::scoped_lock lock{cloud.cloud.mutex};
+        REQUIRE(cloud.cloud.objects.contains(name));
+    }
+}
+
 TEST_CASE("CloudSync: files the cloud lost are sent again by who still has them",
           "[cloud_sync][cloud_perte]") {
     FakeCloud cloud;

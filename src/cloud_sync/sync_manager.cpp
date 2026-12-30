@@ -19,8 +19,8 @@ using SystemClock = std::chrono::system_clock;
 
 SyncManager::SyncManager(SyncOptions options_, CloudProvider& uploads_, CloudProvider& questions_)
     : options{std::move(options_)}, uploads{uploads_}, questions{questions_},
-      store{options.root / "store", options.cloud_folder}, restorer{store, options.work_root},
-      unrecovered{restorer.Recover()} {
+      store{options.root / "store", options.cloud_folder, receipt_guard},
+      restorer{store, options.work_root}, unrecovered{restorer.Recover()} {
     restorer.before_step = options.before_restore_step;
     snapshot_thread = std::jthread{[this](std::stop_token stop) { SnapshotLoop(stop); }};
     upload_thread = std::jthread{[this](std::stop_token stop) { UploadLoop(stop); }};
@@ -260,7 +260,7 @@ void SyncManager::SnapshotLoop(std::stop_token stop) {
 
 void SyncManager::UploadLoop(std::stop_token stop) {
     // Its own instance: a slow network must not prevent recording new versions.
-    VersionStore upload_store{options.root / "store", options.cloud_folder};
+    VersionStore upload_store{options.root / "store", options.cloud_folder, receipt_guard};
     CloudTransfer transfer{upload_store, uploads};
     auto retry_delay = options.first_retry;
     bool checked = !options.check_folder;
@@ -678,7 +678,7 @@ CloudStatus SyncManager::ListSaves(std::vector<std::string>* out_keys) {
     std::vector<std::string> remote;
     // Its own instance, as below: a game may be running, and must not wait for
     // the network.
-    VersionStore view{options.root / "store", options.cloud_folder};
+    VersionStore view{options.root / "store", options.cloud_folder, receipt_guard};
     const auto result = CloudTransfer{view, questions}.ListSaves(&remote);
     std::set<std::string> keys{remote.begin(), remote.end()};
     keys.insert_range(view.ListSaves());
@@ -689,7 +689,7 @@ CloudStatus SyncManager::ListSaves(std::vector<std::string>* out_keys) {
 CloudStatus SyncManager::GetHistory(std::string_view save_key,
                                     std::vector<VersionInfo>* out_versions, bool* out_damaged,
                                     const std::filesystem::path& directory) {
-    VersionStore view{options.root / "store", options.cloud_folder};
+    VersionStore view{options.root / "store", options.cloud_folder, receipt_guard};
     CloudTransfer::RemoteState remote;
     const auto result = FetchHistory(view, save_key, &remote);
     if (out_damaged) {
@@ -774,7 +774,7 @@ SyncManager::ApplyResult SyncManager::Export(std::string_view save_key, const Ha
     if (std::filesystem::exists(directory, ec) && !std::filesystem::is_empty(directory, ec)) {
         return {.local = Status::IoError};
     }
-    VersionStore view{options.root / "store", options.cloud_folder};
+    VersionStore view{options.root / "store", options.cloud_folder, receipt_guard};
     if (view.VerifyVersion(save_key, version) != Status::Success) {
         const auto result = Download(view, save_key, version);
         if (result.cloud != CloudStatus::Success || result.local != Status::Success) {

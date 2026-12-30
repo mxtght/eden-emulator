@@ -279,6 +279,7 @@ private:
 
     /// Protects store and restorer.
     std::mutex store_mutex;
+    const std::shared_ptr<ReceiptGuard> receipt_guard{std::make_shared<ReceiptGuard>()};
     VersionStore store;
     Restorer restorer;
 

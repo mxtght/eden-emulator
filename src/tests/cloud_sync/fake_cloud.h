@@ -45,15 +45,16 @@ public:
         return CloudStatus::Success;
     }
 
-    CloudStatus List(std::string_view prefix, std::vector<std::string>* out_names) override {
+    CloudStatus List(std::string_view directory, std::vector<std::string>* out_names) override {
         std::scoped_lock lock{mutex};
         if (const auto failure = NextCall()) {
             return *failure;
         }
         out_names->clear();
         for (const auto& [name, data] : objects) {
-            if (name.starts_with(prefix)) {
-                out_names->push_back(name);
+            if (name.starts_with(directory) && name.find('/', directory.size()) == directory.size() &&
+                name.find('/', directory.size() + 1) == std::string::npos) {
+                out_names->push_back(name.substr(directory.size() + 1));
             }
         }
         return CloudStatus::Success;

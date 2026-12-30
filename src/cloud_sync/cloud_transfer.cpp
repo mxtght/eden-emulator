@@ -17,8 +17,8 @@ std::string BlobName(const Hash& hash) {
     return std::format("blobs/{}", hash);
 }
 
-std::string VersionPrefix(std::string_view save_key) {
-    return std::format("saves/{}/", save_key);
+std::string VersionName(std::string_view save_key, const Hash& id) {
+    return std::format("saves/{}/{}", save_key, id);
 }
 
 } // Anonymous namespace
@@ -69,7 +69,7 @@ CloudTransfer::UploadResult CloudTransfer::UploadPending(std::string_view save_k
             continue;
         }
         // Last on purpose: a version visible in the cloud is always complete.
-        result.cloud = provider.Put(VersionPrefix(save_key) + id, Serialize(*version));
+        result.cloud = provider.Put(VersionName(save_key, id), Serialize(*version));
         if (result.cloud != CloudStatus::Success) {
             return result;
         }
@@ -83,23 +83,21 @@ CloudTransfer::UploadResult CloudTransfer::UploadPending(std::string_view save_k
 }
 
 CloudStatus CloudTransfer::FetchHistory(std::string_view save_key, RemoteState* out_state) {
-    const auto prefix = VersionPrefix(save_key);
     std::vector<std::string> names;
-    if (const auto status = provider.List(prefix, &names); status != CloudStatus::Success) {
+    if (const auto status = provider.List(std::format("saves/{}", save_key), &names); status != CloudStatus::Success) {
         return status;
     }
     RemoteState state;
     std::unordered_set<Hash> replaced;
-    for (const auto& name : names) {
-        if (!name.starts_with(prefix) || !IsHash(std::string_view{name}.substr(prefix.size()))) {
+    for (const auto& id : names) {
+        if (!IsHash(id)) {
             state.damaged = true;
             continue;
         }
-        const auto id = name.substr(prefix.size());
         auto version = store.LoadVersion(save_key, id);
         if (!version) {
             std::string text;
-            const auto status = provider.Get(name, MaxVersionSize, &text);
+            const auto status = provider.Get(VersionName(save_key, id), MaxVersionSize, &text);
             if (status == CloudStatus::Unavailable || status == CloudStatus::Rejected) {
                 return status;
             }
@@ -127,7 +125,7 @@ CloudTransfer::DownloadResult CloudTransfer::Download(std::string_view save_key,
     auto version = store.LoadVersion(save_key, id);
     if (!version) {
         std::string text;
-        const auto status = provider.Get(VersionPrefix(save_key) + id, MaxVersionSize, &text);
+        const auto status = provider.Get(VersionName(save_key, id), MaxVersionSize, &text);
         if (status != CloudStatus::Success) {
             return {.cloud = status};
         }

@@ -266,7 +266,7 @@ TEST_CASE("CloudSync: damaged or hostile remote versions are skipped",
     REQUIRE(transfer.UploadPending(SaveKey).uploaded == 1);
 
     const auto prefix = "saves/" + std::string{SaveKey} + "/";
-    cloud.objects[prefix + "../../head"] = "x";
+    cloud.objects[prefix + "not-a-hash"] = "x";
     cloud.objects[prefix + Hash(64, 'a')] = "not a version";
     Version hostile{.save_key = std::string{SaveKey}, .device = "pc9"};
     hostile.contents.files = {{"../../outside.bin", {*HashBytes("good"), 4}}};

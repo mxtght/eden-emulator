@@ -1,7 +1,6 @@
 """Compile Eden et fabrique son zip pour Windows amd64 v3, comme Eden-CI/Workflow : mêmes outils, options et noms.
 
-  python scripts/creer_zip.py nightly            compile, contrôle et crée le zip
-  python scripts/creer_zip.py nightly --tests    lance aussi les tests d'Eden compilés avec ces options
+  python scripts/creer_zip.py nightly    compile, lance tous les tests, puis crée le zip
 
 Résultat : Artefact/versions/ du dossier principal, jamais publié. Outils : MSYS2 et profil PGO, voir
 .claude/skills/eden-build/SKILL.md. Seuls écarts avec Eden : mises à jour intégrées désactivées (elles

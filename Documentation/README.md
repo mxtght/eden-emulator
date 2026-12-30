@@ -16,6 +16,7 @@ Dépôt distant : [`mxtght/eden-emulator`](https://github.com/mxtght/eden-emulat
 - `scripts/lancer-python.sh` : trouve Python 3.9+ pour tous les hooks ; bloque s'il est absent.
 - `scripts/exporter.py`, `scripts/installer.py` : migration.
 - `scripts/outils.py`, `scripts/compiler.py` : outils de compilation, compilation et tests d'Eden.
+- `scripts/vie_privee.py` : contrôle des données personnelles, commun aux hooks et à la compilation.
 - `scripts/valider.py`, `scripts/validation.py` : verrou de validation.
 - `src/cloud_sync/`, `src/tests/cloud_sync/` : la fonction et ses tests. Le reste vient d'Eden.
 - `tests/` : tests automatisés, dans des dépôts jetables créés sous `Artefact/tests/` puis supprimés.
@@ -100,6 +101,7 @@ Lancer `python scripts/installer.py` depuis le dossier principal, pas depuis un 
 
 - La qualité et la sincérité du journal, le découpage des commits, le français des messages.
 - L'absence de mention interdite dans le code, la documentation et les PR : seuls les messages de commit et l'identité sont contrôlés.
+- Une donnée personnelle absente de `Secrets/donnees-personnelles.txt` et sans forme reconnaissable, ou visible dans une image.
 - Un secret sans forme reconnaissable, ou affiché dans une réponse ou un log.
 - Un contournement indirect : commande cachée dans un script ou une variable, modification d'un hook par édition de fichier.
 - La mise à jour de `CLAUDE.md` après une instruction durable : elle est rappelée, pas vérifiée.

@@ -9,7 +9,7 @@ sys.path.append(str(Path(__file__).resolve().parents[1] / "scripts"))
 
 from commun import git, git_souple, preparer_sorties  # noqa: E402
 from commit_msg import mention  # noqa: E402
-from personnel import NOREPLY, donnee_personnelle, noms_du_poste  # noqa: E402
+from personnel import NOREPLY, ListeAbsente, binaire, binaire_personnel, donnee_personnelle, noms_du_poste  # noqa: E402
 from pre_commit import FICHIERS_SECRETS, type_de_secret  # noqa: E402
 from validation import DEV, FORK, MAIN, TEST, URL_EDEN, Refus, est_ancetre, verifier_dev  # noqa: E402
 
@@ -28,7 +28,7 @@ def master_eden():
 def controler_commits(sha):
     """Rattrape ce que cherry-pick, rebase ou une branche sans hooks ont laissé passer."""
     noms = noms_du_poste()
-    liste = git("rev-list", "--no-merges", sha, "--not", "refs/remotes/upstream/master", "--remotes=origin")
+    liste = git("rev-list", sha, "--not", "refs/remotes/upstream/master", "--remotes=origin")
     for commit in liste.decode().split():
         court = commit[:10]
         auteur, committer, message = git("show", "-s", "--format=%ae%x00%ce%x00%an %cn%n%B", commit).decode(
@@ -42,8 +42,16 @@ def controler_commits(sha):
             nature = donnee_personnelle(ligne, noms)
             if nature:
                 raise Refus(f"commit {court} : {nature} dans le message.")
+        chemins = git("diff-tree", "-r", "--root", "--cc", "--no-commit-id", "--name-only", "-z", commit)
+        for fichier in filter(None, chemins.decode("utf-8", "replace").split("\0")):
+            nature = donnee_personnelle(fichier, noms)
+            if git_souple("cat-file", "-t", f"{commit}:{fichier}") == "blob":
+                contenu = git("cat-file", "blob", f"{commit}:{fichier}")
+                nature = nature or (binaire_personnel(contenu, noms) if binaire(contenu) else None)
+            if nature:
+                raise Refus(f"commit {court}, {fichier} : {nature}.")
         fichier = "?"
-        for ligne in git("show", "--format=", "--no-color", "--no-ext-diff", "--no-renames", "--unified=0", commit).decode(
+        for ligne in git("show", "--cc", "--format=", "--no-color", "--no-ext-diff", "--no-renames", "--unified=0", commit).decode(
                 "utf-8", "replace").split("\n"):
             if ligne.startswith("+++ "):
                 fichier = ligne[6:].strip().strip('"')
@@ -51,8 +59,10 @@ def controler_commits(sha):
                     "Secrets/README.md", "Secrets/.env.example", "Artefact/README.md")
                 if ligne != "+++ /dev/null" and (interdit or FICHIERS_SECRETS.search(fichier)):
                     raise Refus(f"commit {court} : fichier interdit {fichier}.")
-            elif ligne.startswith("+"):
-                nature = type_de_secret(ligne[1:]) or donnee_personnelle(ligne[1:], noms)
+            elif re.match(r" ?\+", ligne):
+                # Une fusion est affichée avec deux colonnes : seules ses lignes propres apparaissent.
+                texte = ligne.lstrip(" +")
+                nature = type_de_secret(texte) or donnee_personnelle(texte, noms)
                 if nature:
                     raise Refus(f"commit {court}, {fichier} : {nature}.")
 
@@ -91,7 +101,7 @@ def main():
         for ligne in sys.stdin.read().splitlines():
             print(f"pre-push : {ligne.split()[2]} accepté ({controler(*ligne.split())})", file=sys.stderr)
     except Exception as erreur:
-        detail = str(erreur) if isinstance(erreur, Refus) else f"contrôle impossible ({type(erreur).__name__}: {erreur})"
+        detail = str(erreur) if isinstance(erreur, (Refus, ListeAbsente)) else f"contrôle impossible ({type(erreur).__name__}: {erreur})"
         print(f"\nPUSH REFUSÉ : {detail}\nCorriger la cause. Ne pas contourner le hook.\n", file=sys.stderr)
         sys.exit(1)
 

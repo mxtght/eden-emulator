@@ -46,6 +46,7 @@ class DepotJetable(unittest.TestCase):
             elif source.exists():
                 cible.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(source, cible)
+        self.ecrire("Secrets/donnees-personnelles.txt", "# Essai\nzorglub\nprénom.fictif\n")
         self.git("init", "-q", "-b", "principal")
         self.git("config", "user.name", "Testeur")
         self.git("config", "user.email", EMAIL)

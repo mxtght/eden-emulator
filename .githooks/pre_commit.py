@@ -4,7 +4,7 @@ import subprocess
 import sys
 
 from commun import commit_eden, fusion_en_cours, git, preparer_sorties, refuser
-from personnel import donnee_personnelle, noms_du_poste
+from personnel import ListeAbsente, binaire, binaire_personnel, donnee_personnelle, noms_du_poste
 
 EXCEPTIONS = {"Secrets/README.md", "Secrets/.env.example", "Artefact/README.md"}
 DOSSIER_JOURNAL = "Documentation/journal/"
@@ -91,6 +91,12 @@ def controler(changements, fusion):
         if FICHIERS_SECRETS.search(chemin) and eden is None:
             problemes.append(f"{chemin} : type de fichier secret. Le déplacer dans Secrets/ et compléter l'inventaire.")
             continue
+        objet = git("ls-files", "-s", "-z", "--", f":(top,literal){chemin}").decode("utf-8", "replace")
+        contenu = b"" if objet.startswith("160000") else git("show", f":{chemin}")
+        personnel = (donnee_personnelle(chemin, noms) if eden is None else None) or (
+            binaire_personnel(contenu, noms) if binaire(contenu) else None)
+        if personnel:
+            problemes.append(f"{chemin} (nom du fichier ou contenu binaire) : {personnel}. Le fork est public.")
         for numero, ligne in lignes_ajoutees(chemin):
             if eden and ligne in eden:
                 continue
@@ -118,7 +124,10 @@ def main():
     if commit_eden():
         return
     fusion = "--fusion" in sys.argv[1:] or fusion_en_cours()
-    problemes = controler(index_modifie(), fusion)
+    try:
+        problemes = controler(index_modifie(), fusion)
+    except ListeAbsente as erreur:
+        refuser("pre-commit", [str(erreur)])
     if problemes:
         refuser("pre-commit", problemes)
     # core.hooksPath court-circuite le hook d'Eden : il est appelé ici.

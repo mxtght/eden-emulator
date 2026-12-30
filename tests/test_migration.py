@@ -15,7 +15,7 @@ class Migration(DepotJetable):
         super().setUp()
         entete = (RACINE / "Secrets/README.md").read_text(encoding="utf-8")
         entete = entete[:entete.index("| --- |")] + "| --- | --- | --- | --- | --- | --- |\n"
-        self.ecrire("Secrets/README.md", entete + LIGNE.format("Env", ".env", "-")
+        self.ecrire("Secrets/README.md", entete + LIGNE.format("Env", ".env", "-") + LIGNE.format("Perso", "donnees-personnelles.txt", "-")
                     + LIGNE.format("Clé", "sous dossier/clé.pem", "`Artefact/copie/clé.pem`"))
         self.git("add", "-A")
         self.git("-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "inventaire")

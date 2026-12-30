@@ -124,13 +124,16 @@ HistoryDialog::HistoryDialog(QWidget* parent, Controller& controller_)
       restore{new QPushButton(tr("Restore This Version..."))},
       copy{new QPushButton(tr("Export a Copy..."))} {
     setWindowTitle(tr("Saves and History"));
-    resize(1080, 460);
+    resize(1240, 460);
     list->setRootIsDecorated(false);
     list->setHeaderLabels(
         {tr("Date"), tr("Computer"), tr("Size"), tr("Origin"), tr("Location"), tr("State")});
     auto* columns = new QHBoxLayout;
-    columns->addWidget(saves, 1);
-    columns->addWidget(list, 4);
+    // A long name goes on below instead of being cut.
+    saves->setWordWrap(true);
+    saves->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    columns->addWidget(saves, 2);
+    columns->addWidget(list, 5);
     auto* close = new QDialogButtonBox(QDialogButtonBox::Close);
     Text::NameButtons(close);
     close->addButton(copy, QDialogButtonBox::ActionRole);
@@ -266,6 +269,7 @@ void HistoryDialog::Restore() {
         current == versions.end()
             ? nullptr
             : question.addButton(tr("Export the Current Save..."), QMessageBox::ActionRole);
+    Text::WidenButtons(&question);
     while (true) {
         question.exec();
         if (download && question.clickedButton() == download) {

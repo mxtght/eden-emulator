@@ -19,6 +19,7 @@
 
 #include "cloud_sync/backblaze.h"
 #include "cloud_sync/cloud_folder.h"
+#include "cloud_sync/service.h"
 #include "cloud_sync/sync_manager.h"
 #include "tests/cloud_sync/temporary_save.h"
 
@@ -170,4 +171,84 @@ TEST_CASE("CloudSync: a real Backblaze bucket gives back identical files", "[.][
     const bool older = ReadAll(second.Save()) == expected;
     REQUIRE(older);
     REQUIRE(two.WaitForUploads(60s));
+}
+
+/// Never runs by itself either: needs the data of a trial Eden, connected to an account made for
+/// tests. Nothing is deleted there.
+TEST_CASE("CloudSync: a real OneDrive gives back identical files", "[.][cloud_sync_real]") {
+    const auto path = ReadEnvironment("EDEN_ESSAI_ONEDRIVE");
+    if (!path) {
+        SKIP("no account");
+    }
+    const auto root = Utf8ToPath(*path);
+    std::random_device random;
+    // The folder keeps the saves of the previous trials.
+    const auto key = std::format("account-0-01{:06x}{:08x}", random() & 0xFFFFFF, random());
+    TemporarySave first;
+    TemporarySave second;
+    std::string large(20 * 1024 * 1024, '\0');
+    std::mt19937 generator{random()};
+    std::ranges::generate(large, [&] { return static_cast<char>(generator()); });
+    first.Write("main.bin", "50 hours");
+    first.Write("dossier é/日本 +%&#.sav", "accents");
+    first.Write("empty.bin", "");
+    first.Write("large.bin", large);
+    const auto expected = ReadAll(first.Save());
+    {
+        Service service{root, first.root / "work"};
+        REQUIRE(service.Start() == ServiceStatus::Running);
+        const bool encrypted = service.GetConnection()->folder.master_key.has_value();
+        const auto one = service.GetManager();
+        const auto send = [&] {
+            const auto start = std::chrono::steady_clock::now();
+            REQUIRE(one->RecordSave(key, first.Save()) == Status::Success);
+            const bool sent = one->WaitForUploads(600s);
+            REQUIRE(one->GetState().cloud == CloudStatus::Success);
+            REQUIRE(sent);
+            return std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - start);
+        };
+        const auto whole = send();
+        first.Write("main.bin", "51 hours");
+        const auto next = send();
+        std::cout << std::format("encrypted: {}, first upload of 20 MiB: {}, next small save: {}\n",
+                                 encrypted, whole, next);
+        // The save disappears from this computer.
+        std::filesystem::remove_all(first.Save());
+        std::filesystem::create_directories(first.Save());
+        const auto plan = one->PrepareLaunch(key, first.Save());
+        REQUIRE(plan.action == LaunchAction::OfferRestore);
+        REQUIRE(one->Update(key, first.Save(), plan.versions.at(0)).local == Status::Success);
+        auto latest = expected;
+        latest["main.bin"] = "51 hours";
+        const bool identical = ReadAll(first.Save()) == latest;
+        REQUIRE(identical);
+        REQUIRE(service.HasSavedCredentials());
+    }
+    // Another computer: nothing is left here but the connection.
+    std::filesystem::rename(root / "store", root / std::format("store-{:08x}", random()));
+    Service service{root, second.root / "work"};
+    REQUIRE(service.Start() == ServiceStatus::Running);
+    const auto two = service.GetManager();
+    std::vector<std::string> saves;
+    REQUIRE(two->ListSaves(&saves) == CloudStatus::Success);
+    REQUIRE(std::ranges::contains(saves, key));
+    const auto plan = two->PrepareLaunch(key, second.Save());
+    REQUIRE(plan.cloud_checked);
+    REQUIRE_FALSE(plan.damaged);
+    REQUIRE(plan.action == LaunchAction::OfferRestore);
+    const auto result = two->Update(key, second.Save(), plan.versions.at(0));
+    REQUIRE(result.cloud == CloudStatus::Success);
+    REQUIRE(result.local == Status::Success);
+    const bool identical = ReadAll(second.Save()) == ReadAll(first.Save());
+    REQUIRE(identical);
+    std::vector<VersionInfo> history;
+    REQUIRE(two->GetHistory(key, &history, nullptr, second.Save()) == CloudStatus::Success);
+    REQUIRE(history.size() == 2);
+    REQUIRE(two->Choose(key, second.Save(), history.back().id, {history.front().id}).local ==
+            Status::Success);
+    const bool older = ReadAll(second.Save()) == expected;
+    REQUIRE(older);
+    REQUIRE(two->WaitForUploads(60s));
+    REQUIRE(service.HasSavedCredentials());
 }

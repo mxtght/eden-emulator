@@ -161,6 +161,7 @@ QMessageBox::StandardButton Text::Ask(QWidget* parent, const QString& title,
     // Names may come from the cloud.
     box.setTextFormat(Qt::PlainText);
     NameButtons(box.findChild<QDialogButtonBox*>());
+    WidenButtons(&box);
     box.setDefaultButton(QMessageBox::No);
     return static_cast<QMessageBox::StandardButton>(box.exec());
 }

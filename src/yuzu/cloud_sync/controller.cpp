@@ -394,10 +394,12 @@ bool Controller::AskToPlayAnyway(const QString& text) {
                     window};
     box.setTextFormat(Qt::PlainText);
     auto* play = box.addButton(tr("Play Without Synchronization"), QMessageBox::AcceptRole);
-    box.addButton(QMessageBox::Cancel);
-    Text::NameButtons(box.findChild<QDialogButtonBox*>());
+    // Not a standard button: when Eden starts with a game, it only learns its language once this is
+    // shown, and Qt would then put back the English name.
+    auto* cancel = box.addButton(tr("Cancel"), QMessageBox::RejectRole);
+    Text::WidenButtons(&box);
     // The Enter key never accepts a warning.
-    box.setDefaultButton(QMessageBox::Cancel);
+    box.setDefaultButton(cancel);
     box.exec();
     return box.clickedButton() == play;
 }

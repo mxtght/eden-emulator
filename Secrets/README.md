@@ -13,6 +13,7 @@
 | Clé des rapports de validation | `validation.key` | Sceller les rapports d'`Artefact/validations/` | Aucun (local) | Automatique : `scripts/valider.py` la recrée ; les anciens rapports deviennent invalides | - |
 | Données personnelles à protéger | `donnees-personnelles.txt` | Termes refusés dans tout ce qui est publié, un par ligne | Aucun (local) | Manuelle : noms, e-mails et entreprise du propriétaire | - |
 | Accès d'essai Backblaze | `.env` | Essais réels de Backblaze B2, bucket d'essai seulement | Backblaze B2 | Manuelle : créer une clé limitée au bucket d'essai, Read and Write, avec Allow List All Bucket Names | - |
+| Accès d'essai OneDrive | `acces-onedrive-essai/credentials.bin` | Copie de l'accès des essais réels de OneDrive, compte neutre ; son `settings.json` est à côté. Lisible seulement par la session Windows qui l'a créé | OneDrive | Manuelle : se reconnecter au compte neutre depuis un Eden d'essai | - |
 
 ## Exception : connexion GitHub
 

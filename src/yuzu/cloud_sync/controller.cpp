@@ -344,7 +344,7 @@ void Controller::Connect() {
         QMessageBox::warning(window, tr("Cloud Save Sync"), Text::Describe(status));
         return;
     }
-    static_cast<void>(LinkProfiles());
+    static_cast<void>(LinkProfiles(false));
     const int failures = RecordAllSaves();
     Update();
     if (failures != 0) {
@@ -373,7 +373,7 @@ void Controller::SendEverything() {
         return;
     }
     if (!is_game_running()) {
-        static_cast<void>(LinkProfiles());
+        static_cast<void>(LinkProfiles(false));
         static_cast<void>(RecordAllSaves());
     }
     manager->RetryUploads();
@@ -393,7 +393,7 @@ bool Controller::AskToPlayAnyway(const QString& text) {
     QMessageBox box{QMessageBox::Warning, tr("Cloud Save Sync"), text, QMessageBox::NoButton,
                     window};
     box.setTextFormat(Qt::PlainText);
-    auto* play = box.addButton(tr("Play Without Synchronization"), QMessageBox::AcceptRole);
+    auto* play = box.addButton(tr("Start the Game"), QMessageBox::AcceptRole);
     // Not a standard button: when Eden starts with a game, it only learns its language once this is
     // shown, and Qt would then put back the English name.
     auto* cancel = box.addButton(tr("Cancel"), QMessageBox::RejectRole);
@@ -404,7 +404,17 @@ bool Controller::AskToPlayAnyway(const QString& text) {
     return box.clickedButton() == play;
 }
 
-bool Controller::LinkProfiles(bool* out_linked) {
+bool Controller::LinkProfiles(bool launching, bool* out_linked) {
+    // Without a game about to start, there is nothing to give up.
+    const auto report = [this, launching](const QString& text) {
+        if (launching) {
+            return AskToPlayAnyway(text);
+        }
+        QMessageBox box{QMessageBox::Warning, tr("Cloud Save Sync"), text, QMessageBox::Ok, window};
+        box.setTextFormat(Qt::PlainText);
+        box.exec();
+        return true;
+    };
     TellLocalProfiles(*service);
     auto missing = ListLocalProfiles();
     std::erase_if(missing, [this](const LocalProfile& profile) {
@@ -418,18 +428,22 @@ bool Controller::LinkProfiles(bool* out_linked) {
         std::vector<CloudProfile> profiles;
     };
     const auto cancel = [this] { service->CancelQuestions(); };
-    auto listing = RunTask(window, tr("Loading cloud profiles..."), tr("Skip"), cancel, [this] {
-        Listing found;
-        found.status = service->ListCloudProfiles(&found.profiles);
-        return found;
-    });
+    bool canceled = false;
+    auto listing = RunTask(
+        window, tr("Loading cloud profiles..."), tr("Skip"), cancel,
+        [this] {
+            Listing found;
+            found.status = service->ListCloudProfiles(&found.profiles);
+            return found;
+        },
+        &canceled);
     service->ResumeQuestions();
     if (listing.status != CloudStatus::Success) {
         cloud_skipped = true;
-        return AskToPlayAnyway(tr("%1\n\nNew profiles cannot be linked to the cloud at the moment. "
-                                  "Their saves will remain on this computer until the game is next "
-                                  "started with a connection available.")
-                                   .arg(Text::Describe(listing.status)));
+        return report(tr("%1\n\nNew profiles cannot be linked to the cloud at the moment. "
+                         "Their saves will remain on this computer until the game is next "
+                         "started with a connection available.")
+                          .arg(canceled ? Text::Canceled() : Text::Describe(listing.status)));
     }
     // Those already used by another profile of this computer cannot be chosen.
     for (const auto& profile : ListLocalProfiles()) {
@@ -445,37 +459,48 @@ bool Controller::LinkProfiles(bool* out_linked) {
             chosen = same->id;
         } else if (!listing.profiles.empty()) {
             QStringList choices;
-            int suggested = 0;
+            std::optional<qsizetype> suggested;
             for (const auto& cloud : listing.profiles) {
                 const auto name = QString::fromStdString(cloud.name);
                 if (name == profile.name) {
-                    suggested = static_cast<int>(choices.size());
+                    suggested = choices.size();
                 }
                 // The start of the identifier tells apart profiles with the same name.
                 choices << tr("%1 (other computer, %2)")
                                .arg(name, QString::fromStdString(cloud.id.substr(0, 4)));
             }
             choices << tr("None (\"%1\" is a new profile)").arg(profile.name);
+            // Linking the wrong ones would mix the saves of two people: without the same name, the
+            // user has to choose.
+            const qsizetype first = suggested ? 0 : 1;
+            if (!suggested) {
+                choices.prepend(tr("Select a profile"));
+            }
             QInputDialog question{window};
             question.setWindowTitle(tr("Cloud Save Sync"));
             question.setCancelButtonText(tr("Skip"));
             question.setComboBoxItems(choices);
-            question.setTextValue(choices[suggested]);
+            question.setTextValue(choices[suggested.value_or(0)]);
             question.setLabelText(
                 tr("Select the cloud profile that corresponds to the local profile \"%1\".\nThe "
                    "saves of both profiles will be synchronized.")
                     .arg(profile.name));
-            if (question.exec() != QDialog::Accepted) {
+            qsizetype index = -1;
+            bool accepted = true;
+            while (accepted && index < 0) {
+                accepted = question.exec() == QDialog::Accepted;
+                index = choices.indexOf(question.textValue()) - first;
+            }
+            if (!accepted) {
                 continue;
             }
-            const auto index = choices.indexOf(question.textValue());
-            if (index >= 0 && index < static_cast<qsizetype>(listing.profiles.size())) {
+            if (index < static_cast<qsizetype>(listing.profiles.size())) {
                 chosen = listing.profiles[static_cast<std::size_t>(index)].id;
             }
         }
         if (chosen) {
             if (service->LinkProfile(profile.id, *chosen) != Status::Success) {
-                return AskToPlayAnyway(
+                return report(
                     tr("The profile \"%1\" could not be linked to the cloud.").arg(profile.name));
             }
             std::erase_if(listing.profiles,
@@ -485,17 +510,18 @@ bool Controller::LinkProfiles(bool* out_linked) {
             }
             continue;
         }
-        const auto published =
-            RunTask(window, tr("Adding the profile to the cloud..."), tr("Skip"), cancel, [&] {
-                return service->PublishProfile(profile.id, profile.name.toStdString());
-            });
+        const auto published = RunTask(
+            window, tr("Adding the profile to the cloud..."), tr("Skip"), cancel,
+            [&] { return service->PublishProfile(profile.id, profile.name.toStdString()); },
+            &canceled);
         service->ResumeQuestions();
         if (published == CloudStatus::Success) {
             if (out_linked) {
                 *out_linked = true;
             }
-        } else if (!AskToPlayAnyway(tr("The profile \"%1\" could not be added to the cloud.\n%2")
-                                        .arg(profile.name, Text::Describe(published)))) {
+        } else if (!report(tr("The profile \"%1\" could not be added to the cloud.\n%2")
+                               .arg(profile.name,
+                                    canceled ? Text::Canceled() : Text::Describe(published)))) {
             return false;
         }
     }
@@ -535,7 +561,7 @@ bool Controller::PrepareLaunch(std::uint64_t title) {
     }
     cloud_skipped = false;
     bool linked = false;
-    if (!LinkProfiles(&linked)) {
+    if (!LinkProfiles(true, &linked)) {
         return false;
     }
     if (linked) {
@@ -644,6 +670,7 @@ Controller::Decision Controller::CheckSave(const std::string& save_key) {
     if (!choice) {
         return Decision::Continue;
     }
+    bool canceled = false;
     const auto result = RunTask(
         window, tr("Restoring the save..."), tr("Cancel"), [this] { service->CancelQuestions(); },
         [&] {
@@ -653,7 +680,8 @@ Controller::Decision Controller::CheckSave(const std::string& save_key) {
             auto replaced = choice->replaced;
             replaced.append_range(check.plan.twins);
             return manager->Choose(save_key, directory, choice->version, std::move(replaced));
-        });
+        },
+        &canceled);
     service->ResumeQuestions();
     if (Succeeded(result)) {
         return Decision::Continue;
@@ -661,8 +689,9 @@ Controller::Decision Controller::CheckSave(const std::string& save_key) {
     if (result.local == Status::ChangedDuringCopy) {
         return Decision::Retry;
     }
-    return continue_or_cancel(AskToPlayAnyway(
-        tr("The save of %1 was not replaced.\n%2").arg(name, Text::Describe(result))));
+    return continue_or_cancel(
+        AskToPlayAnyway(tr("The save of %1 was not replaced.\n%2")
+                            .arg(name, canceled ? Text::Canceled() : Text::Describe(result))));
 }
 
 void Controller::RecordLaunchedSaves() {

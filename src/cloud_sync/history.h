@@ -21,8 +21,8 @@ namespace CloudSync {
 /// it replaced.
 class History {
 public:
-    /// Only the given versions can be compared. Among identical ones, preferred stands for the
-    /// others.
+    /// Only the given versions can be compared. Among identical ones, preferred, or else what
+    /// replaces it, stands for the others.
     History(const std::vector<Hash>& versions, const VersionLoader& load,
             const std::optional<Hash>& preferred = {});
 

@@ -94,6 +94,24 @@ TEST_CASE("CloudSync: competing versions are compared", "[cloud_sync][cloud_pert
             REQUIRE(history.Twins() == std::vector{preferred == one ? two : one});
         }
     }
+    SECTION("What replaces the preferred one stands for the same save") {
+        // Whatever the order of the identifiers.
+        for (int i = 0; i < 32; ++i) {
+            const auto number = std::to_string(i);
+            const auto dropped = versions.Add("40 hours " + number, {});
+            const auto chosen = versions.Add("60 hours " + number, {});
+            const auto other = versions.Add("30 hours " + number, {});
+            const auto one = versions.Add("60 hours " + number, {dropped, chosen});
+            const auto two = versions.Add("60 hours " + number, {other, chosen});
+            for (const auto& local : {dropped, chosen}) {
+                const auto history = versions.Compare({one, two, local}, local);
+                REQUIRE(history.Latest().size() == 1);
+                REQUIRE(history.Twins().size() == 1);
+                REQUIRE(history.IsReplaced(local, history.Latest().front()));
+            }
+            REQUIRE(versions.Compare({one, two, dropped}, dropped).Latest() == std::vector{one});
+        }
+    }
     SECTION("Nothing is assumed when a part of the past is missing") {
         const auto one = versions.Add("60 hours", {Hash(64, 'b')});
         const auto two = versions.Add("70 hours", {versions.Add("60 hours", {})});

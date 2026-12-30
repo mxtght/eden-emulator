@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
@@ -1193,7 +1194,10 @@ TEST_CASE("CloudSync: a settled conflict stays settled", "[cloud_sync][cloud_per
         return result;
     };
     SyncManager one{options(first, "pc1"), cloud, cloud};
-    SyncManager two{options(second, "pc2"), cloud, cloud};
+    // Only tries again when it is told to: the others must not see half of what it sends.
+    auto patient = options(second, "pc2");
+    patient.first_retry = patient.last_retry = Never;
+    SyncManager two{patient, cloud, cloud};
     SyncManager three{options(third, "pc3"), cloud, cloud};
     const auto play = [](SyncManager& manager, const TemporarySave& save, std::string_view data) {
         save.Write("a.bin", data);
@@ -1262,6 +1266,10 @@ TEST_CASE("CloudSync: a settled conflict stays settled", "[cloud_sync][cloud_per
         REQUIRE(two.RecordSave(SaveKey, second.Save()) == Status::Success);
         second.Write("a.bin", "30 hours");
         REQUIRE(two.RecordSave(SaveKey, second.Save()) == Status::Success);
+        REQUIRE(Eventually([&two] {
+            const auto state = two.GetState();
+            return !state.checking && state.cloud == CloudStatus::Unavailable;
+        }));
         connect(true);
         choose(one, first, "30 hours");
         two.RetryUploads();
@@ -1275,6 +1283,87 @@ TEST_CASE("CloudSync: a settled conflict stays settled", "[cloud_sync][cloud_per
                     (mine ? LaunchAction::Update : LaunchAction::Play));
         }
     }
+}
+
+TEST_CASE("CloudSync: a save dropped by a choice is only out of date",
+          "[cloud_sync][cloud_perte]") {
+    // Which of two identical versions comes first depends on their identifiers.
+    const auto number = std::to_string(GENERATE(range(0, 12)));
+    FakeCloud cloud;
+    std::array<TemporarySave, 4> saves;
+    std::vector<std::unique_ptr<SyncManager>> managers;
+    for (std::size_t i = 0; i < saves.size(); ++i) {
+        auto options = Options(saves[i]);
+        options.device = "pc" + std::to_string(i);
+        managers.push_back(std::make_unique<SyncManager>(options, cloud, cloud));
+    }
+    std::array<Hash, 4> versions;
+    for (std::size_t i = 0; i < 3; ++i) {
+        saves[i].Write("a.bin", std::to_string(i) + " hours " + number);
+        REQUIRE(managers[i]->RecordSave(SaveKey, saves[i].Save()) == Status::Success);
+        REQUIRE(managers[i]->WaitForUploads(Timeout));
+        std::optional<Hash> head;
+        const VersionStore store{saves[i].root / "sync" / "store", "cloud"};
+        REQUIRE(store.GetHead(SaveKey, saves[i].Save(), &head) == Status::Success);
+        versions[i] = head.value();
+    }
+    // Two computers choose the first save at the same time, each against another one.
+    REQUIRE(managers[3]->PrepareLaunch(SaveKey, saves[3].Save()).action == LaunchAction::Conflict);
+    REQUIRE(managers[0]->PrepareLaunch(SaveKey, saves[0].Save()).action == LaunchAction::Conflict);
+    REQUIRE(managers[0]->Choose(SaveKey, saves[0].Save(), versions[0], {versions[1]}).local ==
+            Status::Success);
+    REQUIRE(managers[3]->Choose(SaveKey, saves[3].Save(), versions[0], {versions[2]}).local ==
+            Status::Success);
+    REQUIRE(managers[0]->WaitForUploads(Timeout));
+    REQUIRE(managers[3]->WaitForUploads(Timeout));
+
+    for (const std::size_t i : {1, 2}) {
+        const auto plan = managers[i]->PrepareLaunch(SaveKey, saves[i].Save());
+        REQUIRE(plan.action == LaunchAction::Update);
+        REQUIRE(
+            managers[i]->Update(SaveKey, saves[i].Save(), plan.versions.at(0), plan.twins).local ==
+            Status::Success);
+        REQUIRE(saves[i].Read("a.bin") == "0 hours " + number);
+        REQUIRE(managers[i]->WaitForUploads(Timeout));
+        REQUIRE(managers[i]->PrepareLaunch(SaveKey, saves[i].Save()).action == LaunchAction::Play);
+    }
+}
+
+TEST_CASE("CloudSync: the trouble of a game does not delay the others",
+          "[cloud_sync][cloud_perte]") {
+    constexpr std::string_view OtherKey = "account-0-0100000000002000";
+    TemporarySave broken;
+    TemporarySave save;
+    FakeCloud cloud;
+    auto options = Options(save);
+    options.last_retry = 1h;
+    // Its receipts cannot be written.
+    TemporarySave::WriteTo(options.root / "store" / "saves" / OtherKey / "sent", "");
+    SyncManager manager{options, cloud, cloud};
+    broken.Write("a.bin", "broken");
+    REQUIRE(manager.RecordSave(OtherKey, broken.Save()) == Status::Success);
+    // The attempts become rare.
+    std::this_thread::sleep_for(3s);
+    const auto sent = [&](std::string_view data) {
+        return Eventually([&] {
+            const auto history = CloudHistory(cloud, "a.bin");
+            return std::ranges::contains(history, data);
+        });
+    };
+    save.Write("a.bin", "50 hours");
+    REQUIRE(manager.RecordSave(SaveKey, save.Save()) == Status::Success);
+    REQUIRE(sent("50 hours"));
+    std::this_thread::sleep_for(100ms);
+    {
+        std::scoped_lock lock{cloud.mutex};
+        cloud.calls_before_failure = 0;
+        cloud.fails_once = true;
+    }
+    save.Write("a.bin", "51 hours");
+    const auto start = std::chrono::steady_clock::now();
+    REQUIRE(manager.RecordSave(SaveKey, save.Save()) == Status::Success);
+    REQUIRE(sent("51 hours"));
+    REQUIRE(std::chrono::steady_clock::now() - start < 1s);
 }
 
 TEST_CASE("CloudSync: progress replaced by hand on one computer is not hidden",

@@ -150,9 +150,22 @@ History::History(const std::vector<Hash>& versions, const VersionLoader& load,
             left.push_back(i);
         }
     }
-    if (preferred) {
-        std::ranges::stable_partition(
-            left, [&](std::size_t i) { return *names[competing[i]] == *preferred; });
+    const auto wanted = preferred ? indices.find(*preferred) : indices.end();
+    if (const auto it = wanted != indices.end() ? compared.find(wanted->second) : compared.end();
+        it != compared.end()) {
+        // Itself, or what replaces it: another one with the same save would look unrelated.
+        const auto rank = [&](std::size_t i) {
+            if (competing[i] == it->first) {
+                return 0;
+            }
+            for (std::size_t j = 0; j < count; ++j) {
+                if (IsCovered(it->second, *list[j]) && Test(newer[j], i)) {
+                    return 1;
+                }
+            }
+            return 2;
+        };
+        std::ranges::stable_sort(left, {}, rank);
     }
     std::unordered_map<std::size_t, std::size_t> listed;
     for (const auto i : left) {

@@ -11,6 +11,7 @@
 #include <QVBoxLayout>
 
 #include "yuzu/cloud_sync/launch_dialog.h"
+#include "yuzu/cloud_sync/scrolling_page.h"
 #include "yuzu/cloud_sync/text.h"
 
 namespace CloudSyncUi {
@@ -22,14 +23,12 @@ LaunchDialog::LaunchDialog(QWidget* parent, CloudSync::Service& service, SyncMan
                            const std::vector<VersionInfo>& history)
     : QDialog(parent) {
     setWindowTitle(tr("Cloud Save Sync"));
-    auto* layout = new QVBoxLayout(this);
-    // The window always has the size of what it shows, whatever the font and the language.
-    layout->setSizeConstraint(QLayout::SetFixedSize);
+    auto* layout = new QVBoxLayout;
+    layout->setContentsMargins({});
     const auto add_text = [layout](const QString& text) {
         auto* label = new QLabel(text);
         label->setTextFormat(Qt::PlainText);
         label->setWordWrap(true);
-        label->setMinimumWidth(480);
         layout->addWidget(label);
     };
     const auto describe = [&](const Hash& id) {
@@ -37,11 +36,15 @@ LaunchDialog::LaunchDialog(QWidget* parent, CloudSync::Service& service, SyncMan
         return info == history.end() ? tr("Version %1").arg(QString::fromStdString(id.substr(0, 8)))
                                      : Text::Version(*info, service.GetDevice());
     };
-    const auto add_button = [this, layout](const QString& text, auto on_click) {
+    const auto make_button = [this](const QString& text, auto on_click) {
         auto* button = new QPushButton(text);
         button->setAutoDefault(false);
-        layout->addWidget(button);
         connect(button, &QPushButton::clicked, this, on_click);
+        return button;
+    };
+    const auto add_button = [layout, &make_button](const QString& text, auto on_click) {
+        auto* button = make_button(text, on_click);
+        layout->addWidget(button);
         return button;
     };
     const auto add_copy_button = [&] {
@@ -68,10 +71,11 @@ LaunchDialog::LaunchDialog(QWidget* parent, CloudSync::Service& service, SyncMan
         add_text(tr("Using the most recent save replaces the local save. Export the local save "
                     "first if it needs to be kept."));
         add_copy_button();
+        // Not the default one: the Enter key that started the game must not replace a save.
         add_button(tr("Use the Most Recent Save"), [this, version] {
             choice = Choice{version, {}};
             accept();
-        })->setDefault(true);
+        });
         add_button(tr("Keep the Local Save"), [this, plan] {
             if (plan.local) {
                 const auto answer =
@@ -126,7 +130,11 @@ LaunchDialog::LaunchDialog(QWidget* parent, CloudSync::Service& service, SyncMan
         }
         break;
     }
-    add_button(tr("Cancel Launch"), [this] { reject(); });
+    auto* window_layout = new QVBoxLayout(this);
+    window_layout->setSizeConstraint(QLayout::SetFixedSize);
+    window_layout->addWidget(new ScrollingPage(layout, 480));
+    // Always in sight, however many saves there are.
+    window_layout->addWidget(make_button(tr("Cancel Launch"), [this] { reject(); }));
     Text::WidenButtons(this);
 }
 

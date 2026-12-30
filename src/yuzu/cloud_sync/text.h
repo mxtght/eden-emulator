@@ -28,10 +28,13 @@ public:
     static QString Describe(CloudSync::Origin origin);
     /// The first trouble of the two.
     static QString Describe(const CloudSync::SyncManager::ApplyResult& result);
+    /// Instead of a failure, when the user gave up.
+    static QString Canceled();
 
     /// Eden does not ship the translation of the standard buttons.
     static void NameButtons(QDialogButtonBox* box);
-    /// The themes of Eden leave no room around the text of a button.
+    /// The themes of Eden leave no room around the text of a button. To be called again when a text
+    /// changes.
     static void WidenButtons(const QWidget* window);
     /// The Enter key never means yes when there is a No.
     static QMessageBox::StandardButton Ask(QWidget* parent, const QString& title,

@@ -21,6 +21,7 @@
 #include <QVBoxLayout>
 
 #include "yuzu/cloud_sync/connect_dialog.h"
+#include "yuzu/cloud_sync/scrolling_page.h"
 #include "yuzu/cloud_sync/task.h"
 #include "yuzu/cloud_sync/text.h"
 
@@ -52,9 +53,6 @@ ConnectDialog::ConnectDialog(QWidget* parent)
     : QDialog(parent), transport{CreateHttpTransport()}, pages{new QStackedWidget},
       back{new QPushButton(tr("Back"))}, next{new QPushButton(tr("Next"))} {
     setWindowTitle(tr("Cloud Connection"));
-    // Not on the window: it would allow texts and buttons to be cut with a larger font.
-    pages->setMinimumSize(500, 360);
-
     // In the order of Page.
     pages->addWidget(MakeServicePage());
     pages->addWidget(MakeKeyPage());
@@ -76,15 +74,13 @@ ConnectDialog::ConnectDialog(QWidget* parent)
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
     connect(back, &QPushButton::clicked, this, &ConnectDialog::Back);
     connect(next, &QPushButton::clicked, this, &ConnectDialog::Next);
-    Text::WidenButtons(this);
     ShowPage(ServicePage);
 }
 
 ConnectDialog::~ConnectDialog() = default;
 
 QWidget* ConnectDialog::MakeServicePage() {
-    auto* page = new QWidget;
-    auto* layout = new QVBoxLayout(page);
+    auto* layout = new QVBoxLayout;
     layout->addWidget(MakeText(tr("<h3>Cloud service</h3>Eden connects directly to the selected "
                                   "service. No additional software is required.")));
     use_backblaze = new QRadioButton(tr("Backblaze B2 (recommended)"));
@@ -98,12 +94,11 @@ QWidget* ConnectDialog::MakeServicePage() {
         MakeText(tr("Requires a personal Microsoft account. The permission requested by Microsoft "
                     "covers the entire OneDrive; Eden only uses the selected folder.")));
     layout->addStretch();
-    return page;
+    return new ScrollingPage(layout, 520);
 }
 
 QWidget* ConnectDialog::MakeKeyPage() {
-    auto* page = new QWidget;
-    auto* layout = new QVBoxLayout(page);
+    auto* layout = new QVBoxLayout;
     layout->addWidget(
         MakeText(tr("<h3>Backblaze B2 key</h3><ol><li>Open the <a "
                     "href=\"https://secure.backblaze.com/b2_buckets.htm\">Buckets</a> page and "
@@ -121,23 +116,21 @@ QWidget* ConnectDialog::MakeKeyPage() {
     layout->addWidget(MakeText(tr(
         "These values are stored encrypted and can only be read by the current Windows account.")));
     layout->addStretch();
-    return page;
+    return new ScrollingPage(layout, 520);
 }
 
 QWidget* ConnectDialog::MakeSignInPage() {
-    auto* page = new QWidget;
-    auto* layout = new QVBoxLayout(page);
+    auto* layout = new QVBoxLayout;
     layout->addWidget(MakeText(tr(
         "<h3>OneDrive sign-in</h3>Sign-in takes place on the Microsoft website, in the default "
         "browser. The password is never shared with Eden.<br><br>Access can be revoked at any time "
         "from the <a href=\"https://account.live.com/consent/Manage\">Microsoft account</a>.")));
     layout->addStretch();
-    return page;
+    return new ScrollingPage(layout, 520);
 }
 
 QWidget* ConnectDialog::MakeFolderPage() {
-    auto* page = new QWidget;
-    auto* layout = new QVBoxLayout(page);
+    auto* layout = new QVBoxLayout;
     layout->addWidget(
         MakeText(tr("<h3>Eden folder</h3>A single folder contains the saves of all games. Select "
                     "an existing Eden folder, or create one in the desired location.")));
@@ -181,12 +174,11 @@ QWidget* ConnectDialog::MakeFolderPage() {
         UseFolder(directory);
     });
     connect(create_folder, &QPushButton::clicked, this, &ConnectDialog::CreateFolder);
-    return page;
+    return new ScrollingPage(layout, 520);
 }
 
 QWidget* ConnectDialog::MakePasswordPage() {
-    auto* page = new QWidget;
-    auto* layout = new QVBoxLayout(page);
+    auto* layout = new QVBoxLayout;
     password_text = MakeText({});
     encrypt = new QCheckBox(tr("Encrypt saves before upload"));
     password = MakeSecret();
@@ -206,7 +198,7 @@ QWidget* ConnectDialog::MakePasswordPage() {
             widget->setEnabled(checked);
         }
     });
-    return page;
+    return new ScrollingPage(layout, 520);
 }
 
 void ConnectDialog::ShowPage(Page page) {
@@ -217,6 +209,7 @@ void ConnectDialog::ShowPage(Page page) {
     next->setText(page == PasswordPage ? tr("Enable Synchronization")
                   : page == SignInPage ? tr("Open Browser")
                                        : tr("Next"));
+    Text::WidenButtons(this);
     if (page == PasswordPage) {
         password->clear();
         password_again->clear();
@@ -354,15 +347,20 @@ bool ConnectDialog::Browse() {
         CloudStatus status{};
         std::vector<CloudDirectory> directories;
     };
+    bool canceled = false;
     auto listing = RunTask(
         this, tr("Loading folders..."), tr("Cancel"), [this] { transport->Cancel(); },
         [this] {
             Listing found;
             found.status = browser->ListDirectories(path.back().id, &found.directories);
             return found;
-        });
+        },
+        &canceled);
     transport->Resume();
     if (listing.status != CloudStatus::Success) {
+        if (canceled) {
+            return false;
+        }
         const bool wrong_key =
             listing.status == CloudStatus::Rejected && pages->currentIndex() == KeyPage;
         Fail(wrong_key ? tr("The key was rejected by Backblaze. Check both values and the "
@@ -407,10 +405,14 @@ std::unique_ptr<CloudProvider> ConnectDialog::MakeProvider(const std::string& di
 void ConnectDialog::UseFolder(const CloudDirectory& directory) {
     FolderInfo info;
     const auto provider = MakeProvider(directory.id);
+    bool canceled = false;
     const auto status = RunTask(
         this, tr("Opening the folder..."), tr("Cancel"), [this] { transport->Cancel(); },
-        [&] { return OpenFolder(*provider, std::nullopt, &info); });
+        [&] { return OpenFolder(*provider, std::nullopt, &info); }, &canceled);
     transport->Resume();
+    if (canceled && status == FolderStatus::Unavailable) {
+        return;
+    }
     connection.directory = directory.id;
     connection.directory_label = PathText().toStdString() + directory.name;
     creating = false;
@@ -454,6 +456,7 @@ void ConnectDialog::CreateFolder() {
         CloudDirectory directory;
         FolderStatus existing{};
     };
+    bool canceled = false;
     const auto created = RunTask(
         this, tr("Creating the folder..."), tr("Cancel"), [this] { transport->Cancel(); },
         [&] {
@@ -465,9 +468,13 @@ void ConnectDialog::CreateFolder() {
                 made.existing = OpenFolder(*MakeProvider(made.directory.id), std::nullopt, &info);
             }
             return made;
-        });
+        },
+        &canceled);
     transport->Resume();
     if (created.status != CloudStatus::Success) {
+        if (canceled) {
+            return;
+        }
         Fail(Text::Describe(created.status));
         return;
     }
@@ -505,14 +512,19 @@ void ConnectDialog::Finish() {
     }
     FolderInfo info;
     const auto provider = MakeProvider(connection.directory);
+    bool canceled = false;
     const auto status = RunTask(
         this, tr("Preparing the Eden folder..."), tr("Cancel"), [this] { transport->Cancel(); },
         [&] {
             return creating ? CloudSync::CreateFolder(*provider, secret, &info)
                             : OpenFolder(*provider, secret, &info);
-        });
+        },
+        &canceled);
     transport->Resume();
     if (status != FolderStatus::Success) {
+        if (canceled && status == FolderStatus::Unavailable) {
+            return;
+        }
         Fail(Text::Describe(status));
         return;
     }

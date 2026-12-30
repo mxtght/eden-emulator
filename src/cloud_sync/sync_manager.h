@@ -225,9 +225,9 @@ public:
     /// Every save known here or in the cloud. The local ones are listed whatever the result is.
     [[nodiscard]] CloudStatus ListSaves(std::vector<std::string>* out_keys);
 
-    /// Every version of a save, most recent first. The local ones are listed whatever the result
-    /// is. out_damaged tells whether some versions of the cloud cannot be read. The current version
-    /// is the one of this directory.
+    /// Every version of a save, most recent first. The local ones, the current one and those the
+    /// cloud showed before are listed whatever the result is. out_damaged tells whether some
+    /// versions of the cloud cannot be read. The current version is the one of this directory.
     [[nodiscard]] CloudStatus GetHistory(std::string_view save_key,
                                          std::vector<VersionInfo>* out_versions,
                                          bool* out_damaged = nullptr,
@@ -285,6 +285,8 @@ private:
     std::map<std::string, std::shared_ptr<SaveSession>, std::less<>> sessions;
 
     mutable std::mutex state_mutex;
+    /// What the cloud held when it last answered: nothing is ever removed from it.
+    std::map<std::string, std::vector<Hash>, std::less<>> seen_versions;
     std::condition_variable_any uploads_changed;
     SyncState state;
     /// Saves that could not be recorded, and those that could not be read to be sent.

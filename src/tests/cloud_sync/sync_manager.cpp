@@ -1285,6 +1285,87 @@ TEST_CASE("CloudSync: a settled conflict stays settled", "[cloud_sync][cloud_per
     }
 }
 
+TEST_CASE("CloudSync: the history does not forget the cloud when it stops answering",
+          "[cloud_sync][cloud_perte]") {
+    FakeCloud cloud;
+    TemporarySave first;
+    TemporarySave second;
+    auto others = Options(second);
+    others.device = "pc2";
+    auto one = std::make_unique<SyncManager>(Options(first), cloud, cloud);
+    SyncManager two{others, cloud, cloud};
+    const auto connect = [&cloud](bool connected) {
+        std::scoped_lock lock{cloud.mutex};
+        cloud.calls_before_failure = connected ? -1 : 0;
+    };
+    std::vector<VersionInfo> history;
+    first.Write("a.bin", "20 hours");
+    REQUIRE(one->RecordSave(SaveKey, first.Save()) == Status::Success);
+    REQUIRE(one->WaitForUploads(Timeout));
+
+    SECTION("The current version is always there") {
+        // The other computer keeps the save of this one: only its description is received.
+        second.Write("a.bin", "10 hours");
+        REQUIRE(two.RecordSave(SaveKey, second.Save()) == Status::Success);
+        REQUIRE(two.WaitForUploads(Timeout));
+        const auto plan = two.PrepareLaunch(SaveKey, second.Save());
+        REQUIRE(plan.action == LaunchAction::Conflict);
+        const auto mine = *plan.local;
+        const auto theirs =
+            std::ranges::find_if(plan.versions, [&](const Hash& id) { return id != mine; });
+        REQUIRE(theirs != plan.versions.end());
+        REQUIRE(two.Choose(SaveKey, second.Save(), *theirs, {mine}).local == Status::Success);
+        REQUIRE(two.WaitForUploads(Timeout));
+        REQUIRE(one->PrepareLaunch(SaveKey, first.Save()).action == LaunchAction::Play);
+        connect(false);
+        if (GENERATE(false, true)) {
+            one.reset();
+            one = std::make_unique<SyncManager>(Options(first), cloud, cloud);
+        }
+        REQUIRE(one->RecordSave(SaveKey, first.Save()) == Status::Unchanged);
+        REQUIRE(one->GetHistory(SaveKey, &history, nullptr, first.Save()) ==
+                CloudStatus::Unavailable);
+        const auto current = std::ranges::find_if(history, &VersionInfo::current);
+        REQUIRE(current != history.end());
+        TemporarySave copy;
+        REQUIRE(one->Export(SaveKey, current->id, copy.Save()).local == Status::Success);
+        REQUIRE(copy.Read("a.bin") == "20 hours");
+    }
+    SECTION("What another computer sent is still replaced") {
+        const auto start = two.PrepareLaunch(SaveKey, second.Save());
+        REQUIRE(two.Update(SaveKey, second.Save(), start.versions.at(0)).local == Status::Success);
+        second.Write("a.bin", "30 hours");
+        REQUIRE(two.RecordSave(SaveKey, second.Save()) == Status::Success);
+        REQUIRE(two.WaitForUploads(Timeout));
+        first.Write("a.bin", "21 hours");
+        REQUIRE(one->RecordSave(SaveKey, first.Save()) == Status::Success);
+        REQUIRE(one->WaitForUploads(Timeout));
+        REQUIRE(one->GetHistory(SaveKey, &history, nullptr, first.Save()) == CloudStatus::Success);
+        const auto count = history.size();
+        const auto chosen = history.back().id;
+        connect(false);
+        // As many times as the user hesitates.
+        for (int i = 0; i < 3; ++i) {
+            REQUIRE(one->GetHistory(SaveKey, &history, nullptr, first.Save()) ==
+                    CloudStatus::Unavailable);
+            REQUIRE(history.size() == count);
+        }
+        std::vector<Hash> replaced;
+        for (const auto& version : history) {
+            if (version.latest && version.id != chosen) {
+                replaced.push_back(version.id);
+            }
+        }
+        REQUIRE(replaced.size() == 2);
+        REQUIRE(one->Choose(SaveKey, first.Save(), chosen, replaced).local == Status::Success);
+        connect(true);
+        one->RetryUploads();
+        REQUIRE(one->WaitForUploads(Timeout));
+        REQUIRE(one->PrepareLaunch(SaveKey, first.Save()).action == LaunchAction::Play);
+        REQUIRE(two.PrepareLaunch(SaveKey, second.Save()).action == LaunchAction::Update);
+    }
+}
+
 TEST_CASE("CloudSync: a choice made while another computer is sending hides nothing",
           "[cloud_sync][cloud_perte]") {
     FakeCloud cloud;
@@ -1330,6 +1411,8 @@ TEST_CASE("CloudSync: a choice made while another computer is sending hides noth
     std::optional<Hash> small;
     REQUIRE(VersionStore{third.root / "sync" / "store", "cloud"}.GetHead(
                 SaveKey, third.Save(), &small) == Status::Success);
+    const bool seen =
+        std::ranges::contains(CloudHistory(cloud, "a.bin"), std::string_view{"31 hours"});
     auto replaced = plan.versions;
     REQUIRE(std::erase(replaced, *small) == 1);
     replaced.append_range(plan.twins);
@@ -1338,9 +1421,9 @@ TEST_CASE("CloudSync: a choice made while another computer is sending hides noth
 
     two.RetryUploads();
     REQUIRE(two.WaitForUploads(Timeout));
-    // Dropped if it was seen, and asked about otherwise. Never replaced without a word.
-    const auto action = two.PrepareLaunch(SaveKey, second.Save()).action;
-    REQUIRE((action == LaunchAction::Update || action == LaunchAction::Conflict));
+    // Dropped if it was seen, and asked about otherwise.
+    REQUIRE(two.PrepareLaunch(SaveKey, second.Save()).action ==
+            (seen ? LaunchAction::Update : LaunchAction::Conflict));
     REQUIRE(second.Read("a.bin") == "31 hours");
     const auto history = CloudHistory(cloud, "a.bin");
     for (const std::string_view data : {"10 hours", "12 hours", "30 hours", "31 hours"}) {

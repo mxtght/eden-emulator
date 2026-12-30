@@ -6,7 +6,9 @@
 ## Décisions du propriétaire
 
 - Le logiciel s'appelle « Eden ». « Cloud Sync » ne désigne que la fonction.
-- Le dépôt propose en permanence une version compilée stable et une nightly, uniquement pour Windows amd64 v3.
+- Une version compilée stable et une nightly en permanence, uniquement pour Windows amd64 v3.
+- Seul le code est publié sur GitHub. Les zips restent en local, dans `Artefact/`.
+- Aucun installateur : un zip comme ceux d'Eden, en commençant par la nightly.
 
 ## Ce que fait Eden (dépôt d'Eden et `Eden-CI/Workflow`, lus en ligne)
 
@@ -32,7 +34,7 @@
 - Remplacer `scripts/installateur.nsi` et `scripts/creer_installateur.py` par la fabrication des zips.
 - Installer MSYS2 dans `Artefact/outils/`, après accord du propriétaire pour le téléchargement.
 - Fabriquer d'abord la nightly, puis porter Cloud Sync sur `v0.2.1`.
-- Attendre la décision du propriétaire sur le lieu de publication.
+- Compiler avec `ENABLE_UPDATE_CHECKER=OFF`, option prévue par Eden : les zips n'étant pas publiés, une mise à jour intégrée ne pourrait qu'installer un Eden sans Cloud Sync. Seul écart avec les options d'Eden.
 
 - **Fichiers touchés** : `CLAUDE.md` (règles), ce journal, `Documentation/avancement.md`.
 - **Vérifications** : contenu du zip officiel `v0.2.1` listé sans l'exécuter ; noms de la nightly lus dans son `release.json`.

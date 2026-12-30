@@ -1,6 +1,8 @@
 # Conception de Cloud Sync
 
-Statut : proposition. Le service cloud attend le choix du propriétaire. La partie locale n'en dépend pas.
+Statut : **proposition, en attente de validation par le propriétaire**. Aucun développement ne reprend avant son accord.
+
+Un prototype du stockage local et du coordinateur a été écrit avant cette consigne. Il reste sur la branche locale `agent/stockage-local`, ni fusionné ni publié. Il sera adapté ou jeté selon les décisions.
 
 ## Ce que fait Eden aujourd'hui
 
@@ -79,6 +81,23 @@ Le code va dans `src/cloud_sync/`, bibliothèque séparée qui dépend de `commo
 - Transport en HTTPS, certificat vérifié. Identifiants dans le coffre du système (DPAPI sous Windows), jamais dans le fichier de configuration ni les logs.
 - Toute donnée reçue est non fiable : tailles bornées, chemins relatifs vérifiés, empreinte contrôlée avant usage.
 
+## Installation sur tous les PC Windows
+
+But : un seul fichier à télécharger et à ouvrir, sans rien compiler ni configurer.
+
+| Sujet | Constat dans Eden | Proposition |
+| --- | --- | --- |
+| PC visés | Windows 10 et 11, 64 bits Intel ou AMD. Windows ARM est « très expérimental ». Il n'existe pas de version 32 bits. | Windows 10 et 11, x64. Pas d'ARM au départ. |
+| Processeur | Le code exige SSE4.1. Un réglage permet d'optimiser pour un seul modèle de processeur. | Compilation `generic`, jamais `native`. |
+| Installateur | Script NSIS présent (`dist/installer.nsi`), installation par utilisateur, sans droits d'administrateur. | Le reprendre dans un script à nous. |
+| Bibliothèques Microsoft | Visual C++ Redistributable à installer à la main. | L'installateur les fournit. |
+| Cohabitation | Même nom, même dossier et mêmes clés de registre que l'Eden officiel : l'un remplacerait l'autre. | Nom et dossier de programme distincts. |
+| Données | Tous les Eden utilisent le même dossier de données. | Décision du propriétaire, voir plus bas. |
+| Mises à jour | La vérification pointe vers les versions officielles, qui n'ont pas Cloud Sync. Elle est coupée par défaut. | La laisser coupée. Mise à jour en relançant le nouvel installateur. |
+| Signature | Sans certificat payant, Windows peut afficher un avertissement au premier lancement. | L'accepter au départ et l'expliquer. |
+
+L'installateur sera essayé sur un Windows sans outil de développement avant toute livraison. Une carte graphique et un pilote compatibles restent nécessaires, comme pour Eden.
+
 ## Services cloud possibles
 
 Prix relevés le 30 décembre 2026. Une sauvegarde pèse le plus souvent de quelques Ko à quelques dizaines de Mo, donc 10 Go suffisent en général.
@@ -116,6 +135,17 @@ Eden documente déjà [Syncthing](../docs/user/SyncthingGuide.md). Il est gratui
 - Un jeu lancé depuis un autre jeu ou depuis le menu de la console passe par un autre chemin : à étudier avant de le couvrir.
 - Première cible : l'application de bureau sous Windows. Ailleurs, la fonction reste désactivée.
 
+## Décisions du propriétaire
+
+| Sujet | Recommandation |
+| --- | --- |
+| Service cloud | Backblaze B2 |
+| Phrase de passe | Oui : chiffrement avant envoi, phrase à conserver hors du PC |
+| Données partagées avec l'Eden officiel | Oui pour la version fiable ; dossier isolé pour les versions d'essai |
+| Cloud injoignable au lancement | Prévenir et laisser jouer |
+| Cloud plus récent, sans conflit | Récupérer automatiquement, après une copie locale |
+| Diffusion | Installateur pour l'usage personnel d'abord ; publication sur GitHub à décider plus tard |
+
 ## Ordre de réalisation
 
 1. Instantané, stockage des versions, comparaison, restauration, avec tests.
@@ -123,3 +153,4 @@ Eden documente déjà [Syncthing](../docs/user/SyncthingGuide.md). Il est gratui
 3. Raccordement à Eden : `Commit()`, arrêt, lancement.
 4. Chiffrement et service choisi.
 5. Interface graphique.
+6. Installateur Windows, essayé sur un poste vierge.

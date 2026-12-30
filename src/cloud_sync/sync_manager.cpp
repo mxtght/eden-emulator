@@ -380,14 +380,11 @@ Status SyncManager::RecordSave(std::string_view save_key, const std::filesystem:
 CloudStatus SyncManager::FetchHistory(VersionStore& view, std::string_view save_key,
                                       CloudTransfer::RemoteState* out_state) {
     const auto status = CloudTransfer{view, questions}.FetchHistory(save_key, out_state);
-    if (status == CloudStatus::Success) {
-        std::scoped_lock lock{state_mutex};
-        seen_versions.insert_or_assign(std::string{save_key}, out_state->versions);
-    }
-    if (status != CloudStatus::Success || (!out_state->missing && !out_state->damaged)) {
+    if (status != CloudStatus::Success) {
         return status;
     }
-    if (options.check_folder) {
+    const bool suspicious = out_state->missing || out_state->damaged;
+    if (suspicious && options.check_folder) {
         if (const auto folder = options.check_folder(true); folder != CloudStatus::Success) {
             std::scoped_lock lock{state_mutex};
             state.cloud = folder;
@@ -398,6 +395,9 @@ CloudStatus SyncManager::FetchHistory(VersionStore& view, std::string_view save_
         ReportLocal(view.ForgetReceipts(save_key), save_key);
         WakeUploads(0);
     }
+    // Only now: the wrong folder says nothing about this save.
+    std::scoped_lock lock{state_mutex};
+    seen_versions.insert_or_assign(std::string{save_key}, out_state->versions);
     return CloudStatus::Success;
 }
 
@@ -469,7 +469,7 @@ LaunchPlan SyncManager::PrepareLaunch(std::string_view save_key,
         return other != local && history.SameContents(local, other) &&
                history.IsReplaced(local, other);
     });
-    if (better != plan.versions.end() &&
+    if (better != plan.versions.end() && Adopt(save_key, *better) == Status::Success &&
         store.SetHead(save_key, directory, *better) == Status::Success) {
         local = *better;
     }
@@ -502,6 +502,21 @@ LaunchPlan SyncManager::PrepareLaunch(std::string_view save_key,
         plan.versions.push_back(local);
     }
     return plan;
+}
+
+Status SyncManager::Adopt(std::string_view save_key, const Hash& id) {
+    if (std::ranges::contains(store.ListVersions(save_key), id)) {
+        return Status::Success;
+    }
+    const auto version = store.LoadVersion(save_key, id);
+    if (!version) {
+        return Status::NotFound;
+    }
+    Hash stored;
+    if (const auto status = store.AddVersion(*version, &stored); status != Status::Success) {
+        return status;
+    }
+    return stored == id ? store.AddReceipt(save_key, id) : Status::Corrupted;
 }
 
 Status SyncManager::RecordChoice(const SnapshotRequest& request, const Hash& chosen,
@@ -668,10 +683,6 @@ CloudStatus SyncManager::GetHistory(std::string_view save_key,
     std::optional<Hash> head;
     if (!directory.empty()) {
         static_cast<void>(view.GetHead(save_key, directory, &head));
-    }
-    if (head) {
-        // It may come from another computer, with files that were already here.
-        all.insert(*head);
     }
 
     out_versions->clear();

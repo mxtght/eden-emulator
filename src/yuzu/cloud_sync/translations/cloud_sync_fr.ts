@@ -524,9 +524,9 @@ Une nouvelle tentative aura lieu au prochain démarrage.</translation>
     </message>
     <message>
         <source>%1
-Only local versions are displayed.</source>
+Saves stored only in the cloud may be missing from the list.</source>
         <translation>%1
-Seules les versions locales sont affichées.</translation>
+Les sauvegardes présentes uniquement dans le cloud peuvent être absentes de la liste.</translation>
     </message>
     <message>
         <source>The cloud check was skipped.</source>

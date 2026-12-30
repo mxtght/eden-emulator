@@ -225,7 +225,7 @@ public:
     /// Every save known here or in the cloud. The local ones are listed whatever the result is.
     [[nodiscard]] CloudStatus ListSaves(std::vector<std::string>* out_keys);
 
-    /// Every version of a save, most recent first. The local ones, the current one and those the
+    /// Every version of a save, most recent first. The local ones and those the
     /// cloud showed before are listed whatever the result is. out_damaged tells whether some
     /// versions of the cloud cannot be read. The current version is the one of this directory.
     [[nodiscard]] CloudStatus GetHistory(std::string_view save_key,
@@ -260,6 +260,9 @@ private:
     void WakeUploads(std::size_t new_versions, std::chrono::steady_clock::time_point since =
                                                    std::chrono::steady_clock::now());
     [[nodiscard]] SnapshotRequest MakeRequest(std::string_view save_key, Origin origin) const;
+    /// Keeps a version read in the cloud whose files are all here already. store_mutex must be
+    /// held.
+    [[nodiscard]] Status Adopt(std::string_view save_key, const Hash& id);
     /// Records the contents of chosen again, as what replaces all the others. store_mutex must be
     /// held, as below.
     [[nodiscard]] Status RecordChoice(const SnapshotRequest& request, const Hash& chosen,
@@ -285,7 +288,7 @@ private:
     std::map<std::string, std::shared_ptr<SaveSession>, std::less<>> sessions;
 
     mutable std::mutex state_mutex;
-    /// What the cloud held when it last answered: nothing is ever removed from it.
+    /// What the right folder of the cloud held when it last answered.
     std::map<std::string, std::vector<Hash>, std::less<>> seen_versions;
     std::condition_variable_any uploads_changed;
     SyncState state;

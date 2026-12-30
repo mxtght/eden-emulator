@@ -1285,6 +1285,46 @@ TEST_CASE("CloudSync: a settled conflict stays settled", "[cloud_sync][cloud_per
     }
 }
 
+TEST_CASE("CloudSync: the wrong folder does not make the history forget the right one",
+          "[cloud_sync][cloud_perte]") {
+    FakeCloud cloud;
+    TemporarySave first;
+    TemporarySave second;
+    std::atomic<bool> right_folder{true};
+    auto options = Options(first);
+    options.check_folder = [&right_folder](bool) {
+        return right_folder ? CloudStatus::Success : CloudStatus::NotFound;
+    };
+    SyncManager one{options, cloud, cloud};
+    first.Write("a.bin", "20 hours");
+    REQUIRE(one.RecordSave(SaveKey, first.Save()) == Status::Success);
+    REQUIRE(one.WaitForUploads(Timeout));
+    {
+        SyncManager two{Options(second), cloud, cloud};
+        const auto plan = two.PrepareLaunch(SaveKey, second.Save());
+        REQUIRE(two.Update(SaveKey, second.Save(), plan.versions.at(0)).local == Status::Success);
+        second.Write("a.bin", "30 hours");
+        REQUIRE(two.RecordSave(SaveKey, second.Save()) == Status::Success);
+        REQUIRE(two.WaitForUploads(Timeout));
+    }
+    std::vector<VersionInfo> history;
+    REQUIRE(one.GetHistory(SaveKey, &history, nullptr, first.Save()) == CloudStatus::Success);
+    REQUIRE(history.size() == 2);
+    const auto newest = history.front().id;
+    {
+        std::scoped_lock lock{cloud.mutex};
+        cloud.objects.clear();
+        cloud.order.clear();
+    }
+    right_folder = false;
+    for (int i = 0; i < 2; ++i) {
+        REQUIRE(one.GetHistory(SaveKey, &history, nullptr, first.Save()) == CloudStatus::NotFound);
+        REQUIRE(history.size() == 2);
+        REQUIRE(history.front().id == newest);
+        REQUIRE(history.front().latest);
+    }
+}
+
 TEST_CASE("CloudSync: the history does not forget the cloud when it stops answering",
           "[cloud_sync][cloud_perte]") {
     FakeCloud cloud;
@@ -1327,6 +1367,8 @@ TEST_CASE("CloudSync: the history does not forget the cloud when it stops answer
                 CloudStatus::Unavailable);
         const auto current = std::ranges::find_if(history, &VersionInfo::current);
         REQUIRE(current != history.end());
+        REQUIRE(current->in_cloud);
+        REQUIRE(current->on_this_computer);
         TemporarySave copy;
         REQUIRE(one->Export(SaveKey, current->id, copy.Save()).local == Status::Success);
         REQUIRE(copy.Read("a.bin") == "20 hours");

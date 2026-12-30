@@ -169,7 +169,7 @@ void HistoryDialog::LoadSaves() {
     service.ResumeQuestions();
     if (status != CloudStatus::Success) {
         QMessageBox::warning(this, windowTitle(),
-                             tr("%1\nOnly local versions are displayed.")
+                             tr("%1\nSaves stored only in the cloud may be missing from the list.")
                                  .arg(canceled && status == CloudStatus::Unavailable
                                           ? tr("The cloud check was skipped.")
                                           : Text::Describe(status)));

@@ -28,9 +28,9 @@ Dépôt distant : [`mxtght/eden-emulator`](https://github.com/mxtght/eden-emulat
 | Python | 3.9 | 3.12.10 | Bibliothèque standard seulement |
 | GnuPG | 2.2 | 2.4.9 | macOS : `brew install gnupg` ; Linux : paquet `gnupg` |
 | GitHub CLI (`gh`) | non établi | 2.108.0 | Connexion à refaire sur chaque poste : `gh auth login` |
-| Visual Studio Build Tools | 2022 | MSVC 14.44, SDK 10.0.26100 | Charge « Desktop development with C++ » |
+| Visual Studio Build Tools | 2026 | à installer | Charge « Desktop development with C++ ». La version 2022 (MSVC 14.44) compile tout sauf `eden.exe` |
 | LLVM | 23 | 23.1.7 | `clang-cl` et `clangd`, dans `C:\Program Files\LLVM` ou le PATH |
-| CMake, Ninja, ccache, glslang | — | figées dans `scripts/outils.py` | Installés dans `Artefact/outils/` par ce script |
+| CMake, Ninja, glslang | — | figées dans `scripts/outils.py` | Installés dans `Artefact/outils/` par ce script |
 | Claude Code | 2.1.295 | 2.1.358 | Minimum pour `onFailure` dans les hooks |
 
 Vérifié sur Windows 11 seulement. macOS et Linux sont prévus mais non testés.

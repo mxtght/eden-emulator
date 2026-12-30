@@ -5,8 +5,10 @@
   python scripts/compiler.py --tests               compile tout, puis lance toutes les suites
   python scripts/compiler.py --tests --filtre "[cloud_sync]"
 
-Dossier de compilation : build/ du worktree courant. Les dépendances téléchargées et le cache de compilation
-sont partagés dans Artefact/ du dossier principal.
+Dossier de compilation : build/ du worktree courant. Les dépendances téléchargées
+sont partagées dans .cache/cpm/ du dossier principal.
+
+Les programmes compilés ici utilisent build/bin/user/, jamais le dossier de données de l'utilisateur.
 """
 import argparse
 import json
@@ -26,7 +28,7 @@ BUILD = RACINE / "build"
 ESSAIS = {"perte_donnees": "[cloud_perte]", "restauration": "[cloud_restauration]"}
 OPTIONS = [
     "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_C_COMPILER=clang-cl", "-DCMAKE_CXX_COMPILER=clang-cl",
-    "-DYUZU_TESTS=ON", "-DBUILD_TESTING=ON",
+    "-DYUZU_TESTS=ON", "-DBUILD_TESTING=ON", "-DUSE_CCACHE=OFF",
 ]
 
 
@@ -51,15 +53,11 @@ def environnement_msvc():
 def preparer_environnement(principal):
     env = environnement_msvc() if os.name == "nt" else dict(os.environ)
     outils = principal / "Artefact" / "outils"
-    dossiers = [outils / "venv" / ("Scripts" if os.name == "nt" else "bin"), *sorted(outils.glob("ccache-*"), reverse=True),
+    dossiers = [outils / "venv" / ("Scripts" if os.name == "nt" else "bin"),
                 outils / "glslang" / "clang64" / "bin"]
     dossiers.append(Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "LLVM" / "bin")
     nom = next(c for c in env if c.upper() == "PATH")
     env[nom] = os.pathsep.join([*(str(d) for d in dossiers if d.is_dir()), env[nom]])
-    # Le contenu partagé est désigné par des chemins relatifs au worktree : deux worktrees partagent le cache.
-    env.update(CCACHE_DIR=str(principal / "Artefact" / "builds" / "ccache"), CCACHE_BASEDIR=str(RACINE),
-               CCACHE_NOHASHDIR="true", CCACHE_MAXSIZE="15G",
-               CCACHE_SLOPPINESS="pch_defines,time_macros,include_file_mtime,include_file_ctime")
     return env
 
 
@@ -83,6 +81,14 @@ def partager_dependances(principal):
         local.symlink_to(commun, target_is_directory=True)
 
 
+def isoler_donnees():
+    """Eden préfère un dossier « user » voisin de l'exécutable à celui de l'utilisateur (path_util.cpp)."""
+    if os.name != "nt":
+        # Ailleurs, Eden le cherche dans le dossier courant : à traiter avant d'y lancer les tests.
+        raise Refus("isolement des données prévu sous Windows seulement : tests non lancés.")
+    (BUILD / "bin" / "user").mkdir(parents=True, exist_ok=True)
+
+
 def lancer(commande, env):
     # Priorité réduite : le poste reste utilisable pendant une compilation.
     options = {"creationflags": subprocess.BELOW_NORMAL_PRIORITY_CLASS} if os.name == "nt" else {}
@@ -93,8 +99,7 @@ def compiler(env, cible, reconfigurer):
     cmake = trouver("cmake", env)
     trouver("ninja", env)
     if reconfigurer or not (BUILD / "build.ninja").is_file():
-        cache = ["-DUSE_CCACHE=ON", "-DCCACHE_PATH=ccache"] if shutil.which("ccache", path=env.get("PATH") or env.get("Path")) else []
-        code = lancer([cmake, "-S", ".", "-B", "build", *OPTIONS, *cache], env)
+        code = lancer([cmake, "-S", ".", "-B", "build", *OPTIONS], env)
         if code:
             return code
     taches = str(max(2, (os.cpu_count() or 4) * 4 // 5))
@@ -152,6 +157,8 @@ def main():
     principal = dossier_principal(RACINE)
     env = preparer_environnement(principal)
     partager_dependances(principal)
+    if os.name == "nt" or choix.tests:
+        isoler_donnees()
     code = compiler(env, choix.cible, choix.reconfigurer)
     resultats = {"compilation": "réussie" if code == 0 else "échouée", "suites": []}
     if code == 0 and choix.tests:

@@ -19,8 +19,6 @@ from pathlib import Path
 from validation import Refus, dossier_principal
 
 PIP = ["cmake==4.5.2", "ninja==1.13.0"]
-CCACHE = ("ccache-4.14.4-windows-x86_64", "https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4-windows-x86_64.zip",
-          "e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e")
 MSYS2 = "https://mirror.msys2.org/mingw/clang64/mingw-w64-clang-x86_64-"
 GLSLANG = {
     "glslang-16.7.0-1-any.pkg.tar.zst": "b4af5d5708ba219f52a310e58f438861ed2cac0d989a83abc1e81c509e0a32c1",
@@ -39,7 +37,7 @@ def telecharger(adresse, empreinte, destination):
 
 
 def extraire(archive, dossier, *membres):
-    # tar de Windows lit le zip et le zst, contrairement à la bibliothèque standard de Python 3.9.
+    # tar de Windows lit le zst, contrairement à la bibliothèque standard de Python 3.9.
     tar = Path(os.environ["SystemRoot"]) / "System32" / "tar.exe"
     subprocess.run([str(tar), "-xf", str(archive), *membres], cwd=dossier, check=True)
 
@@ -68,17 +66,12 @@ def main():
         raise Refus("Windows seulement. Ailleurs, voir docs/Deps.md.")
     outils = choix.dossier or dossier_principal(Path(__file__).resolve().parents[1]) / "Artefact" / "outils"
 
-    def ccache(temporaire, contenu):
-        telecharger(CCACHE[1], CCACHE[2], temporaire / "ccache.zip")
-        extraire(temporaire / "ccache.zip", contenu)
-
     def glslang(temporaire, contenu):
         for numero, (fichier, empreinte) in enumerate(GLSLANG.items()):
             archive = temporaire / f"{numero}.tar.zst"
             telecharger(MSYS2 + fichier, empreinte, archive)
             extraire(archive, contenu, "clang64/bin")
 
-    installer("ccache", outils / CCACHE[0], ccache)
     installer("glslang", outils / "glslang", glslang)
 
     # Un environnement virtuel contient son propre chemin : il se crée sur place.
@@ -90,7 +83,7 @@ def main():
         print("[installé]  cmake et ninja")
     else:
         print("[ok]        cmake et ninja")
-    for commande in ([outils / CCACHE[0] / "ccache.exe"], [outils / "glslang/clang64/bin/glslangValidator.exe"],
+    for commande in ([outils / "glslang/clang64/bin/glslangValidator.exe"],
                      [venv / "Scripts/cmake.exe"], [venv / "Scripts/ninja.exe"]):
         subprocess.run([str(commande[0]), "--version"], check=True, stdout=subprocess.DEVNULL)
 

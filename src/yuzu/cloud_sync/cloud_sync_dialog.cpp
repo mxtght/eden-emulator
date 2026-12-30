@@ -204,11 +204,12 @@ void HistoryDialog::LoadVersions() {
         [&] { return manager->GetHistory(key, &found, &damaged, directory); }, &canceled);
     service.ResumeQuestions();
     if (status != CloudStatus::Success) {
-        QMessageBox::warning(this, windowTitle(),
-                             tr("%1\nThe most recent cloud versions may be missing from the list.")
-                                 .arg(canceled && status == CloudStatus::Unavailable
-                                          ? tr("The cloud check was skipped.")
-                                          : Text::Describe(status)));
+        QMessageBox::warning(
+            this, windowTitle(),
+            tr("%1\nVersions stored only in the cloud may be missing from the list.")
+                .arg(canceled && status == CloudStatus::Unavailable
+                         ? tr("The cloud check was skipped.")
+                         : Text::Describe(status)));
     }
     if (damaged) {
         QMessageBox::warning(this, windowTitle(),

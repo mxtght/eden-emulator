@@ -7,6 +7,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 #include "cloud_sync/cloud_provider.h"
@@ -56,12 +57,18 @@ public:
     struct DownloadResult {
         CloudStatus cloud{CloudStatus::Success};
         Status local{Status::Success};
+        /// Some files were already here, and nothing proves that the cloud still has them: the
+        /// version waits to be sent.
+        bool to_send{};
     };
 
     /// Downloads a complete version into the store, checking everything.
     [[nodiscard]] DownloadResult Download(std::string_view save_key, const Hash& id);
 
 private:
+    /// Files that versions with a receipt brought to the cloud, or were received with.
+    [[nodiscard]] std::unordered_set<Hash> SentBlobs(std::string_view save_key) const;
+
     VersionStore& store;
     CloudProvider& provider;
     /// Saves whose key is known to be in the cloud.

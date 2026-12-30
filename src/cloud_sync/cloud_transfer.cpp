@@ -26,6 +26,20 @@ std::string VersionName(std::string_view save_key, const Hash& id) {
 CloudTransfer::CloudTransfer(VersionStore& store_, CloudProvider& provider_)
     : store{store_}, provider{provider_} {}
 
+std::unordered_set<Hash> CloudTransfer::SentBlobs(std::string_view save_key) const {
+    std::unordered_set<Hash> blobs;
+    for (const auto& id : store.ListVersions(save_key)) {
+        if (store.HasReceipt(save_key, id)) {
+            if (const auto version = store.LoadVersion(save_key, id)) {
+                for (const auto& file : version->contents.files) {
+                    blobs.insert(file.digest.hash);
+                }
+            }
+        }
+    }
+    return blobs;
+}
+
 CloudTransfer::UploadResult CloudTransfer::UploadPending(std::string_view save_key) {
     UploadResult result;
     const auto pending = store.ListPending(save_key);
@@ -43,16 +57,7 @@ CloudTransfer::UploadResult CloudTransfer::UploadPending(std::string_view save_k
         }
         announced.emplace(save_key);
     }
-    std::unordered_set<Hash> remote_blobs;
-    for (const auto& id : versions) {
-        if (store.HasReceipt(save_key, id)) {
-            if (const auto version = store.LoadVersion(save_key, id)) {
-                for (const auto& file : version->contents.files) {
-                    remote_blobs.insert(file.digest.hash);
-                }
-            }
-        }
-    }
+    auto remote_blobs = SentBlobs(save_key);
     for (const auto& id : pending) {
         const auto version = store.LoadVersion(save_key, id);
         if (!version) {
@@ -168,8 +173,11 @@ CloudTransfer::DownloadResult CloudTransfer::Download(std::string_view save_key,
             return {.local = Status::Corrupted};
         }
     }
+    const auto sent = SentBlobs(save_key);
+    bool proven = true;
     for (const auto& file : version->contents.files) {
         if (store.CheckBlob(file.digest)) {
+            proven = proven && sent.contains(file.digest.hash);
             continue;
         }
         std::string data;
@@ -188,7 +196,15 @@ CloudTransfer::DownloadResult CloudTransfer::Download(std::string_view save_key,
     if (stored != id) {
         return {.local = Status::Corrupted};
     }
-    return {.local = never_sent ? Status::Success : store.AddReceipt(save_key, id)};
+    if (never_sent) {
+        return {};
+    }
+    // A receipt stops the files from being sent: a wrong one would leave them on this computer
+    // only.
+    if (!proven && !store.HasReceipt(save_key, id)) {
+        return {.to_send = true};
+    }
+    return {.local = store.AddReceipt(save_key, id)};
 }
 
 } // namespace CloudSync

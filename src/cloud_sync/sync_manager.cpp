@@ -1,0 +1,426 @@
+// SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include <algorithm>
+#include <utility>
+
+#include "cloud_sync/sync_manager.h"
+
+namespace CloudSync {
+
+using SteadyClock = std::chrono::steady_clock;
+using SystemClock = std::chrono::system_clock;
+
+SyncManager::SyncManager(SyncOptions options_, CloudProvider& provider_)
+    : options{std::move(options_)}, provider{provider_}, store{options.root / "store"},
+      restorer{store, options.root / "work"}, unrecovered{restorer.Recover()} {
+    snapshot_thread = std::jthread{[this](std::stop_token stop) { SnapshotLoop(stop); }};
+    upload_thread = std::jthread{[this](std::stop_token stop) { UploadLoop(stop); }};
+}
+
+SyncManager::~SyncManager() {
+    snapshot_thread.request_stop();
+    upload_thread.request_stop();
+    snapshot_thread.join();
+    static_cast<void>(CloseSaves());
+}
+
+SnapshotRequest SyncManager::MakeRequest(std::string_view save_key, Origin origin) const {
+    return {.save_key = std::string{save_key},
+            .device = options.device,
+            .created = std::chrono::duration_cast<std::chrono::seconds>(
+                           SystemClock::now().time_since_epoch())
+                           .count(),
+            .origin = origin};
+}
+
+void SyncManager::ReportLocal(Status status, std::string_view save_key) {
+    std::scoped_lock lock{state_mutex};
+    if (status != Status::Success) {
+        state.local = status;
+        state.local_save_key = save_key;
+    } else if (state.local_save_key == save_key) {
+        state.local = Status::Success;
+        state.local_save_key.clear();
+    }
+}
+
+void SyncManager::WakeUploads(std::size_t new_versions) {
+    {
+        std::scoped_lock lock{state_mutex};
+        state.pending += new_versions;
+        ++upload_requests;
+    }
+    uploads_changed.notify_all();
+}
+
+std::shared_ptr<SaveSession> SyncManager::OpenSave(std::string_view save_key,
+                                                   const std::filesystem::path& directory) {
+    std::scoped_lock lock{sessions_mutex};
+    if (!IsSaveKey(save_key)) {
+        return nullptr;
+    }
+    // A game may open the same save several times: its changes must be counted together.
+    auto& session = sessions[std::string{save_key}];
+    if (!session || session->directory != directory) {
+        session = std::make_shared<SaveSession>(std::string{save_key}, directory);
+    }
+    return session;
+}
+
+Status SyncManager::Record(SaveSession& session, std::uint64_t generation, Origin origin) {
+    auto request = MakeRequest(session.save_key, origin);
+    request.still_unchanged = [&session, generation] { return session.IsStill(generation); };
+    if (!request.still_unchanged()) {
+        return Status::ChangedDuringCopy;
+    }
+    Status status;
+    {
+        std::scoped_lock lock{store_mutex};
+        Hash id;
+        status = TakeSnapshot(store, session.directory, request, &id);
+    }
+    if (status == Status::ChangedDuringCopy) {
+        return status;
+    }
+    // An empty save is not an error, there is just nothing to keep.
+    const bool recorded = status == Status::Success || status == Status::Unchanged ||
+                          status == Status::EmptySave;
+    ReportLocal(recorded ? Status::Success : status, session.save_key);
+    if (recorded) {
+        std::scoped_lock lock{sessions_mutex};
+        session.recorded = std::max(session.recorded, generation);
+        session.missed_commits = 0;
+        if (session.committed && *session.committed <= generation) {
+            session.committed.reset();
+        }
+    }
+    if (status == Status::Success) {
+        WakeUploads(1);
+    }
+    return recorded ? Status::Success : status;
+}
+
+void SyncManager::Commit(SaveSession& session) {
+    const auto start = SteadyClock::now();
+    const std::uint64_t generation = session.generation;
+    bool wait = false;
+    {
+        std::scoped_lock lock{sessions_mutex};
+        if (generation == session.recorded) {
+            return;
+        }
+        if (session.committed && *session.committed != generation) {
+            // The game wrote again before the previous commit could be recorded.
+            wait = ++session.missed_commits >= options.max_missed_commits;
+        }
+        session.committed = generation;
+        ++commits;
+    }
+    if (!wait) {
+        sessions_changed.notify_all();
+        return;
+    }
+    static_cast<void>(Record(session, generation, Origin::Commit));
+    const auto elapsed =
+        std::chrono::duration_cast<std::chrono::microseconds>(SteadyClock::now() - start);
+    std::scoped_lock lock{state_mutex};
+    state.longest_wait = std::max(state.longest_wait, elapsed);
+}
+
+Status SyncManager::CloseSaves() {
+    std::vector<std::shared_ptr<SaveSession>> closed;
+    {
+        std::scoped_lock lock{sessions_mutex};
+        for (auto& [key, session] : std::exchange(sessions, {})) {
+            if (session->generation != session->recorded) {
+                closed.push_back(std::move(session));
+            }
+        }
+    }
+    Status result = Status::Success;
+    for (const auto& session : closed) {
+        const auto status = Record(*session, session->generation, Origin::Shutdown);
+        if (status != Status::Success) {
+            ReportLocal(status, session->save_key);
+            if (result == Status::Success) {
+                result = status;
+            }
+        }
+    }
+    return result;
+}
+
+void SyncManager::SnapshotLoop(std::stop_token stop) {
+    struct Job {
+        std::shared_ptr<SaveSession> session;
+        std::uint64_t generation;
+        Origin origin;
+    };
+    // After a failure, such as a full disk, a save is not read again in a tight loop.
+    std::map<std::string, SteadyClock::time_point, std::less<>> postponed;
+
+    std::unique_lock lock{sessions_mutex};
+    while (!stop.stop_requested()) {
+        const auto seen = commits;
+        const auto now = SteadyClock::now();
+        auto wake = SteadyClock::time_point::max();
+        std::vector<Job> jobs;
+        for (const auto& [key, session] : sessions) {
+            const std::uint64_t generation = session->generation;
+            if (generation == session->recorded) {
+                continue;
+            }
+            const auto delay = postponed.find(key);
+            const auto not_before =
+                delay == postponed.end() ? SteadyClock::time_point{} : delay->second;
+            if (session->committed == generation) {
+                if (now >= not_before) {
+                    jobs.push_back({session, generation, Origin::Commit});
+                } else {
+                    wake = std::min(wake, not_before);
+                }
+                continue;
+            }
+            const auto idle =
+                std::max(session->last_change.load() + options.idle_delay, not_before);
+            if (session->active == 0 && now >= idle) {
+                jobs.push_back({session, generation, Origin::Idle});
+            } else {
+                wake = std::min(wake, std::max(idle, now + std::chrono::milliseconds{20}));
+            }
+        }
+        if (jobs.empty()) {
+            if (wake == SteadyClock::time_point::max()) {
+                // Writes do not wake this thread up, to stay cheap: look for them regularly.
+                wake = now + options.idle_delay;
+            }
+            sessions_changed.wait_until(lock, stop, wake,
+                                        [this, seen] { return commits != seen; });
+            continue;
+        }
+        lock.unlock();
+        for (const auto& job : jobs) {
+            const auto status = Record(*job.session, job.generation, job.origin);
+            // Files that change without the game being involved also deserve a pause.
+            const bool disturbed = status == Status::ChangedDuringCopy &&
+                                   job.session->generation != job.generation;
+            if (status == Status::Success || disturbed) {
+                postponed.erase(job.session->save_key);
+            } else {
+                postponed[job.session->save_key] = SteadyClock::now() + options.first_retry;
+            }
+        }
+        lock.lock();
+    }
+}
+
+void SyncManager::UploadLoop(std::stop_token stop) {
+    // Its own instance: a slow network must not prevent recording new versions.
+    VersionStore upload_store{options.root / "store"};
+    CloudTransfer transfer{upload_store, provider};
+    auto retry_delay = options.first_retry;
+
+    while (!stop.stop_requested()) {
+        std::uint64_t request{};
+        {
+            std::scoped_lock lock{state_mutex};
+            request = upload_requests;
+        }
+        CloudTransfer::UploadResult total;
+        std::size_t pending = 0;
+        std::string damaged_save;
+        for (const auto& save_key : upload_store.ListSaves()) {
+            if (total.cloud == CloudStatus::Success && !stop.stop_requested()) {
+                const auto result = transfer.UploadPending(save_key);
+                total.cloud = result.cloud;
+                total.uploaded += result.uploaded;
+                if (result.local != Status::Success) {
+                    total.local = result.local;
+                    damaged_save = save_key;
+                }
+            }
+            pending += upload_store.ListPending(save_key).size();
+        }
+
+        std::unique_lock lock{state_mutex};
+        state.pending = pending;
+        state.cloud = total.cloud;
+        if (total.uploaded != 0) {
+            state.last_upload = SystemClock::now();
+        }
+        if (total.local != Status::Success) {
+            state.local = total.local;
+            state.local_save_key = damaged_save;
+        }
+        uploads_done = request;
+        uploads_changed.notify_all();
+        const auto new_request = [this, request] { return upload_requests != request; };
+        if (total.cloud == CloudStatus::Success) {
+            retry_delay = options.first_retry;
+            uploads_changed.wait(lock, stop, new_request);
+        } else {
+            // A new version is worth an early attempt, except when the user has to act first.
+            const auto delay = total.cloud == CloudStatus::Rejected ? options.last_retry
+                                                                    : retry_delay;
+            uploads_changed.wait_for(lock, stop, delay, new_request);
+            retry_delay = std::min(retry_delay * 2, options.last_retry);
+        }
+    }
+}
+
+LaunchPlan SyncManager::PrepareLaunch(std::string_view save_key,
+                                      const std::filesystem::path& directory) {
+    std::scoped_lock lock{store_mutex};
+    LaunchPlan plan;
+    if (std::ranges::contains(unrecovered, save_key)) {
+        plan.action = LaunchAction::LocalError;
+        plan.error = Status::Interrupted;
+        return plan;
+    }
+
+    // Changes made while nobody was watching: a crash, an import, another program.
+    Hash local;
+    const auto status =
+        TakeSnapshot(store, directory, MakeRequest(save_key, Origin::Untracked), &local);
+    if (status == Status::Success) {
+        WakeUploads(1);
+    } else if (status != Status::Unchanged && status != Status::EmptySave) {
+        plan.action = LaunchAction::LocalError;
+        plan.error = status;
+        return plan;
+    }
+
+    CloudTransfer::RemoteState remote;
+    if (CloudTransfer{store, provider}.FetchHistory(save_key, &remote) != CloudStatus::Success) {
+        plan.action = LaunchAction::CloudUnavailable;
+        return plan;
+    }
+    const auto load = [this, save_key](const Hash& id) { return store.LoadVersion(save_key, id); };
+    if (status == Status::EmptySave) {
+        // Versions that were never sent count too.
+        for (const auto& head : store.ListHeads(save_key)) {
+            const bool known = std::ranges::any_of(remote.heads, [&](const Hash& other) {
+                const auto relation = Compare(head, other, load);
+                return relation == Relation::Same || relation == Relation::RemoteNewer;
+            });
+            if (!known) {
+                std::erase_if(remote.heads, [&](const Hash& other) {
+                    return Compare(head, other, load) == Relation::LocalNewer;
+                });
+                remote.heads.push_back(head);
+            }
+        }
+        plan.versions = std::move(remote.heads);
+        plan.action = plan.versions.empty()       ? LaunchAction::Play
+                      : plan.versions.size() == 1 ? LaunchAction::OfferRestore
+                                                  : LaunchAction::Conflict;
+        return plan;
+    }
+
+    // Remote versions the local one does not already contain.
+    std::erase_if(remote.heads, [&](const Hash& other) {
+        const auto relation = Compare(local, other, load);
+        return relation == Relation::Same || relation == Relation::LocalNewer;
+    });
+    if (remote.heads.empty()) {
+        plan.action = LaunchAction::Play;
+        return plan;
+    }
+    if (remote.heads.size() == 1 &&
+        Compare(local, remote.heads.front(), load) == Relation::RemoteNewer) {
+        plan.action = LaunchAction::Update;
+        plan.versions = std::move(remote.heads);
+        return plan;
+    }
+    plan.action = LaunchAction::Conflict;
+    plan.versions = std::move(remote.heads);
+    if (std::ranges::none_of(plan.versions, [&](const Hash& other) {
+            return Compare(local, other, load) == Relation::RemoteNewer;
+        })) {
+        plan.versions.push_back(local);
+        plan.local = local;
+    }
+    return plan;
+}
+
+SyncManager::ApplyResult SyncManager::Update(std::string_view save_key,
+                                             const std::filesystem::path& directory,
+                                             const Hash& version) {
+    {
+        std::scoped_lock lock{sessions_mutex};
+        if (sessions.contains(save_key)) {
+            // The game is running: its save must not change under it.
+            return {.local = Status::Interrupted};
+        }
+    }
+    std::scoped_lock lock{store_mutex};
+    if (store.VerifyVersion(save_key, version) != Status::Success) {
+        const auto result = CloudTransfer{store, provider}.Download(save_key, version);
+        if (result.cloud != CloudStatus::Success || result.local != Status::Success) {
+            return {.cloud = result.cloud, .local = result.local};
+        }
+    }
+    const auto request = MakeRequest(save_key, Origin::Safety);
+    std::optional<Hash> safety;
+    const auto status = restorer.Restore({.save_key = request.save_key,
+                                          .version = version,
+                                          .save_directory = directory,
+                                          .device = request.device,
+                                          .created = request.created},
+                                         &safety);
+    WakeUploads(0);
+    return {.local = status};
+}
+
+SyncManager::ApplyResult SyncManager::Choose(std::string_view save_key,
+                                             const std::filesystem::path& directory,
+                                             const Hash& chosen, std::vector<Hash> replaced) {
+    Hash derived;
+    {
+        std::scoped_lock lock{store_mutex};
+        if (store.VerifyVersion(save_key, chosen) != Status::Success) {
+            const auto result = CloudTransfer{store, provider}.Download(save_key, chosen);
+            if (result.cloud != CloudStatus::Success || result.local != Status::Success) {
+                return {.cloud = result.cloud, .local = result.local};
+            }
+        }
+        // What is on the disk is replaced too. Leaving it out would look like a conflict.
+        Hash current;
+        const auto snapshot =
+            TakeSnapshot(store, directory, MakeRequest(save_key, Origin::Safety), &current);
+        if (snapshot == Status::Success || snapshot == Status::Unchanged) {
+            if (!std::ranges::contains(replaced, current)) {
+                replaced.push_back(current);
+            }
+        } else if (snapshot != Status::EmptySave) {
+            return {.local = snapshot};
+        }
+        const bool merge = replaced.size() > 1;
+        const auto status = DeriveVersion(
+            store, MakeRequest(save_key, merge ? Origin::Merge : Origin::Restore), chosen,
+            std::move(replaced), &derived);
+        if (status != Status::Success) {
+            return {.local = status};
+        }
+    }
+    return Update(save_key, directory, derived);
+}
+
+SyncState SyncManager::GetState() const {
+    std::scoped_lock lock{state_mutex};
+    return state;
+}
+
+void SyncManager::RetryUploads() {
+    WakeUploads(0);
+}
+
+bool SyncManager::WaitForUploads(std::chrono::milliseconds timeout) {
+    std::unique_lock lock{state_mutex};
+    return uploads_changed.wait_for(lock, timeout, [this] {
+        return uploads_done == upload_requests && state.pending == 0;
+    });
+}
+
+} // namespace CloudSync

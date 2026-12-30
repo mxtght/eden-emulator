@@ -23,6 +23,7 @@ enum class CloudStatus {
 ///
 /// Objects are immutable and there is deliberately no way to delete or replace one: no bug here can
 /// destroy remote versions.
+/// Implementations must be thread safe and give up after a reasonable time.
 class CloudProvider {
 public:
     virtual ~CloudProvider() = default;

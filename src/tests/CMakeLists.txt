@@ -8,6 +8,7 @@ add_executable(tests
     cloud_sync/cloud_transfer.cpp
     cloud_sync/fake_cloud.h
     cloud_sync/restorer.cpp
+    cloud_sync/sync_manager.cpp
     cloud_sync/temporary_save.h
     cloud_sync/version.cpp
     cloud_sync/version_store.cpp

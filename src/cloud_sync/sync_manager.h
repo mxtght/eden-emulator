@@ -1,0 +1,218 @@
+// SPDX-FileCopyrightText: Copyright 2026 Eden Emulator Project
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#pragma once
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+#include "cloud_sync/cloud_provider.h"
+#include "cloud_sync/cloud_transfer.h"
+#include "cloud_sync/restorer.h"
+#include "cloud_sync/snapshot.h"
+#include "cloud_sync/version_store.h"
+
+namespace CloudSync {
+
+/// Follows the writes of a running game to one save. Cheap enough to be called for each of them.
+class SaveSession {
+public:
+    SaveSession(std::string save_key_, std::filesystem::path directory_)
+        : save_key{std::move(save_key_)}, directory{std::move(directory_)} {}
+
+    /// Must surround every change to the save directory.
+    class Modification {
+    public:
+        explicit Modification(SaveSession* session_) : session{session_} {
+            if (session) {
+                ++session->active;
+                ++session->generation;
+            }
+        }
+        ~Modification() {
+            if (session) {
+                session->last_change = std::chrono::steady_clock::now();
+                ++session->generation;
+                --session->active;
+            }
+        }
+        Modification(const Modification&) = delete;
+        Modification& operator=(const Modification&) = delete;
+
+    private:
+        SaveSession* session;
+    };
+
+private:
+    friend class SyncManager;
+
+    [[nodiscard]] bool IsStill(std::uint64_t expected) const {
+        return active == 0 && generation == expected;
+    }
+
+    const std::string save_key;
+    const std::filesystem::path directory;
+    /// Changes under way.
+    std::atomic<std::uint32_t> active{};
+    /// Increases before and after each change.
+    std::atomic<std::uint64_t> generation{};
+    std::atomic<std::chrono::steady_clock::time_point> last_change{};
+
+    // Below, protected by SyncManager::sessions_mutex.
+    std::uint64_t recorded{};
+    std::optional<std::uint64_t> committed;
+    int missed_commits{};
+};
+
+struct SyncState {
+    /// Versions that only exist on this computer.
+    std::size_t pending{};
+    std::optional<std::chrono::system_clock::time_point> last_upload;
+    CloudStatus cloud{CloudStatus::Success};
+    /// Last trouble while recording or reading a version, and the save it happened to.
+    Status local{Status::Success};
+    std::string local_save_key;
+    /// Longest time a game had to wait for a snapshot.
+    std::chrono::microseconds longest_wait{};
+};
+
+enum class LaunchAction {
+    /// The save can be used as is.
+    Play,
+    /// The cloud has a newer version, which can replace the local one.
+    Update,
+    /// There is no local progress but the cloud has some: the user is offered to get it back.
+    OfferRestore,
+    /// Several versions compete: the user has to choose.
+    Conflict,
+    /// The cloud could not be reached. Playing is possible, and may lead to a conflict later.
+    CloudUnavailable,
+    /// The save could not be recorded, see LaunchPlan::error.
+    LocalError,
+};
+
+struct LaunchPlan {
+    LaunchAction action{};
+    /// Update, OfferRestore: the only entry is the version to use. Conflict: the choices.
+    std::vector<Hash> versions;
+    /// Conflict: the entry of versions found on this computer.
+    std::optional<Hash> local;
+    Status error{Status::Success};
+};
+
+struct SyncOptions {
+    /// Store and work directory. On the same volume as the saves, outside of them.
+    std::filesystem::path root;
+    std::string device;
+    /// A game that stops writing for this long without committing is recorded anyway.
+    std::chrono::milliseconds idle_delay{5000};
+    std::chrono::milliseconds first_retry{5000};
+    std::chrono::milliseconds last_retry{300000};
+    /// Commits in a row the background may miss before the game waits for its snapshot.
+    int max_missed_commits{3};
+};
+
+/// Records and uploads saves in the background. Only one may exist per root directory.
+class SyncManager {
+public:
+    /// The provider must be thread safe and outlive the manager.
+    SyncManager(SyncOptions options, CloudProvider& provider);
+    /// Records what is left. Does not wait for uploads: they resume next time.
+    ~SyncManager();
+
+    SyncManager(const SyncManager&) = delete;
+    SyncManager& operator=(const SyncManager&) = delete;
+
+    /// Saves whose interrupted replacement could not be finished. They must not be used.
+    [[nodiscard]] const std::vector<std::string>& UnrecoveredSaves() const {
+        return unrecovered;
+    }
+
+    // While a game runs
+
+    [[nodiscard]] std::shared_ptr<SaveSession> OpenSave(std::string_view save_key,
+                                                        const std::filesystem::path& directory);
+
+    /// The game says that its save is consistent. Its open files must have been flushed before.
+    void Commit(SaveSession& session);
+
+    /// The game is gone: records every save it changed. Returns the first failure.
+    [[nodiscard]] Status CloseSaves();
+
+    // Before a game starts. These may take as long as the network does.
+
+    [[nodiscard]] LaunchPlan PrepareLaunch(std::string_view save_key,
+                                           const std::filesystem::path& directory);
+
+    struct ApplyResult {
+        CloudStatus cloud{CloudStatus::Success};
+        Status local{Status::Success};
+    };
+
+    /// Puts a newer version in place, downloading it if needed.
+    [[nodiscard]] ApplyResult Update(std::string_view save_key,
+                                     const std::filesystem::path& directory, const Hash& version);
+
+    /// Settles a conflict, or goes back to an older version. The versions in replaced and the
+    /// current save stay available, but are seen as older from now on.
+    [[nodiscard]] ApplyResult Choose(std::string_view save_key,
+                                     const std::filesystem::path& directory, const Hash& chosen,
+                                     std::vector<Hash> replaced);
+
+    [[nodiscard]] SyncState GetState() const;
+
+    /// Tries again now, for instance after new credentials were entered.
+    void RetryUploads();
+
+    /// Waits until everything is in the cloud. Returns false after the timeout.
+    [[nodiscard]] bool WaitForUploads(std::chrono::milliseconds timeout);
+
+private:
+    void SnapshotLoop(std::stop_token stop);
+    void UploadLoop(std::stop_token stop);
+    /// Records a session if nothing changes meanwhile. sessions_mutex must not be held.
+    Status Record(SaveSession& session, std::uint64_t generation, Origin origin);
+    void ReportLocal(Status status, std::string_view save_key);
+    void WakeUploads(std::size_t new_versions);
+    [[nodiscard]] SnapshotRequest MakeRequest(std::string_view save_key, Origin origin) const;
+
+    const SyncOptions options;
+    CloudProvider& provider;
+
+    /// Protects store and restorer.
+    std::mutex store_mutex;
+    VersionStore store;
+    Restorer restorer;
+    std::vector<std::string> unrecovered;
+
+    std::mutex sessions_mutex;
+    std::condition_variable_any sessions_changed;
+    /// Increases to wake the snapshot thread up.
+    std::uint64_t commits{};
+    std::map<std::string, std::shared_ptr<SaveSession>, std::less<>> sessions;
+
+    mutable std::mutex state_mutex;
+    std::condition_variable_any uploads_changed;
+    SyncState state;
+    /// Increases whenever there may be something to upload.
+    std::uint64_t upload_requests{1};
+    std::uint64_t uploads_done{};
+
+    // Last, so that they stop before everything they use goes away.
+    std::jthread snapshot_thread;
+    std::jthread upload_thread;
+};
+
+} // namespace CloudSync

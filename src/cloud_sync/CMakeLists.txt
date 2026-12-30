@@ -12,6 +12,8 @@ add_library(cloud_sync STATIC
     snapshot.cpp
     snapshot.h
     status.h
+    sync_manager.cpp
+    sync_manager.h
     version.cpp
     version.h
     version_store.cpp
@@ -19,4 +21,4 @@ add_library(cloud_sync STATIC
 )
 
 create_target_directory_groups(cloud_sync)
-target_link_libraries(cloud_sync PRIVATE OpenSSL::Crypto)
+target_link_libraries(cloud_sync PRIVATE OpenSSL::Crypto PUBLIC Threads::Threads)

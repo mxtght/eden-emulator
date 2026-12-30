@@ -28,6 +28,10 @@ CloudTransfer::CloudTransfer(VersionStore& store_, CloudProvider& provider_)
 
 CloudTransfer::UploadResult CloudTransfer::UploadPending(std::string_view save_key) {
     UploadResult result;
+    const auto pending = store.ListPending(save_key);
+    if (pending.empty()) {
+        return result;
+    }
     std::unordered_set<Hash> remote_blobs;
     for (const auto& id : store.ListVersions(save_key)) {
         if (store.HasReceipt(save_key, id)) {
@@ -38,7 +42,7 @@ CloudTransfer::UploadResult CloudTransfer::UploadPending(std::string_view save_k
             }
         }
     }
-    for (const auto& id : store.ListPending(save_key)) {
+    for (const auto& id : pending) {
         const auto version = store.LoadVersion(save_key, id);
         if (!version) {
             result.local = Status::Corrupted;

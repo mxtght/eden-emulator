@@ -361,3 +361,52 @@ TEST_CASE("CloudSync: decisions before a game starts", "[cloud_sync][cloud_perte
         REQUIRE(second.Read("a.bin") == "unsent");
     }
 }
+
+TEST_CASE("CloudSync: the user sees every version and can get any of them",
+          "[cloud_sync][cloud_restauration]") {
+    TemporarySave save;
+    FakeCloud cloud;
+    SyncManager manager{Options(save), cloud, cloud};
+    const auto session = manager.OpenSave(SaveKey, save.Save());
+    for (const auto* text : {"one", "two and more"}) {
+        PlayWrite(save, *session, "a.bin", text);
+        manager.Commit(*session);
+        REQUIRE(manager.WaitForUploads(Timeout));
+        REQUIRE(Eventually([&] { return manager.GetState().last_delay.has_value(); }));
+    }
+    REQUIRE(manager.CloseSaves() == Status::Success);
+    REQUIRE(manager.WaitForUploads(Timeout));
+
+    // Another computer, which has never seen this save.
+    TemporarySave other;
+    SyncManager second{Options(other), cloud, cloud};
+    std::vector<std::string> keys;
+    REQUIRE(second.ListSaves(&keys) == CloudStatus::Success);
+    REQUIRE(keys == std::vector<std::string>{std::string{SaveKey}});
+    std::vector<VersionInfo> versions;
+    REQUIRE(second.GetHistory(SaveKey, &versions) == CloudStatus::Success);
+    REQUIRE(versions.size() == 2);
+    // Most recent first, even within the same second.
+    REQUIRE(versions[0].latest);
+    REQUIRE_FALSE(versions[1].latest);
+    REQUIRE(versions[0].size == 12);
+    for (const auto& version : versions) {
+        REQUIRE(version.in_cloud);
+        REQUIRE_FALSE(version.on_this_computer);
+        REQUIRE_FALSE(version.current);
+        const auto directory = other.root / "copy" / version.id;
+        const auto result = second.Export(SaveKey, version.id, directory);
+        REQUIRE(result.cloud == CloudStatus::Success);
+        REQUIRE(result.local == Status::Success);
+        REQUIRE(TemporarySave::ReadFrom(directory / "a.bin").size() == version.size);
+        // Never over something else.
+        REQUIRE(second.Export(SaveKey, version.id, directory).local == Status::IoError);
+    }
+
+    SetFailure(cloud, true);
+    REQUIRE(manager.GetHistory(SaveKey, &versions) == CloudStatus::Unavailable);
+    REQUIRE(versions.size() == 2);
+    REQUIRE(std::ranges::count_if(versions, &VersionInfo::current) == 1);
+    REQUIRE(manager.ListSaves(&keys) == CloudStatus::Unavailable);
+    REQUIRE(keys.size() == 1);
+}

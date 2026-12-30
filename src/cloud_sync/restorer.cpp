@@ -44,7 +44,7 @@ bool Remove(const fs::path& path) {
 Restorer::Restorer(VersionStore& store_, fs::path work_root_)
     : store{store_}, work_root{std::move(work_root_)} {}
 
-Status Restorer::Prepare(const Version& version, const fs::path& directory) {
+Status Restorer::Export(const Version& version, const fs::path& directory) {
     std::error_code ec;
     fs::create_directories(directory, ec);
     for (const auto& path : version.contents.directories) {
@@ -107,7 +107,7 @@ Status Restorer::Restore(const RestoreRequest& request) {
     if (!Remove(paths.prepared) || !Remove(paths.replaced)) {
         return Status::IoError;
     }
-    if (const auto status = Prepare(*version, paths.prepared); status != Status::Success) {
+    if (const auto status = Export(*version, paths.prepared); status != Status::Success) {
         static_cast<void>(Remove(work));
         return status;
     }

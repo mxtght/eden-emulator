@@ -11,10 +11,14 @@
 
 #include <winsock2.h>
 
+#include <windows.h>
+
 #include <catch2/catch_test_macros.hpp>
 
+#include "cloud_sync/file_util.h"
 #include "cloud_sync/http.h"
 #include "cloud_sync/platform.h"
+#include "tests/cloud_sync/temporary_save.h"
 
 using namespace CloudSync;
 using namespace std::chrono_literals;
@@ -173,6 +177,39 @@ TEST_CASE("CloudSync: the browser comes back after signing in", "[cloud_sync]") 
     stop.request_stop();
     REQUIRE(stopped.wait_for(5s) == std::future_status::ready);
     REQUIRE_FALSE(stopped.get());
+}
+
+TEST_CASE("CloudSync: a scanner reading the lock is not another emulator", "[cloud_sync]") {
+    CloudSync::Test::TemporarySave computer;
+    const auto path = computer.root / "lock";
+    { REQUIRE(AcquireFileLock(path)); }
+    const HANDLE scanner =
+        CreateFileW(path.c_str(), GENERIC_READ,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_ALWAYS,
+                    FILE_ATTRIBUTE_NORMAL, nullptr);
+    REQUIRE(scanner != INVALID_HANDLE_VALUE);
+    auto lock = AcquireFileLock(path);
+    CHECK(lock);
+    CHECK_FALSE(AcquireFileLock(path));
+    lock.reset();
+    CHECK(AcquireFileLock(path));
+    CloseHandle(scanner);
+}
+
+TEST_CASE("CloudSync: a scanner holding a file only delays its replacement", "[cloud_sync]") {
+    CloudSync::Test::TemporarySave computer;
+    const auto path = computer.root / "file";
+    REQUIRE(WriteFileAtomic(path, "old") == Status::Success);
+    // Without FILE_SHARE_DELETE, the file cannot be replaced.
+    const HANDLE scanner = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                       OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    REQUIRE(scanner != INVALID_HANDLE_VALUE);
+    std::jthread release{[scanner] {
+        std::this_thread::sleep_for(100ms);
+        CloseHandle(scanner);
+    }};
+    REQUIRE(WriteFileAtomic(path, "new") == Status::Success);
+    REQUIRE(CloudSync::Test::TemporarySave::ReadFrom(path) == "new");
 }
 
 TEST_CASE("CloudSync: credentials are unreadable on the disk", "[cloud_sync]") {

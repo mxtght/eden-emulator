@@ -3,6 +3,9 @@
 
 #pragma once
 
+#include <functional>
+#include <set>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -15,6 +18,7 @@ namespace CloudSync {
 ///
 ///   blobs/<hash>                 file contents
 ///   saves/<save key>/<hash>      serialized versions
+///   keys/<save key>              tells which saves exist: encrypted directories have no readable name
 ///
 /// There is no separate upload queue to keep in sync: versions without a receipt are the queue.
 class CloudTransfer {
@@ -32,9 +36,13 @@ public:
     /// Uploads every pending version of a save, oldest first.
     [[nodiscard]] UploadResult UploadPending(std::string_view save_key);
 
+    [[nodiscard]] CloudStatus ListSaves(std::vector<std::string>* out_keys);
+
     struct RemoteState {
         /// Remote versions no other remote version descends from.
         std::vector<Hash> heads;
+        /// Every readable remote version.
+        std::vector<Hash> versions;
         /// Some remote versions are damaged. The others are still usable.
         bool damaged{};
     };
@@ -53,6 +61,8 @@ public:
 private:
     VersionStore& store;
     CloudProvider& provider;
+    /// Saves whose key is known to be in the cloud.
+    std::set<std::string, std::less<>> announced;
 };
 
 } // namespace CloudSync

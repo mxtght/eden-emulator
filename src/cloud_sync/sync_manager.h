@@ -73,6 +73,7 @@ private:
     // Below, protected by SyncManager::sessions_mutex.
     std::uint64_t recorded{};
     std::optional<std::uint64_t> committed;
+    std::chrono::steady_clock::time_point committed_at{};
     int missed_commits{};
 };
 
@@ -86,6 +87,8 @@ struct SyncState {
     std::string local_save_key;
     /// Longest time a game had to wait for a snapshot.
     std::chrono::microseconds longest_wait{};
+    /// Time between the last commit and the moment the cloud had everything.
+    std::optional<std::chrono::milliseconds> last_delay;
 };
 
 enum class LaunchAction {
@@ -111,6 +114,22 @@ struct LaunchPlan {
     /// unless one of them already contains it.
     std::optional<Hash> local;
     Status error{Status::Success};
+};
+
+/// What the user is shown about a version.
+struct VersionInfo {
+    Hash id;
+    std::int64_t created{};
+    std::string device;
+    Origin origin{};
+    std::uint64_t size{};
+    bool in_cloud{};
+    /// Usable without the cloud.
+    bool on_this_computer{};
+    /// The one the save directory was last known to hold.
+    bool current{};
+    /// No other version replaces it.
+    bool latest{};
 };
 
 struct SyncOptions {
@@ -180,6 +199,17 @@ public:
                                      const std::filesystem::path& directory, const Hash& chosen,
                                      std::vector<Hash> replaced);
 
+    /// Every save known here or in the cloud. The local ones are listed whatever the result is.
+    [[nodiscard]] CloudStatus ListSaves(std::vector<std::string>* out_keys);
+
+    /// Every version of a save, most recent first. The local ones are listed whatever the result is.
+    [[nodiscard]] CloudStatus GetHistory(std::string_view save_key,
+                                         std::vector<VersionInfo>* out_versions);
+
+    /// Writes a copy of a version for the user, in a directory that must be missing or empty.
+    [[nodiscard]] ApplyResult Export(std::string_view save_key, const Hash& version,
+                                     const std::filesystem::path& directory);
+
     [[nodiscard]] SyncState GetState() const;
 
     /// Tries again now, for instance after new credentials were entered.
@@ -194,7 +224,8 @@ private:
     /// Records a session if nothing changes meanwhile. sessions_mutex must not be held.
     Status Record(SaveSession& session, std::uint64_t generation, Origin origin);
     void ReportLocal(Status status, std::string_view save_key);
-    void WakeUploads(std::size_t new_versions);
+    void WakeUploads(std::size_t new_versions,
+                     std::chrono::steady_clock::time_point since = std::chrono::steady_clock::now());
     [[nodiscard]] SnapshotRequest MakeRequest(std::string_view save_key, Origin origin) const;
 
     const SyncOptions options;
@@ -219,6 +250,8 @@ private:
     /// Increases whenever there may be something to upload.
     std::uint64_t upload_requests{1};
     std::uint64_t uploads_done{};
+    /// When the oldest progress that is not in the cloud was committed.
+    std::optional<std::chrono::steady_clock::time_point> pending_since;
 
     // Last, so that they stop before everything they use goes away.
     std::jthread snapshot_thread;

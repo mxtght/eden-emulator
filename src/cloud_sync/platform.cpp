@@ -186,9 +186,20 @@ std::optional<std::string> UnprotectForUser(std::string_view data) {
 }
 
 std::unique_ptr<FileLock> AcquireFileLock(const std::filesystem::path& path) {
-    const HANDLE handle = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
-                                      FILE_ATTRIBUTE_NORMAL | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
-    return handle == INVALID_HANDLE_VALUE ? nullptr : std::make_unique<WindowsFileLock>(handle);
+    // The file itself stays open to others: an antivirus reading it is not another emulator.
+    const HANDLE handle = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE,
+                                      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                      nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        return nullptr;
+    }
+    auto lock = std::make_unique<WindowsFileLock>(handle);
+    OVERLAPPED position{};
+    if (!LockFileEx(handle, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0,
+                    &position)) {
+        return nullptr;
+    }
+    return lock;
 }
 
 std::unique_ptr<LoginListener> CreateLoginListener() {

@@ -32,6 +32,14 @@ CloudTransfer::UploadResult CloudTransfer::UploadPending(std::string_view save_k
     if (pending.empty()) {
         return result;
     }
+    if (!announced.contains(save_key)) {
+        // Before the first version: one that nobody can find would be lost with this computer.
+        result.cloud = provider.Put(std::format("keys/{}", save_key), save_key);
+        if (result.cloud != CloudStatus::Success) {
+            return result;
+        }
+        announced.emplace(save_key);
+    }
     std::unordered_set<Hash> remote_blobs;
     for (const auto& id : store.ListVersions(save_key)) {
         if (store.HasReceipt(save_key, id)) {
@@ -82,6 +90,16 @@ CloudTransfer::UploadResult CloudTransfer::UploadPending(std::string_view save_k
     return result;
 }
 
+CloudStatus CloudTransfer::ListSaves(std::vector<std::string>* out_keys) {
+    std::vector<std::string> names;
+    if (const auto status = provider.List("keys", &names); status != CloudStatus::Success) {
+        return status;
+    }
+    std::erase_if(names, [](const std::string& name) { return !IsSaveKey(name); });
+    *out_keys = std::move(names);
+    return CloudStatus::Success;
+}
+
 CloudStatus CloudTransfer::FetchHistory(std::string_view save_key, RemoteState* out_state) {
     std::vector<std::string> names;
     if (const auto status = provider.List(std::format("saves/{}", save_key), &names); status != CloudStatus::Success) {
@@ -113,6 +131,7 @@ CloudStatus CloudTransfer::FetchHistory(std::string_view save_key, RemoteState* 
             continue;
         }
         state.heads.push_back(id);
+        state.versions.push_back(id);
         replaced.insert(version->parents.begin(), version->parents.end());
     }
     std::erase_if(state.heads, [&replaced](const Hash& id) { return replaced.contains(id); });

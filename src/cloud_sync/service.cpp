@@ -284,6 +284,11 @@ std::optional<Connection> Service::GetConnection() const {
     return shown;
 }
 
+std::string Service::GetDevice() const {
+    std::scoped_lock lock{mutex};
+    return device;
+}
+
 void Service::CancelQuestions() {
     std::scoped_lock lock{mutex};
     if (running) {
@@ -371,6 +376,18 @@ CloudStatus Service::PublishProfile(std::string_view local_profile, std::string_
     }
     return LinkProfile(local_profile, local_profile) == Status::Success ? CloudStatus::Success
                                                                         : CloudStatus::Rejected;
+}
+
+void Service::ReportUnlinkedProfile(std::string_view local_profile) {
+    std::scoped_lock lock{mutex};
+    if (!std::ranges::contains(unlinked, local_profile)) {
+        unlinked.emplace_back(local_profile);
+    }
+}
+
+std::vector<std::string> Service::TakeUnlinkedProfiles() {
+    std::scoped_lock lock{mutex};
+    return std::exchange(unlinked, {});
 }
 
 std::optional<std::string> Service::GetSaveKey(const SaveId& id) const {

@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <algorithm>
+#include <functional>
+#include <set>
+#include <system_error>
 #include <utility>
 
 #include "cloud_sync/sync_manager.h"
@@ -46,9 +49,12 @@ void SyncManager::ReportLocal(Status status, std::string_view save_key) {
     }
 }
 
-void SyncManager::WakeUploads(std::size_t new_versions) {
+void SyncManager::WakeUploads(std::size_t new_versions, SteadyClock::time_point since) {
     {
         std::scoped_lock lock{state_mutex};
+        if (new_versions != 0 && !pending_since) {
+            pending_since = since;
+        }
         state.pending += new_versions;
         ++upload_requests;
     }
@@ -88,16 +94,18 @@ Status SyncManager::Record(SaveSession& session, std::uint64_t generation, Origi
     const bool recorded = status == Status::Success || status == Status::Unchanged ||
                           status == Status::EmptySave;
     ReportLocal(recorded ? Status::Success : status, session.save_key);
+    auto since = SteadyClock::now();
     if (recorded) {
         std::scoped_lock lock{sessions_mutex};
         session.recorded = std::max(session.recorded, generation);
         session.missed_commits = 0;
         if (session.committed && *session.committed <= generation) {
+            since = session.committed_at;
             session.committed.reset();
         }
     }
     if (status == Status::Success) {
-        WakeUploads(1);
+        WakeUploads(1, since);
     }
     return recorded ? Status::Success : status;
 }
@@ -114,6 +122,9 @@ void SyncManager::Commit(SaveSession& session) {
         if (session.committed && *session.committed != generation) {
             // The game wrote again before the previous commit could be recorded.
             wait = ++session.missed_commits >= options.max_missed_commits;
+        }
+        if (session.committed != generation) {
+            session.committed_at = start;
         }
         session.committed = generation;
         ++commits;
@@ -249,6 +260,11 @@ void SyncManager::UploadLoop(std::stop_token stop) {
         state.cloud = total.cloud;
         if (total.uploaded != 0) {
             state.last_upload = SystemClock::now();
+        }
+        if (pending == 0 && upload_requests == request && pending_since) {
+            state.last_delay = std::chrono::duration_cast<std::chrono::milliseconds>(
+                SteadyClock::now() - *pending_since);
+            pending_since.reset();
         }
         if (total.local != Status::Success) {
             state.local = total.local;
@@ -413,6 +429,87 @@ SyncManager::ApplyResult SyncManager::Choose(std::string_view save_key,
         }
     }
     return Update(save_key, directory, derived);
+}
+
+CloudStatus SyncManager::ListSaves(std::vector<std::string>* out_keys) {
+    std::vector<std::string> remote;
+    std::scoped_lock lock{store_mutex};
+    const auto result = CloudTransfer{store, questions}.ListSaves(&remote);
+    std::set<std::string> keys{remote.begin(), remote.end()};
+    keys.insert_range(store.ListSaves());
+    out_keys->assign(keys.begin(), keys.end());
+    return result;
+}
+
+CloudStatus SyncManager::GetHistory(std::string_view save_key,
+                                    std::vector<VersionInfo>* out_versions) {
+    std::scoped_lock lock{store_mutex};
+    CloudTransfer::RemoteState remote;
+    const auto result = CloudTransfer{store, questions}.FetchHistory(save_key, &remote);
+    const auto local = store.ListVersions(save_key);
+    const std::set<Hash> complete{local.begin(), local.end()};
+    std::set<Hash> all{complete};
+    all.insert(remote.versions.begin(), remote.versions.end());
+    std::optional<Hash> head;
+    static_cast<void>(store.GetHead(save_key, &head));
+
+    out_versions->clear();
+    std::set<Hash> replaced;
+    for (const auto& id : all) {
+        const auto version = store.LoadVersion(save_key, id);
+        if (!version) {
+            continue;
+        }
+        VersionInfo info{.id = id,
+                         .created = version->created,
+                         .device = version->device,
+                         .origin = version->origin,
+                         .in_cloud = std::ranges::contains(remote.versions, id) ||
+                                     store.HasReceipt(save_key, id),
+                         .on_this_computer = complete.contains(id),
+                         .current = head == id};
+        for (const auto& file : version->contents.files) {
+            info.size += file.digest.size;
+        }
+        replaced.insert(version->parents.begin(), version->parents.end());
+        out_versions->push_back(std::move(info));
+    }
+    for (auto& info : *out_versions) {
+        info.latest = !replaced.contains(info.id);
+    }
+    // Clocks only decide how versions are presented, and never put one before what it replaces.
+    std::ranges::stable_sort(*out_versions, std::ranges::greater{}, &VersionInfo::created);
+    for (std::size_t i = 0; i < out_versions->size(); ++i) {
+        const auto newer = std::find_if(
+            out_versions->begin() + static_cast<std::ptrdiff_t>(i) + 1, out_versions->end(),
+            [&](const VersionInfo& other) {
+                const auto version = store.LoadVersion(save_key, other.id);
+                return version && std::ranges::contains(version->parents, (*out_versions)[i].id);
+            });
+        if (newer != out_versions->end()) {
+            const auto first = out_versions->begin() + static_cast<std::ptrdiff_t>(i);
+            std::rotate(first, newer, newer + 1);
+            --i;
+        }
+    }
+    return result;
+}
+
+SyncManager::ApplyResult SyncManager::Export(std::string_view save_key, const Hash& version,
+                                             const std::filesystem::path& directory) {
+    std::error_code ec;
+    if (std::filesystem::exists(directory, ec) && !std::filesystem::is_empty(directory, ec)) {
+        return {.local = Status::IoError};
+    }
+    std::scoped_lock lock{store_mutex};
+    if (store.VerifyVersion(save_key, version) != Status::Success) {
+        const auto result = CloudTransfer{store, questions}.Download(save_key, version);
+        if (result.cloud != CloudStatus::Success || result.local != Status::Success) {
+            return {.cloud = result.cloud, .local = result.local};
+        }
+    }
+    const auto loaded = store.LoadVersion(save_key, version);
+    return {.local = loaded ? restorer.Export(*loaded, directory) : Status::Corrupted};
 }
 
 SyncState SyncManager::GetState() const {

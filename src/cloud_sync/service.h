@@ -92,6 +92,9 @@ public:
     /// Without the secrets.
     [[nodiscard]] std::optional<Connection> GetConnection() const;
 
+    /// How this computer signs its versions.
+    [[nodiscard]] std::string GetDevice() const;
+
     /// Aborts what the user is waiting for, such as SyncManager::PrepareLaunch.
     void CancelQuestions();
     /// Must be called before asking anything after CancelQuestions.
@@ -105,6 +108,11 @@ public:
                                      std::string_view cloud_profile);
     /// Makes a local profile available to other computers, and links it.
     [[nodiscard]] CloudStatus PublishProfile(std::string_view local_profile, std::string_view name);
+
+    /// A game used a profile that is not linked: the user has to know that nothing is sent.
+    void ReportUnlinkedProfile(std::string_view local_profile);
+    /// Returns them once.
+    [[nodiscard]] std::vector<std::string> TakeUnlinkedProfiles();
 
     /// Empty when the profile is not linked yet.
     [[nodiscard]] std::optional<std::string> GetSaveKey(const SaveId& id) const;
@@ -133,6 +141,7 @@ private:
     std::string device;
     /// Local to cloud.
     std::map<std::string, std::string, std::less<>> profiles;
+    std::vector<std::string> unlinked;
 };
 
 /// The one used by the emulator. Empty until it is set, and once it is gone.

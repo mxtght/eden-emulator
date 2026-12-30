@@ -261,8 +261,18 @@ Status CopyFileAtomic(const fs::path& source, const fs::path& destination,
 
 bool RenameDurable(const fs::path& from, const fs::path& to) {
 #ifdef _WIN32
-    return MoveFileExW(from.c_str(), to.c_str(),
-                       MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+    // An antivirus or an indexer often holds a file for an instant.
+    for (int attempt = 0;; ++attempt) {
+        if (MoveFileExW(from.c_str(), to.c_str(),
+                        MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            return true;
+        }
+        const auto error = GetLastError();
+        if ((error != ERROR_ACCESS_DENIED && error != ERROR_SHARING_VIOLATION) || attempt == 8) {
+            return false;
+        }
+        Sleep(static_cast<DWORD>(std::min(5 << attempt, 200)));
+    }
 #else
     std::error_code ec;
     fs::rename(from, to, ec);

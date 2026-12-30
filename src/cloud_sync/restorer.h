@@ -40,10 +40,12 @@ public:
     /// Called before each step that changes the disk. Tests return false to simulate a crash.
     std::function<bool(int step)> before_step;
 
+    /// Writes a version to a directory that must be missing or empty, and checks the result.
+    [[nodiscard]] Status Export(const Version& version, const std::filesystem::path& directory);
+
 private:
     /// Success when replacing the directory loses nothing the store does not know.
     [[nodiscard]] Status CheckCurrent(const RestoreRequest& request);
-    [[nodiscard]] Status Prepare(const Version& version, const std::filesystem::path& directory);
     [[nodiscard]] Status RecoverOne(std::string_view save_key,
                                     const std::filesystem::path& work);
 

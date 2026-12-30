@@ -174,6 +174,9 @@ TEST_CASE("CloudSync: from one computer to another", "[cloud_sync][cloud_restaur
     REQUIRE(id->title == Title);
     REQUIRE(id->profile == ProfileB);
     const auto manager = service->GetManager();
+    std::vector<std::string> keys;
+    REQUIRE(manager->ListSaves(&keys) == CloudStatus::Success);
+    REQUIRE(keys == std::vector<std::string>{*key});
     const auto plan = manager->PrepareLaunch(*key, second.Save());
     REQUIRE(plan.action == LaunchAction::OfferRestore);
     REQUIRE(manager->Update(*key, second.Save(), plan.versions.front()).local == Status::Success);

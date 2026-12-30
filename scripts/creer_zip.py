@@ -8,6 +8,7 @@ Résultat : Artefact/versions/ du dossier principal, jamais publié. Outils : MS
 installeraient un Eden sans Cloud Sync), tests compilés mais non livrés, chemins du poste masqués.
 """
 import argparse
+import ctypes
 import hashlib
 import os
 import re
@@ -33,9 +34,17 @@ def git(*arguments):
     return subprocess.run(["git", *arguments], cwd=RACINE, capture_output=True, text=True, encoding="utf-8", check=True).stdout.strip()
 
 
-def options(principal, profil):
+def chemin_court(chemin):
+    """Nom sans espace fourni par Windows : windres ne sait pas lancer un programme dont le chemin en contient."""
+    tampon = ctypes.create_unicode_buffer(1024)
+    if not ctypes.windll.kernel32.GetShortPathNameW(str(chemin), tampon, len(tampon)) or " " in tampon.value:
+        raise Refus(f"{chemin.name} : aucun chemin sans espace. Déplacer le projet dans un dossier sans espace.")
+    return Path(tampon.value).as_posix()
+
+
+def options(principal, msys):
     """Options de .ci/build/configure.sh et targets.sh, pour TARGET=amd64, COMPILER=clang et PGO_TARGET=pgo."""
-    reglages = ["-march=x86-64-v3", "-mtune=generic", "-O3", f'"-fprofile-use={profil.as_posix()}"', "-Wno-backend-plugin",
+    reglages = ["-march=x86-64-v3", "-mtune=generic", "-O3", f'"-fprofile-use={(msys.parent / "eden.profdata").as_posix()}"', "-Wno-backend-plugin",
                 "-Wno-profile-instr-unprofiled", "-Wno-profile-instr-out-of-date"]
     # Du chemin le plus général au plus précis : clang applique la dernière règle qui convient.
     reglages += [f'"-ffile-prefix-map={forme}={nom}"' for dossier, nom in ((Path.home(), "home"), (principal, "eden"), (RACINE, "eden"))
@@ -47,7 +56,8 @@ def options(principal, profil):
             "-DYUZU_USE_BUNDLED_MOLTENVK=ON", "-DYUZU_DISABLE_LLVM=ON", "-DYUZU_STATIC_BUILD=ON", "-DYUZU_USE_BUNDLED_QT=ON",
             "-DYUZU_CMD=ON", "-DYUZU_ROOM_STANDALONE=OFF", "-DBUILD_ID=amd64", "-DNIGHTLY_BUILD=ON",
             "-DYUZU_USE_BUNDLED_SDL3=ON", "-DYUZU_USE_BUNDLED_SDL2=ON", "-DYUZU_USE_BUNDLED_OPENSSL=ON",
-            "-DCMAKE_C_COMPILER=clang", "-DCMAKE_CXX_COMPILER=clang++", "-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld",
+            "-DCMAKE_C_COMPILER=clang", "-DCMAKE_CXX_COMPILER=clang++",
+            f"-DCMAKE_RC_COMPILER={chemin_court(msys / 'ucrt64/bin/windres.exe')}", "-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld",
             f"-DCMAKE_C_FLAGS={drapeaux}", f"-DCMAKE_CXX_FLAGS={drapeaux}", "-DYUZU_TESTS=ON"]
 
 
@@ -73,7 +83,7 @@ def compiler(msys, construction, principal, commit):
     try:
         for fichier, texte in revision.items():
             fichier.write_text(texte + "\n", encoding="utf-8")
-        lancer(msys, ["cmake", "-S", ".", "-B", construction.name, *options(principal, msys.parent / "eden.profdata")])
+        lancer(msys, ["cmake", "-S", ".", "-B", construction.name, *options(principal, msys)])
     finally:
         for fichier in revision:
             fichier.unlink(missing_ok=True)

@@ -11,10 +11,10 @@
 #include <random>
 #include <string>
 #include <string_view>
-#include <system_error>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "cloud_sync/directory_util.h"
 #include "cloud_sync/restorer.h"
 #include "cloud_sync/snapshot.h"
 #include "cloud_sync/version_store.h"
@@ -35,8 +35,7 @@ struct TemporarySave {
 
     ~TemporarySave() {
         SetWriteBudgetForTesting(std::nullopt);
-        std::error_code ec;
-        std::filesystem::remove_all(root, ec);
+        static_cast<void>(RemoveTree(LongPath(root)));
     }
 
     TemporarySave(const TemporarySave&) = delete;

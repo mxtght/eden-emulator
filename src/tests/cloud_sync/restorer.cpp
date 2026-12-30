@@ -243,7 +243,7 @@ TEST_CASE("CloudSync: paths longer than Windows usually allows", "[cloud_sync][c
 
     Contents before;
     REQUIRE(ReadContents(plain(directory), &before) == Status::Success);
-    fs::remove_all(directory);
+    REQUIRE(RemoveTree(directory));
     Restorer restorer{store, plain(root / Utf8ToPath(deep) / "work")};
     REQUIRE(restorer.Restore({.save_key = std::string{SaveKey},
                               .version = id,
@@ -251,7 +251,7 @@ TEST_CASE("CloudSync: paths longer than Windows usually allows", "[cloud_sync][c
     Contents after;
     REQUIRE(ReadContents(plain(directory), &after) == Status::Success);
     REQUIRE(after == before);
-    fs::remove_all(root);
+    REQUIRE(RemoveTree(root));
 }
 
 #ifdef _WIN32

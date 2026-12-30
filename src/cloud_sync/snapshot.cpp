@@ -4,7 +4,9 @@
 #include <algorithm>
 #include <system_error>
 #include <utility>
+#include <vector>
 
+#include "cloud_sync/directory_util.h"
 #include "cloud_sync/snapshot.h"
 
 namespace CloudSync {
@@ -25,33 +27,37 @@ Status ReadContents(const fs::path& given, Contents* out_contents) {
         return ec ? Status::IoError : Status::EmptySave;
     }
     Contents contents;
-    for (fs::recursive_directory_iterator it{directory, ec}, end; !ec && it != end;
-         it.increment(ec)) {
-        auto path = PathToUtf8(it->path().lexically_relative(directory));
-        if (!IsSafeRelativePath(path)) {
-            return Status::UnsafePath;
+    std::vector<fs::path> remaining{directory};
+    while (!remaining.empty()) {
+        const auto entries = ListDirectory(remaining.back());
+        remaining.pop_back();
+        if (!entries) {
+            return Status::IoError;
         }
-        std::error_code type_error;
-        const auto type = it->symlink_status(type_error).type();
-        if (type_error) {
-            // The entry was removed while listing.
-            return Status::ChangedDuringCopy;
-        }
-        if (type == fs::file_type::directory) {
-            contents.directories.push_back(std::move(path));
-        } else if (type == fs::file_type::regular) {
-            auto digest = HashFile(it->path());
-            if (!digest) {
-                return Status::IoError;
+        for (const auto& entry : *entries) {
+            auto path = PathToUtf8(RelativeTo(entry, directory));
+            if (!IsSafeRelativePath(path)) {
+                return Status::UnsafePath;
             }
-            contents.files.push_back({std::move(path), std::move(*digest)});
-        } else {
-            // A link could lead outside of the save.
-            return Status::UnsafePath;
+            const auto type = GetEntryType(entry);
+            if (type == EntryType::Missing || type == EntryType::Unknown) {
+                // The entry was removed while listing.
+                return Status::ChangedDuringCopy;
+            }
+            if (type == EntryType::Directory) {
+                contents.directories.push_back(std::move(path));
+                remaining.push_back(entry);
+            } else if (type == EntryType::File) {
+                auto digest = HashFile(entry);
+                if (!digest) {
+                    return Status::IoError;
+                }
+                contents.files.push_back({std::move(path), std::move(*digest)});
+            } else {
+                // A link could lead outside of the save.
+                return Status::UnsafePath;
+            }
         }
-    }
-    if (ec) {
-        return Status::IoError;
     }
     if (std::ranges::all_of(contents.files,
                             [](const FileEntry& file) { return file.path == SaveSizeFileName; })) {
@@ -69,16 +75,24 @@ bool HasNoProgress(const fs::path& given) {
     if (!fs::exists(directory, ec)) {
         return !ec;
     }
-    for (fs::recursive_directory_iterator it{directory, ec}, end; !ec && it != end;
-         it.increment(ec)) {
-        std::error_code type_error;
-        const auto type = it->symlink_status(type_error).type();
-        if (type_error || (type != fs::file_type::directory &&
-                           it->path().lexically_relative(directory) != SaveSizeFileName)) {
+    std::vector<fs::path> remaining{directory};
+    while (!remaining.empty()) {
+        const auto entries = ListDirectory(remaining.back());
+        remaining.pop_back();
+        if (!entries) {
             return false;
         }
+        for (const auto& entry : *entries) {
+            const auto type = GetEntryType(entry);
+            if (type == EntryType::Directory) {
+                remaining.push_back(entry);
+            } else if (type != EntryType::File ||
+                       PathToUtf8(RelativeTo(entry, directory)) != SaveSizeFileName) {
+                return false;
+            }
+        }
     }
-    return !ec;
+    return true;
 }
 
 Status TakeSnapshot(VersionStore& store, const fs::path& given, const SnapshotRequest& request,

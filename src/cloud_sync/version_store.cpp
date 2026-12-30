@@ -9,6 +9,7 @@
 #include <system_error>
 #include <utility>
 
+#include "cloud_sync/directory_util.h"
 #include "cloud_sync/version_store.h"
 
 namespace CloudSync {
@@ -173,10 +174,11 @@ Status VersionStore::VerifyVersion(std::string_view save_key, const Hash& id) co
 
 std::vector<std::string> VersionStore::ListSaves() const {
     std::vector<std::string> saves;
-    std::error_code ec;
-    for (fs::directory_iterator it{root / "saves", ec}, end; !ec && it != end; it.increment(ec)) {
-        if (auto name = PathToUtf8(it->path().filename()); IsSaveKey(name)) {
-            saves.push_back(std::move(name));
+    if (const auto entries = ListDirectory(root / "saves")) {
+        for (const auto& entry : *entries) {
+            if (auto name = PathToUtf8(entry.filename()); IsSaveKey(name)) {
+                saves.push_back(std::move(name));
+            }
         }
     }
     std::ranges::sort(saves);
@@ -242,8 +244,7 @@ Status VersionStore::ForgetReceipts(std::string_view save_key) {
     }
     guard->marks.insert_or_assign(std::string{save_key}, mark);
     // They no longer count: one that is being read may stay.
-    std::error_code ec;
-    fs::remove_all(SentPath(save_key), ec);
+    static_cast<void>(RemoveTree(SentPath(save_key)));
     return Status::Success;
 }
 
@@ -279,12 +280,12 @@ std::vector<Hash> VersionStore::ListVersions(std::string_view save_key) const {
     if (!IsSaveKey(save_key)) {
         return versions;
     }
-    std::error_code ec;
-    for (fs::directory_iterator it{SavePath(save_key) / "versions", ec}, end; !ec && it != end;
-         it.increment(ec)) {
-        // Skips the temporary files a crash may leave behind.
-        if (auto name = PathToUtf8(it->path().filename()); IsHash(name)) {
-            versions.push_back(std::move(name));
+    if (const auto entries = ListDirectory(SavePath(save_key) / "versions")) {
+        for (const auto& entry : *entries) {
+            // Skips the temporary files a crash may leave behind.
+            if (auto name = PathToUtf8(entry.filename()); IsHash(name)) {
+                versions.push_back(std::move(name));
+            }
         }
     }
     std::ranges::sort(versions);
@@ -306,16 +307,14 @@ std::vector<Hash> VersionStore::ListHeads(std::string_view save_key) const {
 
 fs::path VersionStore::HeadPath(const fs::path& directory) const {
     // The same directory may be reached through a link.
-    std::error_code ec;
-    auto real = fs::weakly_canonical(LongPath(directory), ec);
-    if (ec) {
+    auto real = RealPath(directory);
+    if (!real) {
         return {};
     }
-    real = LongPath(real);
-    if (!real.has_filename()) {
-        real = real.parent_path();
+    if (!real->has_filename()) {
+        real = real->parent_path();
     }
-    const auto& text = real.native();
+    const auto& text = real->native();
     const auto name = HashBytes(
         {reinterpret_cast<const char*>(text.data()), text.size() * sizeof(fs::path::value_type)});
     return name ? root / "directories" / *name : fs::path{};

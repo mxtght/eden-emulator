@@ -6,6 +6,7 @@
 #include <system_error>
 #include <utility>
 
+#include "cloud_sync/directory_util.h"
 #include "cloud_sync/restorer.h"
 #include "cloud_sync/snapshot.h"
 
@@ -34,9 +35,7 @@ bool Exists(const fs::path& path) {
 }
 
 bool Remove(const fs::path& path) {
-    std::error_code ec;
-    fs::remove_all(path, ec);
-    return !ec;
+    return RemoveTree(path);
 }
 
 } // Anonymous namespace
@@ -90,14 +89,14 @@ Status Restorer::Restore(const RestoreRequest& given) {
     auto request = given;
     // The save may be a link, for instance to the one of another emulator: replace what it leads
     // to.
-    std::error_code link_error;
-    const auto target = fs::canonical(LongPath(given.save_directory), link_error);
-    request.save_directory = LongPath(link_error ? given.save_directory : target);
+    request.save_directory =
+        RealPath(given.save_directory).value_or(LongPath(given.save_directory));
     // Nothing can be exchanged at once between two disks.
-    fs::create_directories(work_root, link_error);
-    const auto here = fs::weakly_canonical(work_root, link_error);
-    if (!link_error && here.has_root_name() && target.has_root_name() &&
-        here.root_name() != target.root_name()) {
+    std::error_code ec;
+    fs::create_directories(work_root, ec);
+    const auto here = DiskOf(work_root);
+    const auto there = DiskOf(request.save_directory);
+    if (!here.empty() && !there.empty() && here != there) {
         return Status::OtherDisk;
     }
     const auto interrupted = [this](int step) { return before_step && !before_step(step); };
@@ -152,7 +151,6 @@ Status Restorer::Restore(const RestoreRequest& given) {
             return Status::IoError;
         }
     } else {
-        std::error_code ec;
         fs::create_directories(request.save_directory.parent_path(), ec);
     }
 
@@ -217,10 +215,11 @@ bool Restorer::IsInterrupted(std::string_view save_key) const {
 
 std::vector<std::string> Restorer::Recover() {
     std::vector<std::string> keys;
-    std::error_code ec;
-    for (fs::directory_iterator it{work_root, ec}, end; !ec && it != end; it.increment(ec)) {
-        if (auto key = PathToUtf8(it->path().filename()); IsSaveKey(key)) {
-            keys.push_back(std::move(key));
+    if (const auto entries = ListDirectory(work_root)) {
+        for (const auto& entry : *entries) {
+            if (auto key = PathToUtf8(entry.filename()); IsSaveKey(key)) {
+                keys.push_back(std::move(key));
+            }
         }
     }
     std::erase_if(keys, [this](const std::string& key) {

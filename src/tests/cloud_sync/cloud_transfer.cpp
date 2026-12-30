@@ -199,6 +199,24 @@ TEST_CASE("CloudSync: a damaged receipt causes a new upload", "[cloud_sync][clou
     REQUIRE(transfer.UploadPending(SaveKey).uploaded == 1);
 }
 
+TEST_CASE("CloudSync: what was just received is not sent back", "[cloud_sync]") {
+    TemporarySave first;
+    TemporarySave second;
+    FakeCloud cloud;
+    first.Write("a.bin", "same");
+    first.Write("b.bin", "same");
+    first.Write("c.bin", "other");
+    VersionStore source{first.StoreRoot(), "cloud"};
+    const auto id = first.Snapshot(source);
+    REQUIRE(CloudTransfer{source, cloud}.UploadPending(SaveKey).uploaded == 1);
+    VersionStore store{second.StoreRoot(), "cloud"};
+    const auto result = CloudTransfer{store, cloud}.Download(SaveKey, id);
+    REQUIRE(result.local == Status::Success);
+    REQUIRE_FALSE(result.to_send);
+    REQUIRE(store.HasReceipt(SaveKey, id));
+    REQUIRE(store.ListPending(SaveKey).empty());
+}
+
 TEST_CASE("CloudSync: a failed download changes nothing", "[cloud_sync][cloud_perte]") {
     TemporarySave first;
     TemporarySave second;

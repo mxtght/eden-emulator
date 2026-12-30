@@ -181,7 +181,7 @@ CloudTransfer::DownloadResult CloudTransfer::Download(std::string_view save_key,
             return {.local = Status::Corrupted};
         }
     }
-    const auto sent = SentBlobs(save_key);
+    auto sent = SentBlobs(save_key);
     bool proven = true;
     for (const auto& file : version->contents.files) {
         if (store.CheckBlob(file.digest)) {
@@ -196,6 +196,8 @@ CloudTransfer::DownloadResult CloudTransfer::Download(std::string_view save_key,
         if (const auto added = store.AddBlobData(data, file.digest); added != Status::Success) {
             return {.local = added};
         }
+        // Another file of this version may have the same contents.
+        sent.insert(file.digest.hash);
     }
     Hash stored;
     if (const auto added = store.AddVersion(*version, &stored); added != Status::Success) {

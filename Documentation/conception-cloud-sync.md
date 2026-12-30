@@ -37,6 +37,7 @@ Une sauvegarde est une suite de **versions immuables**, comme des commits Git.
 | `Snapshot` | Lit un dossier et en fait une version cohérente. |
 | `VersionStore` | Garde blocs et versions sur disque, contrôle les empreintes, écrit de façon atomique. |
 | `Compare` (`version.h`) | Compare deux versions : identique, en avance, en retard, divergente. |
+| `CompareProgress` (`version.h`) | Même comparaison, qui reconnaît aussi une sauvegarde enregistrée séparément par plusieurs PC. |
 | `Restorer` | Remplace un dossier de sauvegarde, avec reprise après coupure. |
 | `CloudTransfer` | Envoie et récupère les versions. La file d'attente est l'ensemble des versions sans reçu, donc elle survit à une panne. |
 | `CloudProvider` | Interface : `Put`, `Get`, `List`. Un service = une classe. |

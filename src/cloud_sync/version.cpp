@@ -222,4 +222,64 @@ Relation Compare(const Hash& local, const Hash& remote, const VersionLoader& loa
                : Relation::Diverged;
 }
 
+bool IsDeliberate(Origin origin) {
+    return origin == Origin::Restore || origin == Origin::Merge;
+}
+
+std::optional<Hash> HashContents(const Version& version) {
+    return HashBytes(Serialize({.save_key = version.save_key, .contents = version.contents}));
+}
+
+Relation CompareProgress(const Hash& local, const Hash& remote, const VersionLoader& load,
+                         const ContentsLoader& contents) {
+    const auto relation = Compare(local, remote, load);
+    if (relation != Relation::Diverged && relation != Relation::Unknown) {
+        return relation;
+    }
+    const auto mine = contents(local);
+    const auto theirs = contents(remote);
+    if (!mine || !theirs) {
+        return relation;
+    }
+    if (*mine == *theirs) {
+        return Relation::Same;
+    }
+    const auto is_older = [&](const Hash& id, const Hash& held, const Hash& other) {
+        const auto version = load(id);
+        if (!version) {
+            return false;
+        }
+        // A choice made on purpose is only older than the same choice, made knowing as much.
+        const auto counts = [&](const Hash& past) {
+            return !IsDeliberate(version->origin) ||
+                   std::ranges::all_of(version->parents, [&](const Hash& parent) {
+                       return FindAncestor(past, parent, load) == Search::Found;
+                   });
+        };
+        std::vector<Hash> pending{other};
+        std::unordered_set<Hash> visited{other};
+        while (!pending.empty()) {
+            const auto next = load(pending.back());
+            pending.pop_back();
+            if (!next) {
+                continue;
+            }
+            for (const auto& parent : next->parents) {
+                if (visited.insert(parent).second) {
+                    if (contents(parent) == held && counts(parent)) {
+                        return true;
+                    }
+                    pending.push_back(parent);
+                }
+            }
+        }
+        return false;
+    };
+    const bool local_older = is_older(local, *mine, remote);
+    if (local_older == is_older(remote, *theirs, local)) {
+        return relation;
+    }
+    return local_older ? Relation::RemoteNewer : Relation::LocalNewer;
+}
+
 } // namespace CloudSync

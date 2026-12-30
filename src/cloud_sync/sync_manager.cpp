@@ -322,6 +322,10 @@ void SyncManager::UploadLoop(std::stop_token stop) {
             retry_delay = options.first_retry;
             uploads_changed.wait(lock, stop, new_request);
         } else {
+            if (total.cloud == CloudStatus::Success && total.uploaded != 0) {
+                // More came in the meantime: that is not a failure.
+                retry_delay = options.first_retry;
+            }
             // A new version is worth an early attempt, except when the user has to act first.
             const auto delay =
                 total.cloud == CloudStatus::Rejected ? options.last_retry : retry_delay;
@@ -428,109 +432,127 @@ LaunchPlan SyncManager::PrepareLaunch(std::string_view save_key,
     }
     const auto nothing_to_choose =
         plan.cloud_checked ? LaunchAction::Play : LaunchAction::CloudUnavailable;
-    // The same ancestors are looked at again and again.
-    std::unordered_map<Hash, std::optional<Version>> loaded;
-    const auto load = [&](const Hash& id) {
+    // The same ancestors are looked at again and again. What they hold is too large to be kept.
+    struct Known {
+        std::optional<Version> version;
+        std::optional<Hash> contents;
+    };
+    std::unordered_map<Hash, Known> loaded;
+    const auto look = [&](const Hash& id) -> const Known& {
         const auto [it, added] = loaded.try_emplace(id);
         if (added) {
-            it->second = store.LoadVersion(save_key, id);
-            if (it->second) {
-                it->second->contents = {};
+            if (auto version = store.LoadVersion(save_key, id)) {
+                it->second.contents = HashContents(*version);
+                version->contents = {};
+                it->second.version = std::move(version);
             }
         }
         return it->second;
     };
-    // Versions that were never sent count too.
-    for (const auto& head : store.ListHeads(save_key)) {
-        const bool known = std::ranges::any_of(remote.heads, [&](const Hash& other) {
-            const auto relation = Compare(head, other, load);
-            return relation == Relation::Same || relation == Relation::RemoteNewer;
-        });
-        if (!known) {
-            std::erase_if(remote.heads, [&](const Hash& other) {
-                return Compare(head, other, load) == Relation::LocalNewer;
-            });
-            remote.heads.push_back(head);
-        }
-    }
-    const auto same_contents = [&](const Hash& id, const Version& version) {
-        const auto other = store.LoadVersion(save_key, id);
-        return other && other->contents == version.contents;
+    const auto load = [&look](const Hash& id) { return look(id).version; };
+    const auto contents = [&look](const Hash& id) { return look(id).contents; };
+    const auto compare = [&](const Hash& mine, const Hash& theirs) {
+        return CompareProgress(mine, theirs, load, contents);
     };
-    if (status == Status::EmptySave) {
-        plan.versions = std::move(remote.heads);
-        if (plan.versions.size() > 1) {
-            // The others are joined at the next launch, once this one is there.
-            const auto first = store.LoadVersion(save_key, plan.versions.front());
-            if (first && std::ranges::all_of(plan.versions, [&](const Hash& other) {
-                    return same_contents(other, *first);
-                })) {
-                plan.versions.resize(1);
+    if (status != Status::EmptySave) {
+        // Another computer chose the save this one already has.
+        for (const auto& other : remote.heads) {
+            if (contents(local) && contents(local) == contents(other) &&
+                Compare(local, other, load) == Relation::RemoteNewer &&
+                store.SetHead(save_key, directory, other) == Status::Success) {
+                local = other;
             }
         }
+    }
+    // Versions that were never sent count too. Every computer must see them in the same order:
+    // among identical ones the first stands for the others, and a choice of the user goes first.
+    const auto order = [&](const Hash& id) {
+        const auto version = load(id);
+        return std::pair{!version || !IsDeliberate(version->origin), id};
+    };
+    auto candidates = std::move(remote.heads);
+    candidates.append_range(store.ListHeads(save_key));
+    std::ranges::sort(candidates, {}, order);
+    candidates.erase(std::ranges::unique(candidates).begin(), candidates.end());
+    const auto all = candidates;
+    std::erase_if(candidates, [&](const Hash& id) {
+        return std::ranges::any_of(all, [&](const Hash& other) {
+            return Compare(id, other, load) == Relation::RemoteNewer;
+        });
+    });
+    const auto is_covered = [&](const Hash& id, const Hash& other) {
+        const auto relation = compare(id, other);
+        return relation == Relation::Same || relation == Relation::RemoteNewer;
+    };
+    // Step by step: what is older than an older one is older too.
+    const auto newer_than = [&](const Hash& start) {
+        std::vector<Hash> found;
+        for (std::size_t i = 0; i <= found.size(); ++i) {
+            const auto from = i == 0 ? start : found[i - 1];
+            for (const auto& other : candidates) {
+                if (!std::ranges::contains(found, other) && is_covered(from, other)) {
+                    found.push_back(other);
+                }
+            }
+        }
+        return found;
+    };
+    std::unordered_map<Hash, std::vector<Hash>> newer;
+    for (const auto& id : candidates) {
+        newer.emplace(id, newer_than(id));
+    }
+    // Only those that nothing else replaces are left, each save once.
+    for (const auto& id : candidates) {
+        const bool replaced = std::ranges::any_of(newer.at(id), [&](const Hash& other) {
+            return !std::ranges::contains(newer.at(other), id);
+        });
+        const bool listed = std::ranges::any_of(plan.versions, [&](const Hash& other) {
+            return contents(id) && contents(id) == contents(other);
+        });
+        if (!replaced && !listed) {
+            plan.versions.push_back(id);
+        }
+    }
+    if (status != Status::EmptySave) {
+        // The same save may have another past there: what comes next must continue that one.
+        for (const auto& other : plan.versions) {
+            if (other != local && contents(local) && contents(local) == contents(other) &&
+                store.SetHead(save_key, directory, other) == Status::Success) {
+                local = other;
+                break;
+            }
+        }
+    }
+    if (status == Status::EmptySave) {
         plan.action = plan.versions.empty()       ? nothing_to_choose
                       : plan.versions.size() == 1 ? LaunchAction::OfferRestore
                                                   : LaunchAction::Conflict;
         return plan;
     }
 
-    // Versions the local one does not already contain.
-    std::erase_if(remote.heads, [&](const Hash& other) {
-        const auto relation = Compare(local, other, load);
-        return relation == Relation::Same || relation == Relation::LocalNewer;
-    });
-    // The same save, recorded separately by several computers: there is nothing to choose.
-    if (auto mine = store.LoadVersion(save_key, local)) {
-        std::vector<Hash> twins{local};
-        bool separate = false;
-        for (const auto& other : remote.heads) {
-            if (twins.size() < MaxParents && same_contents(other, *mine)) {
-                separate |= Compare(local, other, load) != Relation::RemoteNewer;
-                twins.push_back(other);
-            }
-        }
-        // A single newer one is simply followed, see below.
-        if (separate || twins.size() > 2) {
-            // Only the parents change: launching a game must not make its save look more recent.
-            mine->parents = twins;
-            Hash joined;
-            if (store.AddVersion(*mine, &joined) == Status::Success &&
-                store.SetHead(save_key, directory, joined) == Status::Success) {
-                WakeUploads(1);
-                local = joined;
-                std::erase_if(remote.heads, [&twins](const Hash& other) {
-                    return std::ranges::contains(twins, other);
-                });
-            }
-        }
-    }
-    if (remote.heads.empty()) {
+    // One that is older than the local one is only still there if something else competes with it:
+    // leaving it out now would only delay the question.
+    std::erase_if(plan.versions,
+                  [&](const Hash& other) { return compare(local, other) == Relation::Same; });
+    if (plan.versions.empty()) {
         plan.action = nothing_to_choose;
         return plan;
     }
-    if (remote.heads.size() == 1 &&
-        Compare(local, remote.heads.front(), load) == Relation::RemoteNewer) {
-        const auto mine = store.LoadVersion(save_key, local);
-        const auto theirs = store.LoadVersion(save_key, remote.heads.front());
-        if (mine && theirs && mine->contents == theirs->contents &&
-            store.SetHead(save_key, directory, remote.heads.front()) == Status::Success) {
-            // Another computer chose the save this one already has.
-            plan.action = nothing_to_choose;
-            return plan;
-        }
+    plan.local = local;
+    const auto newer_than_local = newer_than(local);
+    const bool replaces_local = std::ranges::any_of(plan.versions, [&](const Hash& other) {
+        // Otherwise each of them went through the other: neither is older.
+        return std::ranges::contains(newer_than_local, other) &&
+               !std::ranges::contains(newer.at(other), local);
+    });
+    if (plan.versions.size() == 1 && replaces_local) {
         plan.action = LaunchAction::Update;
-        plan.local = local;
-        plan.versions = std::move(remote.heads);
         return plan;
     }
     plan.action = LaunchAction::Conflict;
-    plan.versions = std::move(remote.heads);
-    if (std::ranges::none_of(plan.versions, [&](const Hash& other) {
-            return Compare(local, other, load) == Relation::RemoteNewer;
-        })) {
+    if (!replaces_local) {
         plan.versions.push_back(local);
     }
-    plan.local = local;
     return plan;
 }
 

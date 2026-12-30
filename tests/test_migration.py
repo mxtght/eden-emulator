@@ -1,10 +1,12 @@
 """Export, clone, installation et comparaison, avec de faux secrets et artefacts."""
 import base64
 import io
+import os
 import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import threading
 import unittest
 from unittest import mock
@@ -13,6 +15,7 @@ from tests.outils import RACINE, DepotJetable
 
 sys.path.append(str(RACINE / "scripts"))
 import commun  # noqa: E402
+import exporter  # noqa: E402
 
 MOT = "mot de passe d'essai é"
 LIGNE = "| {} | `{}` | Essai | Aucun | Aucune | {} |\n"
@@ -168,6 +171,20 @@ class Migration(DepotJetable):
             self.assertIn("pas chiffrée par mot de passe", r.stderr)
             self.assertFalse((clone / "CLAUDE.md").exists() or (clone / ".claude/hooks").exists())
             clone.rename(self.temporaire / f"clone {archive.stem}")
+
+    def test_gpg_arrete_trop_tot(self):
+        """L'export affiche la vraie cause et ne laisse aucun fichier derrière lui."""
+        self.ecrire("Artefact/captures/gros.bin").write_bytes(os.urandom(4 << 20))
+        dossier = self.temporaire / "tmp"
+        dossier.mkdir()
+        refuse = [*exporter.CHIFFREMENT, "--cipher-algo", "INCONNU"]
+        with mock.patch.object(exporter, "CHIFFREMENT", refuse), mock.patch.object(tempfile, "tempdir", str(dossier)):
+            for essai in range(12):
+                with self.subTest(essai=essai):
+                    with self.assertRaisesRegex(commun.Erreur, "(?s)gpg.*INCONNU|gpg.*cipher"):
+                        exporter.exporter(self.depot, MOT)
+                    self.assertEqual(list(dossier.iterdir()), [])
+        self.assertEqual([f.name for f in (self.depot / "Artefact/exports").iterdir()], ["ancien.gpg"])
 
     def test_gpg_bavard(self):
         """Des messages plus gros qu'un tube ne figent ni gpg ni le script."""

@@ -10,6 +10,7 @@ import sys
 import tarfile
 import tempfile
 import threading
+import time
 import warnings
 from pathlib import Path
 
@@ -97,11 +98,28 @@ def lire_mot_de_passe(depuis_stdin, confirmer):
 
 
 @contextlib.contextmanager
+def dossier_ephemere(prefixe):
+    """Comme TemporaryDirectory, mais son nettoyage ne remplace jamais une erreur et n'annule jamais un succès.
+
+    Windows retient parfois un fichier un court instant après la fin du programme qui l'écrivait.
+    """
+    dossier = tempfile.mkdtemp(prefix=prefixe)
+    try:
+        yield dossier
+    finally:
+        for essai in range(20):
+            shutil.rmtree(dossier, ignore_errors=True)
+            if not os.path.exists(dossier):
+                break
+            time.sleep(0.1)
+
+
+@contextlib.contextmanager
 def processus_gpg(options, sortie):
     """gpg isolé du trousseau du poste. Le mot de passe est la première ligne de son entrée standard."""
     gpg = exiger_gpg()
     # Le dossier de travail sert de trousseau vide : un chemin relatif évite les conversions de Git Bash.
-    with tempfile.TemporaryDirectory(prefix="gpg-") as trousseau:
+    with dossier_ephemere("gpg-") as trousseau:
         os.chmod(trousseau, 0o700)
         # Messages dans un fichier : un tube plein, faute de lecteur, figerait gpg et le script.
         messages = Path(trousseau) / "messages"

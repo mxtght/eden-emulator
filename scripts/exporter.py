@@ -3,6 +3,7 @@
 Usage : python scripts/exporter.py
 """
 import argparse
+import errno
 import hashlib
 import os
 import subprocess
@@ -106,7 +107,14 @@ def exporter(racine, mot):
                             archive.addfile(info, lecture)
                         attendu[nom] = lecture.somme.hexdigest()
                 gpg.stdin.close()
-            except BrokenPipeError:
+            except OSError as erreur:
+                # Écrire vers un programme arrêté : BrokenPipeError, ou EINVAL sous Windows. Le reste vient des fichiers lus.
+                if not isinstance(erreur, BrokenPipeError) and erreur.errno != errno.EINVAL:
+                    raise
+                try:
+                    gpg.wait(5)
+                except subprocess.TimeoutExpired:
+                    raise erreur from None
                 raise Erreur(f"gpg s'est arrêté : {message_gpg(gpg)}") from None
             details = message_gpg(gpg)
             if gpg.wait() != 0:

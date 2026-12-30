@@ -3,8 +3,10 @@
 
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <unordered_set>
 #include <vector>
@@ -14,20 +16,35 @@
 
 namespace CloudSync {
 
+/// Far above any real save: only there to bound what damaged data can make us read.
+inline constexpr std::uint64_t MaxVersionSize = 64 * 1024 * 1024;
+
 /// Append-only storage of save versions. It has no way to delete one, on purpose.
 ///
 ///   blobs/<2 first characters>/<hash>   file contents, shared between versions
 ///   saves/<save key>/versions/<hash>    serialized versions
+///   saves/<save key>/history/<hash>     remote versions whose files were not downloaded
+///   saves/<save key>/sent/<hash>        receipts: this version is in the cloud
 ///   saves/<save key>/head               version the save directory was last known to hold
 ///
-/// A version is written after everything it refers to: a visible version is always complete.
+/// A version is written after everything it refers to: those in versions/ are always complete.
 /// Not thread safe, meant to be owned by a single thread.
+/// Several instances may share a root within a process: files only ever appear complete.
 class VersionStore {
 public:
     explicit VersionStore(std::filesystem::path root);
 
     /// Stores a file whose contents must match expected, else returns ChangedDuringCopy.
     [[nodiscard]] Status AddBlob(const std::filesystem::path& source, const FileDigest& expected);
+
+    /// Stores data that must match expected, else returns Corrupted.
+    [[nodiscard]] Status AddBlobData(std::string_view data, const FileDigest& expected);
+
+    /// Checks that a blob is there and intact.
+    [[nodiscard]] bool HasBlob(const FileDigest& digest);
+
+    /// Reads a whole blob, checking its hash.
+    [[nodiscard]] Status ReadBlob(const FileDigest& digest, std::string* out_data) const;
 
     /// Writes a verified copy of a blob to destination.
     [[nodiscard]] Status ExportBlob(const FileDigest& digest,
@@ -36,16 +53,29 @@ public:
     /// Refuses a version with a missing or damaged blob. Adding the same one twice is harmless.
     [[nodiscard]] Status AddVersion(const Version& version, Hash* out_id);
 
-    /// Reads a version back, checking its hash.
+    /// Remembers a version without its files, so that ancestry can be followed.
+    [[nodiscard]] Status AddHistory(std::string_view save_key, const Hash& id,
+                                    std::string_view text);
+
+    /// Reads a version back, checking its hash. It may come from the history.
     [[nodiscard]] std::optional<Version> LoadVersion(std::string_view save_key,
                                                      const Hash& id) const;
 
     /// Checks a version and every blob it needs.
     [[nodiscard]] Status VerifyVersion(std::string_view save_key, const Hash& id) const;
 
+    [[nodiscard]] std::vector<std::string> ListSaves() const;
+
+    /// Complete versions only.
     [[nodiscard]] std::vector<Hash> ListVersions(std::string_view save_key) const;
 
-    /// Versions no other version descends from. More than one means that there is a conflict.
+    [[nodiscard]] Status AddReceipt(std::string_view save_key, const Hash& id);
+    [[nodiscard]] bool HasReceipt(std::string_view save_key, const Hash& id) const;
+
+    /// Complete versions without a receipt. Parents always come before their children.
+    [[nodiscard]] std::vector<Hash> ListPending(std::string_view save_key) const;
+
+    /// Complete versions no other version descends from. More than one means that there is a conflict.
     [[nodiscard]] std::vector<Hash> ListHeads(std::string_view save_key) const;
 
     /// Empty when the save was never tracked. An unreadable head is reported as Corrupted.

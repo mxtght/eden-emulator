@@ -5,6 +5,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 add_executable(tests
+    cloud_sync/cloud_transfer.cpp
+    cloud_sync/fake_cloud.h
     cloud_sync/restorer.cpp
     cloud_sync/temporary_save.h
     cloud_sync/version.cpp

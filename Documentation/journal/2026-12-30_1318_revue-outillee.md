@@ -13,7 +13,8 @@
 | 7 | `pre-push` ne contrôlait pas une ligne ajoutée commençant par `++ ` | Les en-têtes sont distingués du contenu |
 
 - **Aussi** : Échap masquait la fenêtre d'attente avant la fin du travail ; `$r ??=programme` est refusé par les hooks ; l'installateur refuse plus d'options propres à un processeur.
-- **Vérifications** : 1, 3, 4, 6 et 7 reproduits par un test qui échouait avant. Le test du 2 est nouveau, mais n'a pas été vu en échec sur l'ancien code. 96 tests rapides du moteur au vert.
+- **Vérifications** : 1, 3, 4, 6 et 7 reproduits par un test qui échouait avant. Le test du 2 échoue si sa correction est retirée (essayé dans une copie jetable). 96 tests rapides du moteur au vert.
+- **Échec** : première compilation complète arrêtée, car un second faux transport (`src/tests/core/cloud_save.cpp`), que les tests rapides ne compilent pas, n'avait pas la nouvelle méthode. Corrigé.
 - **Impact** : les essais déjà connectés au cloud doivent se reconnecter une fois. Aucune version n'a été distribuée.
 - **Leçon** : une relecture limitée aux changements ne remplace pas la revue de tout le diff.
 - **Doutes** : 5 et Échap sont à essayer à l'écran.

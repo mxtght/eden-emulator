@@ -9,5 +9,8 @@
 
 | Nom | Fichier | Usage | Service | Régénération | Copie |
 | --- | --- | --- | --- | --- | --- |
+| Clé des rapports de validation | `validation.key` | Sceller les rapports d'`Artefact/validations/` | Aucun (local) | Automatique : `scripts/valider.py` la recrée ; les anciens rapports deviennent invalides | - |
 
-Aucun secret n'est enregistré pour le moment.
+## Exception : connexion GitHub
+
+Le jeton OAuth de `gh` n'est pas dans `Secrets/`. Il reste dans le trousseau de l'OS et n'est jamais affiché, copié ni exporté. Sur un nouveau poste, il suffit de se reconnecter avec `gh auth login`.

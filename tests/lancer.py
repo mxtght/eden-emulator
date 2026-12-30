@@ -33,8 +33,8 @@ def main():
     tests = [t for t in decouverts if all(filtre in t for filtre in sys.argv[1:])]
     if not tests:
         sys.exit("Aucun test trouvé.")
-    # La moitié des cœurs, pour laisser le poste utilisable.
-    ouvriers = max(2, min(8, (os.cpu_count() or 2) // 2))
+    # Les trois quarts des cœurs, pour laisser le poste utilisable.
+    ouvriers = max(2, min(15, (os.cpu_count() or 2) * 3 // 4))
     echecs = 0
     with ThreadPoolExecutor(ouvriers) as groupe:
         for test, resultat in groupe.map(executer, tests):

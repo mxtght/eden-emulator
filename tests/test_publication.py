@@ -1,0 +1,178 @@
+"""Hook pre-push et rapports de validation, avec un faux compilateur et sans réseau."""
+import json
+import subprocess
+import sys
+import unittest
+
+from tests.outils import CORPS, DepotJetable
+
+sys.path.append(str(__import__("pathlib").Path(__file__).resolve().parents[1] / "scripts"))
+from validation import URL_EDEN, URL_FORK  # noqa: E402
+
+ZERO = "0" * 40
+DEV, TEST, MAIN = "cloud-sync-dev", "cloud-sync-test", "cloud-sync-main"
+COMPILATEUR = '''import json, os, sys
+from pathlib import Path
+r = json.loads(Path(__file__).with_name("faux.json").read_text(encoding="utf-8"))
+if "--essai" in sys.argv: r = r["essais"][sys.argv[sys.argv.index("--essai") + 1]]
+Path(sys.argv[sys.argv.index("--resultats") + 1]).write_text(json.dumps(r), encoding="utf-8")
+sys.exit(r.get("code", 0))
+'''
+
+
+def resultat(reussis=10, echecs=0, ignores=0, code=0, compilation="réussie"):
+    suite = {"nom": "eden", "reussis": reussis, "echecs": echecs, "ignores": ignores, "code": 1 if echecs else 0,
+             "liste_echecs": ["test fautif"] * echecs}
+    return {"compilation": compilation, "code": code, "suites": [suite]}
+
+
+class Publication(DepotJetable):
+    def setUp(self):
+        super().setUp()
+        self.git("branch", "-m", "principal", DEV)
+        self.git("remote", "add", "origin", URL_FORK)
+        # Faux Eden local à la place du vrai dépôt d'origine.
+        eden = self.temporaire / "eden.git"
+        self.git("clone", "-q", "--bare", str(self.depot), str(eden))
+        self.git("update-ref", "refs/heads/master", "HEAD", cwd=eden)
+        self.env.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0=f"url.{eden.as_uri()}.insteadOf", GIT_CONFIG_VALUE_0=URL_EDEN)
+        self.origine = self.sha()
+
+    def sha(self, revision="HEAD"):
+        return self.git("rev-parse", revision).stdout.strip()
+
+    def commiter(self, chemin, texte="contenu\n", message=None, hooks=False):
+        self.ecrire(chemin, texte)
+        self.git("add", "-f", "--", chemin)
+        args = [] if hooks else ["-c", "core.hooksPath=/dev/null"]
+        self.git(*args, "commit", "-q", "-m", message or f"feat: ajouter {chemin.split('/')[-1]}\n\n{CORPS}")
+        return self.sha()
+
+    def pousser(self, branche, sha=None, distant=ZERO, nom="origin", url=URL_FORK, ref=None):
+        ligne = f"refs/heads/x {sha or self.sha()} {ref or 'refs/heads/' + branche} {distant}\n"
+        return subprocess.run(
+            [sys.executable, "-B", ".githooks/pre_push.py", nom, url], cwd=self.depot, env=self.env, input=ligne,
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+        )
+
+    def accepte(self, r):
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def refuse(self, r, extrait):
+        self.assertNotEqual(r.returncode, 0, "aurait dû être refusé")
+        self.assertIn(extrait, r.stderr + r.stdout)
+
+    def installer_faux_compilateur(self, **options):
+        self.ecrire("scripts/compiler.py", COMPILATEUR)
+        self.ecrire("Documentation/reference/tests.json", '{"suites": {"eden": 10}}')
+        return self.resultats(**options)
+
+    def resultats(self, essais=None, **options):
+        r = resultat(**options)
+        r["essais"] = {n: resultat(2) for n in ("perte_donnees", "restauration")} | (essais or {})
+        self.ecrire("scripts/faux.json", json.dumps(r))
+        self.git("add", "-A")
+        self.git("-c", "core.hooksPath=/dev/null", "commit", "-q", "--allow-empty", "-m", f"test: régler\n\n{CORPS}")
+        return self.sha()
+
+    def valider(self, *args):
+        return subprocess.run(
+            [sys.executable, "-B", "scripts/valider.py", *args], cwd=self.depot, env=self.env, capture_output=True,
+            text=True, encoding="utf-8", errors="replace",
+        )
+
+    def rapport(self, sha, cible):
+        return self.depot / "Artefact/validations" / f"{sha}_{cible}.json"
+
+    def test_destinations(self):
+        sha = self.commiter("Documentation/a.md")
+        self.accepte(self.pousser(DEV))
+        self.refuse(self.pousser(DEV, nom="upstream", url=URL_EDEN), "destination interdite")
+        self.refuse(self.pousser(DEV, url="https://github.com/mxtght/autre.git"), "destination interdite")
+        self.refuse(self.pousser("agent/x"), "n'est pas publiable")
+        self.refuse(self.pousser(DEV, ref="refs/tags/v1"), "n'est pas publiable")
+        self.refuse(self.pousser(DEV, sha=ZERO, distant=sha), "suppression")
+        self.refuse(self.pousser(DEV, sha=self.origine, distant=sha), "push forcé")
+        self.refuse(self.pousser(DEV, distant="1" * 40), "a avancé sur le fork")
+
+    def test_master(self):
+        self.accepte(self.pousser("master", sha=self.origine))
+        self.refuse(self.pousser("master", sha=self.commiter("Documentation/a.md")), "copie exacte")
+
+    def test_branches_protegees(self):
+        sha = self.commiter("Documentation/a.md")
+        for branche in (TEST, MAIN):
+            self.accepte(self.pousser(branche))
+            self.refuse(self.pousser(branche, sha=self.origine), "même point")
+            self.refuse(self.pousser(branche, distant=self.origine), "par une PR validée")
+        self.assertNotEqual(sha, self.origine)
+
+    def test_commits_non_conformes(self):
+        base = self.sha()
+        for chemin, texte, message, extrait in (
+            ("a.txt", "p@" + "fournisseur.fr\n", None, "adresse e-mail"),
+            ("Artefact/x.log", "x\n", None, "fichier interdit"),
+            ("a.txt", "AKIA" + "Q" * 16 + "\n", None, "clé AWS"),
+            ("a.txt", "x\n", "feat: x\n\nCo-Authored-By: Claude", "mention interdite"),
+        ):
+            with self.subTest(extrait=extrait):
+                self.commiter(chemin, texte, message)
+                # Retiré ensuite : l'historique publié le contiendrait quand même.
+                self.git("rm", "-q", "-f", chemin)
+                self.git("-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", f"fix: retirer\n\n{CORPS}")
+                self.refuse(self.pousser(DEV), extrait)
+                self.git("reset", "-q", "--hard", base)
+
+    def test_dev_exige_une_validation(self):
+        self.commiter("src/a.cpp")
+        self.refuse(self.pousser(DEV), "avant la compilation de référence")
+        self.installer_faux_compilateur()
+        self.refuse(self.pousser(DEV), "aucune validation")
+        self.accepte(self.valider("tests", "--cible", DEV))
+        self.accepte(self.pousser(DEV))
+        self.commiter("Documentation/suite.md")
+        self.accepte(self.pousser(DEV))
+        self.commiter("src/b.cpp")
+        self.refuse(self.pousser(DEV), "aucune validation")
+        self.resultats(echecs=1)
+        self.assertEqual(self.valider("tests", "--cible", DEV).returncode, 1)
+        self.refuse(self.pousser(DEV), "test(s) en échec")
+
+    def test_rapports(self):
+        sha = self.installer_faux_compilateur()
+        self.ecrire("oublié.txt")
+        self.refuse(self.valider("tests", "--cible", TEST), "non commitées")
+        (self.depot / "oublié.txt").unlink()
+        self.refuse(self.valider("relecture", "--cible", TEST, "--agent", "a", "--verdict", "positif"), "aucun rapport")
+        self.accepte(self.valider("tests", "--cible", TEST))
+        self.refuse(self.valider("verifier", "--cible", TEST), "relecture absente")
+        avis = ("--cible", TEST, "--agent", "relecteur")
+        self.refuse(self.valider("relecture", *avis, "--verdict", "positif", "--probleme", "x"), "ne peut pas lister")
+        self.accepte_ou_incomplet(self.valider("relecture", *avis, "--verdict", "positif", "--documentation", "a-jour"))
+        self.refuse(self.valider("securite", *avis, "--verdict", "negatif", "--probleme", "fuite"), "sécurité négative")
+        self.accepte(self.valider("securite", *avis, "--verdict", "positif"))
+        self.accepte(self.valider("verifier", "--cible", TEST))
+        self.assertIn("POSITIF", self.valider("resume", "--cible", TEST).stdout)
+        fichier = self.rapport(sha, TEST)
+        fichier.write_text(fichier.read_text(encoding="utf-8").replace('"reussis": 10', '"reussis": 11'), encoding="utf-8")
+        self.refuse(self.valider("verifier", "--cible", TEST), "modifié à la main")
+
+    def accepte_ou_incomplet(self, r):
+        self.assertIn("Avis enregistré", r.stdout, r.stderr)
+
+    def test_ecarts_et_essais(self):
+        avis = ("--agent", "relecteur", "--verdict", "positif")
+        self.installer_faux_compilateur(reussis=8, ignores=1, essais={"restauration": resultat(1, echecs=1)})
+        self.accepte(self.valider("tests", "--cible", MAIN))
+        self.valider("securite", "--cible", MAIN, *avis)
+        r = self.valider("relecture", "--cible", MAIN, *avis, "--documentation", "a-jour")
+        for extrait in ("ignoré(s) sans justification", "nombre de tests baisse", "essai obligatoire non réussi : restauration"):
+            self.refuse(r, extrait)
+        r = self.valider("relecture", "--cible", MAIN, *avis, "--documentation", "a-jour", "--ignores-justifies", "a",
+                         "--baisse-justifiee", "b")
+        self.assertNotIn("justification", r.stdout)
+        self.refuse(r, "restauration")
+
+
+if __name__ == "__main__":
+    unittest.main()

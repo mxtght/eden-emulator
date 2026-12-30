@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 RACINE = Path(__file__).resolve().parents[1]
+EMAIL = "1+testeur@users.noreply.github.com"
 CORPS = "Décrit la modification, sa raison et son impact."
 
 
@@ -20,7 +21,7 @@ def supprimer(dossier):
 
 
 def environnement():
-    env = {cle: v for cle, v in os.environ.items() if not cle.startswith(("GIT_", "CLAUDE_"))}
+    env = {cle: v for cle, v in os.environ.items() if not cle.startswith(("GIT_", "CLAUDE_", "GH_"))}
     env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
     return env
 
@@ -37,7 +38,8 @@ class DepotJetable(unittest.TestCase):
         self.depot = self.temporaire / "dépôt principal"
         self.depot.mkdir()
         for nom in (".githooks", ".claude/hooks", ".claude/settings.json", "scripts", "Secrets/README.md",
-                    "Secrets/.env.example", "Artefact/README.md", ".gitignore", ".gitattributes"):
+                    "Secrets/.env.example", "Artefact/README.md", ".gitignore", ".gitattributes",
+                    "hooks/pre-commit", "cpmfile.json"):
             source, cible = RACINE / nom, self.depot / nom
             if source.is_dir():
                 shutil.copytree(source, cible, ignore=shutil.ignore_patterns("__pycache__"))
@@ -46,9 +48,10 @@ class DepotJetable(unittest.TestCase):
                 shutil.copy2(source, cible)
         self.git("init", "-q", "-b", "principal")
         self.git("config", "user.name", "Testeur")
-        self.git("config", "user.email", "testeur@exemple.invalid")
+        self.git("config", "user.email", EMAIL)
         self.git("add", "-A")
         self.git("commit", "-q", "-m", "init")
+        self.git("update-ref", "refs/remotes/upstream/master", "HEAD")
         self.git("config", "core.hooksPath", ".githooks")
         self.worktree = self.depot / ".claude" / "worktrees" / "essai"
         self.git("worktree", "add", "-q", "-b", "essai", str(self.worktree))
@@ -65,5 +68,5 @@ class DepotJetable(unittest.TestCase):
     def ecrire(self, chemin, texte="contenu\n", cwd=None):
         cible = Path(cwd or self.depot) / chemin
         cible.parent.mkdir(parents=True, exist_ok=True)
-        cible.write_text(texte, encoding="utf-8")
+        cible.write_bytes(texte.encode("utf-8"))
         return cible

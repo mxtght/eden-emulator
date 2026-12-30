@@ -3,7 +3,8 @@ import os
 import re
 import sys
 
-from commun import fusion_en_cours, git, preparer_sorties, refuser
+from commun import commit_eden, fusion_en_cours, git, preparer_sorties, refuser
+from personnel import NOREPLY, donnee_personnelle, noms_du_poste
 
 TYPES = "feat|fix|docs|refactor|test|chore|perf|build|ci|style|revert"
 SUJET = re.compile(rf"^(?:{TYPES})(?:\([^()\s][^()]*\))?!?: \S.*$")
@@ -67,13 +68,23 @@ def controler(message, fusion=False, editeur=True):
 
 def main():
     preparer_sorties()
+    if commit_eden():
+        return
     with open(sys.argv[1], encoding="utf-8", errors="replace") as fichier:
         message = fichier.read()
     # Git définit GIT_EDITOR=":" pour les hooks quand aucun éditeur n'est ouvert.
     problemes = controler(message, fusion_en_cours(), os.environ.get("GIT_EDITOR") != ":")
     for role in ("GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"):
-        if mention(git("var", role).decode("utf-8", "replace")):
+        identite = git("var", role).decode("utf-8", "replace")
+        if mention(identite):
             problemes.append(f"{role} désigne une IA. L'auteur doit être l'identité Git du propriétaire du projet.")
+        if not NOREPLY.match(identite.partition("<")[2].partition(">")[0]):
+            problemes.append(f"{role} : utiliser l'adresse noreply GitHub (git config user.email), le fork est public.")
+    noms = noms_du_poste()
+    for numero, ligne in enumerate(message.splitlines(), 1):
+        nature = donnee_personnelle(ligne, noms)
+        if nature:
+            problemes.append(f"Message, ligne {numero} : {nature}. Le fork est public.")
     if problemes:
         refuser("commit-msg", problemes)
 

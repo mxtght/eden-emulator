@@ -69,6 +69,42 @@ class HooksGit(DepotJetable):
         self.refuse(self.commit(env={"GIT_AUTHOR_NAME": "Claude"}), "GIT_AUTHOR_IDENT")
         resultat = self.git("commit", "--author=Claude <c@exemple.invalid>", "-m", f"{SUJET}\n\n{CORPS}", ok=False)
         self.refuse(resultat, "GIT_AUTHOR_IDENT")
+        self.refuse(self.commit(env={"GIT_COMMITTER_EMAIL": "moi@exemple.invalid"}), "noreply")
+
+    def test_donnees_personnelles(self):
+        chemin = "C:" + "\\Users\\" + "quelquun\\x"
+        for texte, extrait in (
+            (f"dossier = {chemin}\n", "chemin personnel"),
+            ("/home" + "/quelquun/x\n", "chemin personnel"),
+            ("contact : prenom.nom@" + "fournisseur.fr\n", "adresse e-mail"),
+        ):
+            with self.subTest(texte=texte):
+                self.preparer("notes.txt", texte)
+                self.refuse(self.commit(), extrait)
+        self.preparer("notes.txt", "C:" + "\\Users\\Public et a@exemple.invalid et @media\n")
+        self.accepte(self.commit())
+        self.preparer("b.txt")
+        self.refuse(self.commit(f"{SUJET}\n\n{CORPS} Voir {chemin}."), "Message, ligne 3")
+
+    def test_hook_eden_appele(self):
+        self.preparer("src/a.cpp", "int a;   \n")
+        self.refuse(self.commit(), "hook d'Eden")
+        self.preparer("src/a.cpp", "int a;\n")
+        self.accepte(self.commit())
+
+    def test_commit_eden_exempte(self):
+        self.git("checkout", "-q", "-b", "eden")
+        self.ecrire("eden.txt", "auteur@" + "eden-exemple.dev\n")
+        self.git("add", "-A")
+        self.git("-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", "[core] Fix")
+        self.git("update-ref", "refs/remotes/upstream/master", "HEAD")
+        self.git("checkout", "-q", "principal")
+        self.git("cherry-pick", "eden")
+        # Une fusion d'Eden n'est pas bloquée par les données déjà publiques d'Eden.
+        self.git("reset", "-q", "--hard", "HEAD~1")
+        self.preparer()
+        self.accepte(self.commit())
+        self.accepte(self.git("merge", "--no-edit", "eden", ok=False))
 
     def test_journal_obligatoire(self):
         for cwd in self.dans_les_deux():

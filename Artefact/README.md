@@ -13,3 +13,4 @@ Les originaux sont toujours dans le dossier principal du projet, jamais seulemen
 | `logs/` | Journaux d'exécution |
 | `telechargements/` | Fichiers téléchargés |
 | `builds/` | Compilations temporaires |
+| `validations/` | Rapports de validation scellés, écrits seulement par `scripts/valider.py`. À conserver : ils autorisent les push et les fusions |

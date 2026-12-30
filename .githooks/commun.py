@@ -16,6 +16,20 @@ def git(*args):
     ).stdout
 
 
+def git_souple(*args):
+    """Sortie texte de git, vide en cas d'échec."""
+    resultat = subprocess.run(["git", *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    return resultat.stdout.decode("utf-8", "replace").strip() if resultat.returncode == 0 else ""
+
+
+def commit_eden():
+    """Vrai pendant le report (cherry-pick) d'un commit déjà présent dans upstream/master."""
+    commit = git_souple("rev-parse", "-q", "--verify", "CHERRY_PICK_HEAD")
+    return bool(commit) and subprocess.run(
+        ["git", "merge-base", "--is-ancestor", commit, "refs/remotes/upstream/master"], stderr=subprocess.DEVNULL
+    ).returncode == 0
+
+
 def fusion_en_cours():
     chemin = git("rev-parse", "--git-path", "MERGE_HEAD").decode("utf-8").strip()
     return os.path.exists(chemin)

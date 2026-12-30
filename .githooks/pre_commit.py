@@ -1,8 +1,10 @@
-"""Hook pre-commit : entrée de journal, secrets évidents, contenu de Secrets/ et d'Artefact/."""
+"""Hook pre-commit : journal, secrets évidents, données personnelles, Secrets/, Artefact/, puis hook d'Eden."""
 import re
+import subprocess
 import sys
 
-from commun import fusion_en_cours, git, preparer_sorties, refuser
+from commun import commit_eden, fusion_en_cours, git, preparer_sorties, refuser
+from personnel import donnee_personnelle, noms_du_poste
 
 EXCEPTIONS = {"Secrets/README.md", "Secrets/.env.example", "Artefact/README.md"}
 DOSSIER_JOURNAL = "Documentation/journal/"
@@ -56,6 +58,16 @@ def lignes_ajoutees(chemin):
             numero += 1
 
 
+def version_eden(chemin):
+    """Lignes du fichier dans Eden : elles sont déjà publiques et ne sont pas contrôlées."""
+    resultat = subprocess.run(
+        ["git", "show", f"refs/remotes/upstream/master:{chemin}"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+    )
+    if resultat.returncode:
+        return None
+    return {ligne.rstrip("\r") for ligne in resultat.stdout.decode("utf-8", "replace").split("\n")}
+
+
 def type_de_secret(ligne):
     for nom, motif in SECRETS:
         if motif.search(ligne):
@@ -69,16 +81,23 @@ def type_de_secret(ligne):
 def controler(changements, fusion):
     problemes = []
     presents = [chemin for statut, chemin in changements if statut != "D"]
+    noms = noms_du_poste()
 
     for chemin in presents:
         if chemin.lower().startswith(("secrets/", "artefact/")) and chemin not in EXCEPTIONS:
             problemes.append(f"{chemin} : contenu réservé au poste. Le retirer avec « git rm --cached ».")
             continue
-        if FICHIERS_SECRETS.search(chemin):
+        eden = version_eden(chemin)
+        if FICHIERS_SECRETS.search(chemin) and eden is None:
             problemes.append(f"{chemin} : type de fichier secret. Le déplacer dans Secrets/ et compléter l'inventaire.")
             continue
         for numero, ligne in lignes_ajoutees(chemin):
+            if eden and ligne in eden:
+                continue
             nom = type_de_secret(ligne)
+            personnel = donnee_personnelle(ligne, noms)
+            if personnel:
+                problemes.append(f"{chemin}:{numero} : {personnel}. Le fork est public : retirer cette donnée.")
             if nom is None and chemin == "Secrets/.env.example" and re.match(r"^\s*[^#\s=][^=]*=\s*\S", ligne):
                 nom = "valeur renseignée dans le modèle"
             if nom:
@@ -96,10 +115,15 @@ def controler(changements, fusion):
 
 def main():
     preparer_sorties()
+    if commit_eden():
+        return
     fusion = "--fusion" in sys.argv[1:] or fusion_en_cours()
     problemes = controler(index_modifie(), fusion)
     if problemes:
         refuser("pre-commit", problemes)
+    # core.hooksPath court-circuite le hook d'Eden : il est appelé ici.
+    if not fusion and subprocess.run(["sh", "hooks/pre-commit"]).returncode:
+        refuser("hook d'Eden", ["Espaces en fin de ligne ou tabulation dans src/ ou CMakeLists.txt."])
 
 
 if __name__ == "__main__":

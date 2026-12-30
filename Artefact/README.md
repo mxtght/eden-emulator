@@ -16,4 +16,5 @@ Les originaux sont toujours dans le dossier principal du projet, jamais seulemen
 | `outils/` | Outils de compilation portables installés par `scripts/outils.py` : CMake, Ninja, glslang, NSIS |
 | `installateurs/` | Installateurs Windows créés par `scripts/creer_installateur.py` |
 | `sauvegardes-eden/` | Copies vérifiées des vraies sauvegardes du propriétaire. **Ne jamais modifier ni supprimer** : dossier verrouillé par Windows, voir `Documentation/README.md` |
+| `copies-avant-essai/` | Copies vérifiées des vraies sauvegardes, faites avant un essai réel. Même règle et même verrou, posé sur chaque copie |
 | `validations/` | Rapports de validation scellés, écrits seulement par `scripts/valider.py`. À conserver : ils autorisent les push et les fusions |

@@ -16,6 +16,10 @@
 
 L'affichage du bac à sable se coupe à chaque ouverture, avec ou sans carte graphique partagée, avec ou sans réseau. Son journal montre `dwm.exe`, un composant de Windows, qui plante en boucle avant l'installation d'Eden. L'essai a donc été lancé sans session d'utilisateur, avec le compte système.
 
+## Copie avant l'essai réel
+
+Avec l'accord du propriétaire, Eden fermé : 15 fichiers (sauvegardes, profils, réglages, temps de jeu) copiés dans `Artefact/copies-avant-essai/2026-12-30_2245/`, identiques aux originaux et à la première copie par empreinte SHA-256. Copie verrouillée, écriture refusée vérifiée. Les originaux ont seulement été lus.
+
 ## Fichiers
 
 Scripts, configurations et résultats : `Artefact/tests/bac_a_sable/`, à garder pour refaire l'essai.

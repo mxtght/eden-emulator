@@ -1,0 +1,125 @@
+# Conception de Cloud Sync
+
+Statut : proposition. Le service cloud attend le choix du propriétaire. La partie locale n'en dépend pas.
+
+## Ce que fait Eden aujourd'hui
+
+| Étape | Code | Constat |
+| --- | --- | --- |
+| Ouverture | `fsp_srv.cpp`, `OpenSaveDataFileSystem` et `…BySystemSaveDataId` | Seul endroit où l'on sait qu'un `IFileSystem` est une sauvegarde, et laquelle. |
+| Emplacement | `savedata_factory.cpp`, `GetFullPath` | Deux dispositions possibles : ancienne (`user/save/0…0/<utilisateur>/<jeu>`) et future (`user/save/account/…`). Il faut utiliser le chemin réellement ouvert, sans le recalculer. |
+| Écriture | `fs_i_file.cpp` → `vfs_real.cpp` → `IOFile` (`fwrite`) | Le jeu écrit directement dans le dossier final. Il n'y a pas de journal comme sur la console. |
+| Validation | `IFileSystem::Commit()` | Ne fait rien et répond « réussi ». |
+| Validation groupée | `IMultiCommitManager::Commit()` | Ne fait rien non plus. Des jeux peuvent ne valider que par ce chemin. |
+| Arrêt | `core.cpp`, `ShutdownMainProcess` | Après `services.reset()` et `fs_controller.Reset()`, plus aucun jeu n'écrit. |
+
+Quatre conséquences :
+
+1. **Tampon.** Un fichier encore ouvert peut garder des données dans le tampon de `fwrite`. Un instantané pris au `Commit()` doit d'abord vider les fichiers ouverts, sinon il est incomplet.
+2. **Pas de retour arrière.** Un crash pendant l'écriture laisse un dossier local à moitié écrit. La dernière version validée sert alors de secours.
+3. **Profils.** L'identifiant d'utilisateur est créé au hasard sur chaque PC. Sur un PC neuf, il faut relier le profil local au profil du cloud, sinon aucune sauvegarde n'est retrouvée.
+4. **Types.** On synchronise `Account` et `Device` de l'espace `User`. On exclut `Cache`, `Temporary`, `System` et BCAT, qui ne contiennent pas de progression.
+
+## Principe
+
+Une sauvegarde est une suite de **versions immuables**, comme des commits Git.
+
+- Une version contient la liste des fichiers (chemin, taille, SHA-256), son ou ses parents, l'appareil et un numéro d'ordre. Son identifiant est l'empreinte de ce contenu.
+- « Plus récent » veut dire « descend de », jamais « a une heure plus grande ». L'heure est seulement affichée.
+- Deux versions dont aucune ne descend de l'autre forment un **conflit**. Les deux sont gardées et l'utilisateur choisit. Son choix crée une version qui a les deux pour parents.
+- On ajoute, on n'écrase et on n'efface jamais. L'interface du service cloud n'a **pas de fonction de suppression**.
+- Une sauvegarde locale vide ou disparue ne crée pas de version : rien n'est propagé, et la restauration est proposée.
+
+## Composants
+
+| Composant | Rôle |
+| --- | --- |
+| `Snapshot` | Lit un dossier et en fait une version cohérente. |
+| `VersionStore` | Garde blocs et versions sur disque, contrôle les empreintes, écrit de façon atomique. |
+| `VersionGraph` | Compare deux versions : identique, en avance, en retard, divergente. |
+| `Restorer` | Remplace un dossier de sauvegarde, avec reprise après coupure. |
+| `UploadQueue` | Envoie en arrière-plan, reprend après une panne. |
+| `CloudProvider` | Interface : `Put`, `Get`, `List`. Un service = une classe. |
+| `SyncManager` | Coordonne, et expose l'état à l'interface graphique. |
+
+Le code va dans `src/cloud_sync/`, bibliothèque séparée qui dépend de `common`. Les fichiers d'Eden ne reçoivent que de courts appels.
+
+## Cycle de vie
+
+**Pendant le jeu**
+
+1. Chaque modification (écriture, création, suppression, renommage, taille) augmente un compteur propre à la sauvegarde.
+2. `Commit()` vide les fichiers ouverts, note le compteur et réveille le fil d'arrière-plan. Le jeu continue aussitôt.
+3. Le fil copie le dossier. Si le compteur a changé pendant la copie, elle est jetée et refaite.
+4. Si le jeu écrit sans arrêt, la copie échoue plusieurs fois. Le `Commit()` suivant la fait alors lui-même, une fois : c'est le seul cas où le jeu attend, et la durée est mesurée.
+5. La version est enregistrée sur disque, puis envoyée. L'envoi écrit les blocs d'abord et la version en dernier : une version visible dans le cloud est toujours complète.
+
+**Jeu qui ne valide pas.** Après 5 secondes sans écriture, et toujours à l'arrêt, un instantané est pris. Il est marqué « sans validation du jeu ».
+
+**File d'attente.** Elle n'est pas un fichier à part : ce sont les versions locales sans accusé de réception. Rien ne peut donc se désynchroniser. Chaque envoi peut être répété sans risque.
+
+**Au lancement d'un jeu**, avant que le jeu ouvre sa sauvegarde :
+
+| État local | Cloud | Action |
+| --- | --- | --- |
+| Identique à la dernière version connue | En avance | Copie locale, puis récupération |
+| Modifié hors suivi | Inchangé | Nouvelle version locale, puis envoi |
+| Modifié hors suivi | En avance | Conflit : l'utilisateur choisit |
+| Absent ou vide | Présent | Restauration proposée |
+| Peu importe | Injoignable | Avertissement, puis jeu possible hors ligne |
+
+**Remplacement d'un dossier.** Version de secours enregistrée, nouveau dossier préparé et vérifié à côté, puis deux renommages notés dans un journal. Au démarrage suivant, un journal incomplet est terminé ou annulé. Aucun remplacement pendant que le jeu tourne.
+
+**Deux Eden ouverts sur le même dossier** : un verrou sur le stockage local ; le second n'a pas la synchronisation et l'affiche.
+
+## Sécurité
+
+- Chiffrement sur le PC avant envoi : AES-256-GCM, clé dérivée d'une phrase de passe. Le service ne voit ni contenu, ni nom de jeu, ni nom de fichier.
+- **Contrepartie : sans la phrase de passe, les sauvegardes du cloud sont perdues.** Eden demande de la noter à l'activation et vérifie la saisie.
+- Transport en HTTPS, certificat vérifié. Identifiants dans le coffre du système (DPAPI sous Windows), jamais dans le fichier de configuration ni les logs.
+- Toute donnée reçue est non fiable : tailles bornées, chemins relatifs vérifiés, empreinte contrôlée avant usage.
+
+## Services cloud possibles
+
+Prix relevés le 30 décembre 2026. Une sauvegarde pèse le plus souvent de quelques Ko à quelques dizaines de Mo, donc 10 Go suffisent en général.
+
+| | Backblaze B2 | Cloudflare R2 | Google Drive |
+| --- | --- | --- | --- |
+| Gratuit | 10 Go | 10 Go | 15 Go, partagés avec Gmail et Photos |
+| Au-delà | 6,95 $/To/mois | 0,015 $/Go/mois (0,0185 $ pour les abonnements pris dès 2027) | Abonnement Google |
+| Protection contre l'effacement | Forte : versions verrouillables, clé sans droit de suppression | Bonne : verrou du dossier, retirable depuis le compte | Faible : l'application peut effacer ses fichiers |
+| Mise en place | Compte, espace de stockage, clé à coller | Compte, abonnement R2 à activer, clé à coller | Connexion Google, mais projet Google Cloud à créer et à publier |
+| Risque principal | Service peu connu du grand public | Pas de versions natives | Accès expirant tous les 7 jours tant que le projet n'est pas publié |
+
+**Recommandation : Backblaze B2.** C'est le seul des trois où même un PC piraté ou un défaut d'Eden ne peut pas détruire les versions verrouillées. Il utilise le protocole S3, comme R2 et de nombreux autres services, y compris auto-hébergés : le même code permettra d'en changer.
+
+À vérifier à la création du compte, car la documentation consultée ne le dit pas : carte bancaire demandée ou non, choix de la région européenne.
+
+Sources : [tarifs B2](https://www.backblaze.com/cloud-storage/pricing), [droits des clés B2](https://www.backblaze.com/docs/cloud-storage-application-key-capabilities), [verrouillage B2](https://www.backblaze.com/docs/cloud-storage-object-lock), [tarifs R2](https://developers.cloudflare.com/r2/pricing/), [verrous R2](https://developers.cloudflare.com/r2/buckets/bucket-locks/), [API S3 de R2](https://developers.cloudflare.com/r2/api/s3/api/), [accès Google Drive](https://developers.google.com/workspace/drive/api/guides/api-specific-auth), [expiration Google](https://developers.google.com/identity/protocols/oauth2), [quota Google](https://support.google.com/drive/answer/9312312).
+
+## Comparaison avec Syncthing
+
+Eden documente déjà [Syncthing](../docs/user/SyncthingGuide.md). Il est gratuit, sans compte, fonctionne avec tous les jeux et garde les données chez soi. Pour quelqu'un qui a deux PC souvent allumés, il peut suffire.
+
+| | Syncthing | Cloud Sync |
+| --- | --- | --- |
+| Copie si le seul PC allumé est détruit | Non, il faut un second appareil | Oui |
+| Moment de l'envoi | Dès qu'un fichier change, même au milieu d'une écriture | Après validation par le jeu |
+| Suppression locale | Propagée aux autres appareils | Jamais propagée |
+| Conflit | Fichier par fichier, à trier à la main | Sauvegarde entière, choix dans Eden |
+| Récupération avant de jouer | Non garantie | Contrôlée au lancement |
+
+## Limites
+
+- Ce qui n'est pas encore envoyé quand le PC meurt est perdu. L'interface affiche les envois en attente et le délai mesuré.
+- Un jeu qui enregistre une progression déjà corrompue crée une version corrompue. Les versions précédentes restent disponibles.
+- Un jeu lancé depuis un autre jeu ou depuis le menu de la console passe par un autre chemin : à étudier avant de le couvrir.
+- Première cible : l'application de bureau sous Windows. Ailleurs, la fonction reste désactivée.
+
+## Ordre de réalisation
+
+1. Instantané, stockage des versions, comparaison, restauration, avec tests.
+2. File d'attente, faux service cloud, tests de panne.
+3. Raccordement à Eden : `Commit()`, arrêt, lancement.
+4. Chiffrement et service choisi.
+5. Interface graphique.

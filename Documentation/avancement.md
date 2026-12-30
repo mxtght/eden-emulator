@@ -14,10 +14,10 @@
 
 ## À faire
 
-- Étape 1 : plugin `clangd-lsp`.
+- Étape 1 : vérifier `clangd` sur le code d'Eden (plugin activé).
 - Corriger `qt_review_lint.py --diff` sous Windows, avec un test, ou garder la commande de remplacement.
 - Étape 2 : compilation de référence, tests existants, skill `eden-build`.
-- Étape 3 : étude du chemin d'une sauvegarde, conception, skill `eden-save-sync`.
+- Partie locale de la [conception](conception-cloud-sync.md) : instantané, versions, restauration, file d'attente.
 - Étape 4 : point d'arrêt, choix du service cloud par le propriétaire.
 - Étapes 5 et 6 : développement par lots, validation, fusion vers `cloud-sync-main`.
 

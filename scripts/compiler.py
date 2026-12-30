@@ -26,6 +26,7 @@ from vie_privee import ListeAbsente, binaire_personnel, noms_du_poste
 
 RACINE = Path(__file__).resolve().parents[1]
 BUILD = RACINE / "build"
+LIMITE_TESTS = 900  # secondes, pour toute la suite d'Eden
 ESSAIS = {"perte_donnees": "[cloud_perte]", "restauration": "[cloud_restauration]"}
 OPTIONS = [
     "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_C_COMPILER=clang-cl", "-DCMAKE_CXX_COMPILER=clang-cl",
@@ -115,10 +116,10 @@ def isoler_donnees():
     (BUILD / "bin" / "user").mkdir(parents=True, exist_ok=True)
 
 
-def lancer(commande, env):
+def lancer(commande, env, limite=None):
     # Priorité réduite : le poste reste utilisable pendant une compilation.
     options = {"creationflags": subprocess.BELOW_NORMAL_PRIORITY_CLASS} if os.name == "nt" else {}
-    return subprocess.run(commande, cwd=RACINE, env=env, stdin=subprocess.DEVNULL, **options).returncode
+    return subprocess.run(commande, cwd=RACINE, env=env, stdin=subprocess.DEVNULL, timeout=limite, **options).returncode
 
 
 def compiler(env, cible, reconfigurer):
@@ -133,13 +134,24 @@ def compiler(env, cible, reconfigurer):
     return lancer([cmake, "--build", "build", "--parallel", taches, *(["--target", cible] if cible else [])], env)
 
 
+def programme_tests():
+    return [str(BUILD / "bin" / ("tests.exe" if os.name == "nt" else "tests"))]
+
+
 def suite_eden(env, filtre):
     """Tests Catch2 : un rapport XML, dont les chiffres sont recoupés avec le code de retour."""
-    executable = BUILD / "bin" / ("tests.exe" if os.name == "nt" else "tests")
     with tempfile.TemporaryDirectory(prefix="tests-") as dossier:
         rapport = Path(dossier) / "rapport.xml"
-        code = lancer([str(executable), *([filtre] if filtre else []), "--reporter", f"XML::out={rapport}",
-                       "--reporter", "console::out=-", "--allow-running-no-tests"], env)
+        try:
+            code = lancer([*programme_tests(), *([filtre] if filtre else []), "--reporter", f"XML::out={rapport}",
+                           "--reporter", "console::out=-", "--allow-running-no-tests"], env, LIMITE_TESTS)
+        except subprocess.TimeoutExpired:
+            # Un test figé est un échec : le nommer, sans attendre indéfiniment.
+            partiel = rapport.read_text(encoding="utf-8", errors="replace") if rapport.is_file() else ""
+            noms = re.findall(r'<TestCase name="([^"]*)"', partiel)
+            nom = f"tests figés après {LIMITE_TESTS} s, dernier test commencé : {noms[-1] if noms else 'inconnu'}"
+            print(nom)
+            return {"nom": "eden", "reussis": 0, "echecs": 1, "ignores": 0, "liste_echecs": [nom], "liste_ignores": [], "code": 1}
         suite = {"nom": "eden", "reussis": 0, "echecs": 0, "ignores": 0, "liste_echecs": [], "liste_ignores": [], "code": code}
         try:
             arbre = ET.parse(rapport)

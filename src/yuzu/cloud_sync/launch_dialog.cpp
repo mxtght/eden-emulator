@@ -22,12 +22,14 @@ LaunchDialog::LaunchDialog(QWidget* parent, CloudSync::Service& service, SyncMan
                            const std::vector<VersionInfo>& history)
     : QDialog(parent) {
     setWindowTitle(tr("Cloud Save Sync"));
-    setMinimumWidth(480);
     auto* layout = new QVBoxLayout(this);
+    // The window always has the size of what it shows, whatever the font and the language.
+    layout->setSizeConstraint(QLayout::SetFixedSize);
     const auto add_text = [layout](const QString& text) {
         auto* label = new QLabel(text);
         label->setTextFormat(Qt::PlainText);
         label->setWordWrap(true);
+        label->setMinimumWidth(480);
         layout->addWidget(label);
     };
     const auto describe = [&](const Hash& id) {
@@ -44,7 +46,7 @@ LaunchDialog::LaunchDialog(QWidget* parent, CloudSync::Service& service, SyncMan
     };
     const auto add_copy_button = [&] {
         if (plan.local) {
-            add_button(tr("Download a Copy of the Save of This Computer..."),
+            add_button(tr("Export the Local Save..."),
                        [this, &service, &manager, save_key, local = *plan.local] {
                            SaveCopy(this, service, manager, save_key, local);
                        });
@@ -52,35 +54,33 @@ LaunchDialog::LaunchDialog(QWidget* parent, CloudSync::Service& service, SyncMan
     };
 
     if (!plan.cloud_checked) {
-        add_text(tr("The cloud could not be checked: only the saves kept on this computer are "
-                    "shown. The cloud may hold a more recent one."));
+        add_text(tr("The cloud could not be checked. Only local versions are displayed; the cloud "
+                    "may contain a more recent save."));
     }
     switch (plan.action) {
     case LaunchAction::Update: {
         const auto version = plan.versions.front();
-        add_text(
-            tr("%1: there is a more recent save than the one in use on this computer.").arg(name));
-        add_text(tr("More recent: %1").arg(describe(version)));
+        add_text(tr("%1: a more recent save is available.").arg(name));
+        add_text(tr("Most recent save: %1").arg(describe(version)));
         if (plan.local) {
-            add_text(tr("In use on this computer: %1").arg(describe(*plan.local)));
+            add_text(tr("Local save: %1").arg(describe(*plan.local)));
         }
-        add_text(
-            tr("Using the more recent save replaces the one in use on this computer. If you may "
-               "need it later, download a copy first."));
+        add_text(tr("Using the most recent save replaces the local save. Export the local save "
+                    "first if it needs to be kept."));
         add_copy_button();
-        add_button(tr("Use the More Recent Save"), [this, version] {
+        add_button(tr("Use the Most Recent Save"), [this, version] {
             choice = Choice{version, {}};
             accept();
         })->setDefault(true);
-        add_button(tr("Keep the Save in Use"), [this, plan] {
+        add_button(tr("Keep the Local Save"), [this, plan] {
             if (plan.local) {
-                const auto answer = Text::Ask(
-                    this, windowTitle(),
-                    tr("Also make this save the current one in the cloud?\n\nYour other computers "
-                       "will then use it. The more recent save stays in the history.\n\nIf you "
-                       "answer No, you will have to choose again once both have "
-                       "changed."),
-                    QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel);
+                const auto answer =
+                    Text::Ask(this, windowTitle(),
+                              tr("Set the local save as the current version in the cloud?\n\nIt "
+                                 "will be used by the other synchronized computers. The most "
+                                 "recent save remains available in the history.\n\nOtherwise, a "
+                                 "new selection will be required once both saves have changed."),
+                              QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel);
                 if (answer == QMessageBox::Cancel) {
                     return;
                 }
@@ -94,31 +94,28 @@ LaunchDialog::LaunchDialog(QWidget* parent, CloudSync::Service& service, SyncMan
     }
     case LaunchAction::OfferRestore: {
         const auto version = plan.versions.front();
-        add_text(tr("%1: the save is missing on this computer, but it can be put back.").arg(name));
-        add_text(tr("Save found: %1").arg(describe(version)));
-        add_button(tr("Get It Back"), [this, version] {
+        add_text(tr("%1: no local save was found, but a previous save can be restored.").arg(name));
+        add_text(tr("Available save: %1").arg(describe(version)));
+        add_button(tr("Restore the Save"), [this, version] {
             choice = Choice{version, {}};
             accept();
         })->setDefault(true);
-        add_button(tr("Start Without It"), [this] { accept(); });
+        add_button(tr("Start Without Restoring"), [this] { accept(); });
         break;
     }
     default:
-        add_text(tr("%1: there are several saves that progressed separately.").arg(name));
-        add_text(
-            tr("Choose the save to play with. The others stay in the history: you can get them "
-               "back at any time."));
+        add_text(tr("%1: several conflicting saves were found.").arg(name));
+        add_text(tr("Select the save to use. The other saves remain available in the history."));
         if (plan.local && !std::ranges::contains(plan.versions, *plan.local)) {
-            add_text(tr("On this computer: %1").arg(describe(*plan.local)));
+            add_text(tr("Local save: %1").arg(describe(*plan.local)));
         }
-        add_text(
-            tr("The save of this computer is replaced, unless you choose it. If you may need it "
-               "later, download a copy first."));
+        add_text(tr("The local save is replaced unless it is selected. Export it first if a "
+                    "separate copy is needed."));
         add_copy_button();
         for (const auto& version : plan.versions) {
             auto text = describe(version);
             if (plan.local == version) {
-                text = tr("%1 (the save in use here)").arg(text);
+                text = tr("%1 (local save)").arg(text);
             }
             add_button(text, [this, version, plan] {
                 auto replaced = plan.versions;
@@ -129,7 +126,7 @@ LaunchDialog::LaunchDialog(QWidget* parent, CloudSync::Service& service, SyncMan
         }
         break;
     }
-    add_button(tr("Do Not Play Now"), [this] { reject(); });
+    add_button(tr("Cancel Launch"), [this] { reject(); });
 }
 
 } // namespace CloudSyncUi

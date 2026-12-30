@@ -26,15 +26,15 @@ using namespace CloudSync;
 
 CloudSyncDialog::CloudSyncDialog(QWidget* parent, Controller& controller_)
     : QDialog(parent), controller{controller_}, state{new QLabel}, details{new QLabel},
-      connect_button{new QPushButton(tr("Connect..."))}, retry{new QPushButton(tr("Send Now"))},
+      connect_button{new QPushButton(tr("Connect..."))}, retry{new QPushButton(tr("Upload Now"))},
       history{new QPushButton(tr("Saves and History..."))},
       disconnect_button{new QPushButton(tr("Disconnect..."))} {
     setWindowTitle(tr("Cloud Save Sync"));
-    setMinimumWidth(460);
-    auto* introduction = new QLabel(
-        tr("Sends your saves to your own cloud storage as soon as a game saves, so that nothing is "
-           "lost with this computer."));
+    auto* introduction =
+        new QLabel(tr("Save data is uploaded to personal cloud storage each time a game saves, "
+                      "protecting it against the loss of this computer."));
     introduction->setWordWrap(true);
+    introduction->setMinimumWidth(460);
     state->setWordWrap(true);
     state->setTextFormat(Qt::PlainText);
     details->setWordWrap(true);
@@ -47,6 +47,8 @@ CloudSyncDialog::CloudSyncDialog(QWidget* parent, Controller& controller_)
     auto* close = new QDialogButtonBox(QDialogButtonBox::Close);
     Text::NameButtons(close);
     auto* layout = new QVBoxLayout(this);
+    // The window always has the size of what it shows, whatever the font and the language.
+    layout->setSizeConstraint(QLayout::SetFixedSize);
     layout->addWidget(introduction);
     layout->addWidget(state);
     layout->addWidget(details);
@@ -66,11 +68,11 @@ CloudSyncDialog::CloudSyncDialog(QWidget* parent, Controller& controller_)
         dialog.exec();
     });
     connect(disconnect_button, &QPushButton::clicked, this, [this] {
-        const auto answer = Text::Ask(
-            this, windowTitle(),
-            tr("Stop synchronizing on this computer?\n\nYour saves stay on this computer, and the "
-               "cloud keeps what it has. Eden forgets your access."),
-            QMessageBox::Yes | QMessageBox::No);
+        const auto answer =
+            Text::Ask(this, windowTitle(),
+                      tr("Disable synchronization on this computer?\n\nLocal and cloud saves are "
+                         "kept. The cloud credentials are removed from this computer."),
+                      QMessageBox::Yes | QMessageBox::No);
         if (answer == QMessageBox::Yes) {
             controller.Disconnect();
             Refresh();
@@ -91,7 +93,7 @@ void CloudSyncDialog::Refresh() {
     history->setVisible(manager != nullptr);
     connect_button->setEnabled(!playing);
     disconnect_button->setEnabled(!playing);
-    connect_button->setToolTip(playing ? tr("Stop the game first.") : QString{});
+    connect_button->setToolTip(playing ? tr("Unavailable while a game is running.") : QString{});
     disconnect_button->setToolTip(connect_button->toolTip());
 
     QStringList lines;
@@ -99,31 +101,32 @@ void CloudSyncDialog::Refresh() {
         const auto current = manager->GetState();
         lines << tr("Service: %1").arg(Text::Service(connection->kind));
         lines << tr("Folder: %1").arg(QString::fromStdString(connection->directory_label));
-        lines << (connection->folder.master_key ? tr("Encryption: on") : tr("Encryption: off"));
+        lines << (connection->folder.master_key ? tr("Encryption: enabled")
+                                                : tr("Encryption: disabled"));
         lines << tr("Last successful upload: %1")
                      .arg(current.last_upload
                               ? Text::Date(std::chrono::duration_cast<std::chrono::seconds>(
                                                current.last_upload->time_since_epoch())
                                                .count())
-                              : tr("none since Eden was opened"));
+                              : tr("none in this session"));
         if (current.last_delay) {
-            lines << tr("Time it took after the game saved: %1 s")
+            lines << tr("Upload delay: %1 s")
                          .arg(static_cast<double>(current.last_delay->count()) / 1000.0, 0, 'f', 1);
         }
-        lines << tr("Versions not sent yet: %1").arg(current.pending);
+        lines << tr("Pending versions: %1").arg(current.pending);
     }
     details->setText(lines.join(QLatin1Char('\n')));
 }
 
 HistoryDialog::HistoryDialog(QWidget* parent, Controller& controller_)
     : QDialog(parent), controller{controller_}, saves{new QListWidget}, list{new QTreeWidget},
-      restore{new QPushButton(tr("Go Back to This Version..."))},
-      copy{new QPushButton(tr("Download a Copy..."))} {
+      restore{new QPushButton(tr("Restore This Version..."))},
+      copy{new QPushButton(tr("Export a Copy..."))} {
     setWindowTitle(tr("Saves and History"));
     resize(1080, 460);
     list->setRootIsDecorated(false);
     list->setHeaderLabels(
-        {tr("Date"), tr("Computer"), tr("Size"), tr("Why"), tr("Kept in"), tr("State")});
+        {tr("Date"), tr("Computer"), tr("Size"), tr("Origin"), tr("Location"), tr("State")});
     auto* columns = new QHBoxLayout;
     columns->addWidget(saves, 1);
     columns->addWidget(list, 4);
@@ -153,13 +156,13 @@ void HistoryDialog::LoadSaves() {
     }
     std::vector<std::string> found;
     const auto status = RunTask(
-        this, tr("Reading the list of saves..."), tr("Skip"),
-        [&service] { service.CancelQuestions(); }, [&] { return manager->ListSaves(&found); });
+        this, tr("Loading saves..."), tr("Skip"), [&service] { service.CancelQuestions(); },
+        [&] { return manager->ListSaves(&found); });
     service.ResumeQuestions();
     if (status != CloudStatus::Success) {
         QMessageBox::warning(
             this, windowTitle(),
-            tr("%1\nOnly what is on this computer is shown.").arg(Text::Describe(status)));
+            tr("%1\nOnly local versions are displayed.").arg(Text::Describe(status)));
     }
     keys = std::move(found);
     const QSignalBlocker blocker{saves};
@@ -186,17 +189,17 @@ void HistoryDialog::LoadVersions() {
     std::vector<VersionInfo> found;
     bool damaged = false;
     const auto status = RunTask(
-        this, tr("Reading the history..."), tr("Skip"), [&service] { service.CancelQuestions(); },
+        this, tr("Loading history..."), tr("Skip"), [&service] { service.CancelQuestions(); },
         [&] { return manager->GetHistory(key, &found, &damaged, directory); });
     service.ResumeQuestions();
     if (status != CloudStatus::Success) {
         QMessageBox::warning(
             this, windowTitle(),
-            tr("%1\nOnly what is on this computer is shown.").arg(Text::Describe(status)));
+            tr("%1\nOnly local versions are displayed.").arg(Text::Describe(status)));
     }
     if (damaged) {
         QMessageBox::warning(this, windowTitle(),
-                             tr("Some versions cannot be read in the cloud. They are not shown."));
+                             tr("Some cloud versions cannot be read and are not displayed."));
     }
     versions = std::move(found);
     for (const auto& version : versions) {
@@ -206,7 +209,7 @@ void HistoryDialog::LoadVersions() {
         list->addTopLevelItem(new QTreeWidgetItem(
             {Text::Date(version.created), Text::Computer(version.device, service.GetDevice()),
              QLocale().formattedDataSize(static_cast<qint64>(version.size)),
-             Text::Describe(version.origin), place, version.current ? tr("In use") : QString{}}));
+             Text::Describe(version.origin), place, version.current ? tr("Current") : QString{}}));
     }
     for (int column = 0; column < list->columnCount(); ++column) {
         list->resizeColumnToContents(column);
@@ -230,7 +233,8 @@ void HistoryDialog::UpdateButtons() {
         controller.GetService().ReadSaveKey(keys[static_cast<std::size_t>(row)]).has_value();
     copy->setEnabled(version != nullptr);
     restore->setEnabled(version && here && !controller.IsGameRunning());
-    restore->setToolTip(controller.IsGameRunning() ? tr("Stop the game first.") : QString{});
+    restore->setToolTip(controller.IsGameRunning() ? tr("Unavailable while a game is running.")
+                                                   : QString{});
 }
 
 void HistoryDialog::Restore() {
@@ -248,8 +252,8 @@ void HistoryDialog::Restore() {
     }
     QMessageBox question{
         QMessageBox::Question, windowTitle(),
-        tr("Go back to this version?\n%1\n\nIt replaces the save in use, on all of your "
-           "computers. The save in use stays in the history: you can go back to it too.")
+        tr("Restore this version?\n%1\n\nIt will replace the current save on all synchronized "
+           "computers. The current save remains available in the history.")
             .arg(Text::Version(*version, service.GetDevice())),
         QMessageBox::Yes | QMessageBox::No, this};
     question.setTextFormat(Qt::PlainText);
@@ -259,7 +263,7 @@ void HistoryDialog::Restore() {
     QPushButton* download =
         current == versions.end()
             ? nullptr
-            : question.addButton(tr("Download the Save in Use..."), QMessageBox::ActionRole);
+            : question.addButton(tr("Export the Current Save..."), QMessageBox::ActionRole);
     while (true) {
         question.exec();
         if (download && question.clickedButton() == download) {
@@ -280,12 +284,11 @@ void HistoryDialog::Restore() {
     }
     const auto directory = ::Service::FileSystem::GetSyncedSavePath(*QtCommon::vfs, *id);
     const auto result = RunTask(
-        this, tr("Putting your save in place..."), tr("Cancel"),
-        [&service] { service.CancelQuestions(); },
+        this, tr("Restoring the save..."), tr("Cancel"), [&service] { service.CancelQuestions(); },
         [&] { return manager->Choose(key, directory, chosen, replaced); });
     service.ResumeQuestions();
     if (Succeeded(result)) {
-        QMessageBox::information(this, windowTitle(), tr("The save was put in place."));
+        QMessageBox::information(this, windowTitle(), tr("The save was restored."));
     } else {
         QMessageBox::warning(this, windowTitle(),
                              tr("The save was not replaced.\n%1").arg(Text::Describe(result)));

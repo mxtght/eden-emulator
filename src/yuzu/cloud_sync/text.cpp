@@ -30,23 +30,22 @@ QString Text::Describe(Status status) {
     case Status::EmptySave:
         return tr("This save is empty.");
     case Status::ChangedDuringCopy:
-        return tr("The save changed in the meantime. Try again.");
+        return tr("The save was modified during the operation. Try again.");
     case Status::UnsafePath:
-        return tr("The save holds a file whose name cannot be stored safely.");
+        return tr("The save contains a file with an unsupported name.");
     case Status::IoError:
-        return tr("A file could not be read or written. Check the free space on the disk, and that "
-                  "no other program uses the save.");
+        return tr("A file could not be read or written. Check the available disk space and make "
+                  "sure that no other program is using the save.");
     case Status::OtherDisk:
-        return tr("This save is a link to another disk: Eden cannot replace it safely. Nothing was "
-                  "changed.");
+        return tr("This save is a link to another disk and cannot be replaced safely. No changes "
+                  "were made.");
     case Status::Corrupted:
-        return tr("The data is damaged, and was not used.");
+        return tr("The data is corrupted and was not used.");
     case Status::NotFound:
         return tr("The save was not found.");
     case Status::Interrupted:
-        return tr(
-            "This save is being used, or its last replacement was interrupted. Close the game, "
-            "then restart Eden.");
+        return tr("This save is in use, or its last replacement was interrupted. Close the game, "
+                  "then restart Eden.");
     }
     return {};
 }
@@ -56,13 +55,13 @@ QString Text::Describe(CloudStatus status) {
     case CloudStatus::Success:
         return {};
     case CloudStatus::NotFound:
-        return tr("The cloud folder does not hold what was expected. It may have been moved or "
+        return tr("The cloud folder does not contain the expected data. It may have been moved or "
                   "deleted.");
     case CloudStatus::Unavailable:
-        return tr("The cloud cannot be reached. Check your Internet connection.");
+        return tr("The cloud service cannot be reached. Check the Internet connection.");
     case CloudStatus::Rejected:
-        return tr("The cloud service refused. Your access may have expired, or your storage may be "
-                  "full.");
+        return tr("The request was rejected by the cloud service. The access may have expired, or "
+                  "the storage may be full.");
     }
     return {};
 }
@@ -70,17 +69,19 @@ QString Text::Describe(CloudStatus status) {
 QString Text::Describe(ServiceStatus status) {
     switch (status) {
     case ServiceStatus::Disabled:
-        return tr("Cloud Save Sync is off.");
+        return tr("Cloud Save Sync is disabled.");
     case ServiceStatus::Running:
-        return tr("Cloud Save Sync is on.");
+        return tr("Cloud Save Sync is enabled.");
     case ServiceStatus::Unsupported:
-        return tr("Cloud Save Sync only works on Windows for now.");
+        return tr("Cloud Save Sync is currently only available on Windows.");
     case ServiceStatus::AlreadyRunning:
-        return tr("Another Eden window already synchronizes these saves. Close it first.");
+        return tr("These saves are already being synchronized by another instance of Eden. Close "
+                  "it before continuing.");
     case ServiceStatus::ConnectAgain:
-        return tr("The connection settings cannot be read. Connect to the cloud again.");
+        return tr(
+            "The connection settings cannot be read. A new connection to the cloud is required.");
     case ServiceStatus::IoError:
-        return tr("The settings could not be written. Check the free space on the disk.");
+        return tr("The settings could not be saved. Check the available disk space.");
     }
     return {};
 }
@@ -90,24 +91,24 @@ QString Text::Describe(FolderStatus status) {
     case FolderStatus::Success:
         return {};
     case FolderStatus::NotFound:
-        return tr("This is not an Eden folder.");
+        return tr("The selected folder is not an Eden folder.");
     case FolderStatus::PasswordNeeded:
         return tr("This Eden folder is protected by a password.");
     case FolderStatus::WrongPassword:
-        return tr("Wrong password.");
+        return tr("Incorrect password.");
     case FolderStatus::NotEncrypted:
-        return tr("This Eden folder is not encrypted, although you gave a password. Nothing was "
-                  "sent. To encrypt your saves, create another folder.");
+        return tr("A password was entered, but this Eden folder is not encrypted. No data was "
+                  "uploaded. To encrypt saves, create another folder.");
     case FolderStatus::Unsupported:
-        return tr("This Eden folder was made by a more recent version of Eden.");
+        return tr("This Eden folder was created by a more recent version of Eden.");
     case FolderStatus::Damaged:
-        return tr("The information file of this Eden folder is damaged.");
+        return tr("The information file of this Eden folder is corrupted.");
     case FolderStatus::Unavailable:
         return Describe(CloudStatus::Unavailable);
     case FolderStatus::Rejected:
         return Describe(CloudStatus::Rejected);
     case FolderStatus::LocalError:
-        return tr("This computer could not prepare the encryption.");
+        return tr("Encryption could not be initialized on this computer.");
     }
     return {};
 }
@@ -121,11 +122,11 @@ QString Text::Describe(Origin origin) {
     case Origin::Shutdown:
         return tr("When the game stopped");
     case Origin::Untracked:
-        return tr("Found on the computer");
+        return tr("Detected on the computer");
     case Origin::Restore:
-        return tr("Chosen by you");
+        return tr("Restored by the user");
     case Origin::Merge:
-        return tr("Conflict settled by you");
+        return tr("Conflict resolved by the user");
     }
     return {};
 }
@@ -178,7 +179,7 @@ QString Text::Version(const VersionInfo& version, const std::string& own_device)
 QString Text::Save(CloudSync::Service& service, const std::string& save_key) {
     const auto id = service.ReadSaveKey(save_key);
     if (!id) {
-        return tr("Save of a profile that is not on this computer (%1)")
+        return tr("Save of a profile not present on this computer (%1)")
             .arg(QString::fromStdString(save_key.substr(save_key.rfind('-') + 1)));
     }
     auto name = QStringLiteral("%1").arg(id->title, 16, 16, QLatin1Char('0')).toUpper();
@@ -202,8 +203,8 @@ QString Text::Save(CloudSync::Service& service, const std::string& save_key) {
 
 void SaveCopy(QWidget* parent, CloudSync::Service& service, SyncManager& manager,
               const std::string& save_key, const Hash& version) {
-    const auto parent_directory = QFileDialog::getExistingDirectory(
-        parent, Text::tr("Where should the copy of the save be put?"), QDir::homePath());
+    const auto parent_directory =
+        QFileDialog::getExistingDirectory(parent, Text::tr("Export Destination"), QDir::homePath());
     if (parent_directory.isEmpty()) {
         return;
     }
@@ -213,16 +214,17 @@ void SaveCopy(QWidget* parent, CloudSync::Service& service, SyncManager& manager
             .arg(QString::fromStdString(save_key.substr(save_key.rfind('-') + 1)),
                  QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"))));
     const auto result = RunTask(
-        parent, Text::tr("Copying the save..."), Text::tr("Cancel"),
+        parent, Text::tr("Exporting the save..."), Text::tr("Cancel"),
         [&service] { service.CancelQuestions(); },
         [&] { return manager.Export(save_key, version, directory.toStdU16String()); });
     service.ResumeQuestions();
     if (Succeeded(result)) {
         QMessageBox::information(parent, Text::tr("Cloud Save Sync"),
-                                 Text::tr("The save was copied to:\n%1").arg(directory));
+                                 Text::tr("The save was exported to:\n%1").arg(directory));
     } else {
-        QMessageBox::warning(parent, Text::tr("Cloud Save Sync"),
-                             Text::tr("The save was not copied.\n%1").arg(Text::Describe(result)));
+        QMessageBox::warning(
+            parent, Text::tr("Cloud Save Sync"),
+            Text::tr("The save was not exported.\n%1").arg(Text::Describe(result)));
     }
 }
 

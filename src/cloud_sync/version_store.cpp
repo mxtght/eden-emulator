@@ -46,9 +46,14 @@ Status VersionStore::AddBlob(const fs::path& source, const FileDigest& expected)
     }
     const auto path = BlobPath(expected.hash);
     // An existing blob is not trusted blindly: relying on a damaged one would lose the file.
+    const bool trusted = verified.contains(expected.hash);
     if (!CheckBlob(expected)) {
         const auto status = CopyFileAtomic(source, path, expected);
-        if (status != Status::Success) {
+        // Another program may hold a good one: it can neither be read nor replaced for now.
+        std::error_code ec;
+        const bool held = trusted && status == Status::IoError && !HashFile(path) &&
+                          fs::file_size(path, ec) == expected.size && !ec;
+        if (status != Status::Success && !held) {
             return status == Status::Corrupted ? Status::ChangedDuringCopy : status;
         }
     }

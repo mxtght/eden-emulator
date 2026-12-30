@@ -45,6 +45,8 @@ def controler_commits(sha):
         lister = ("diff-tree", "-r", "--root", "--cc", "--no-commit-id", "--name-only", "-z")
         # Retirer un fichier interdit reste permis. Un sous-dépôt ou un nom illisible compte aussi.
         for fichier in filter(None, git(*lister, "--diff-filter=d", commit).decode("utf-8", "replace").split("\0")):
+            if "\ufffd" in fichier:
+                raise Refus(f"commit {court} : nom de fichier illisible, contenu impossible à contrôler.")
             interdit = fichier.lower().startswith(("secrets/", "artefact/")) and fichier not in (
                 "Secrets/README.md", "Secrets/.env.example", "Artefact/README.md")
             if interdit or FICHIERS_SECRETS.search(fichier):

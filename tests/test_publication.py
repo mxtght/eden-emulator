@@ -156,6 +156,15 @@ class Publication(DepotJetable):
         self.git("-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", f"feat: fusionner\n\n{CORPS}")
         self.refuse(self.pousser(DEV, distant=self.origine), "fichier interdit")
 
+    def test_nom_illisible(self):
+        """Un nom qui n'est pas en UTF-8 : le contenu du fichier ne pourrait pas être relu."""
+        objet = subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=self.depot, env=self.env, input=b"\0x",
+                               capture_output=True, check=True).stdout.strip()
+        subprocess.run(["git", "update-index", "-z", "--index-info"], cwd=self.depot, env=self.env,
+                       input=b"100644 " + objet + b"\tDocumentation/caf\xe9.png\0", capture_output=True, check=True)
+        self.git("-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", f"feat: essai\n\n{CORPS}")
+        self.refuse(self.pousser(DEV, distant=self.origine), "nom de fichier illisible")
+
     def test_dev_exige_une_validation(self):
         self.commiter("src/a.cpp")
         self.refuse(self.pousser(DEV), "avant la compilation de référence")

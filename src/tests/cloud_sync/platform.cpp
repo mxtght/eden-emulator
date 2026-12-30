@@ -279,6 +279,15 @@ TEST_CASE("CloudSync: a file held for an instant by an antivirus", "[cloud_sync]
         held = hold(receipt, 20ms);
         REQUIRE(store.HasReceipt(key, first));
     }
+    SECTION("A file that did not change does not prevent recording the others") {
+        const auto digest = store.LoadVersion(key, first)->contents.files.at(0).digest.hash;
+        held = hold(options.root / "store" / "blobs" / digest.substr(0, 2) / digest, 2s);
+        save.Write("b.bin", "two");
+        REQUIRE(manager.RecordSave(key, save.Save()) == Status::Success);
+        held.get();
+        REQUIRE(manager.WaitForUploads(10s));
+        REQUIRE(store.ListVersions(key).size() == 2);
+    }
     SECTION("Uploads do not stop there") {
         cloud.on_version = [&] { held = hold(receipt, 300ms); };
         save.Write("a.bin", "two");

@@ -78,7 +78,8 @@ Status Restorer::CheckCurrent(const RestoreRequest& request) {
         return status;
     }
     std::optional<Hash> head;
-    if (const auto read = store.GetHead(request.save_key, &head); read != Status::Success) {
+    if (const auto read = store.GetHead(request.save_key, request.save_directory, &head);
+        read != Status::Success) {
         return read;
     }
     const auto known = head ? store.LoadVersion(request.save_key, *head) : std::nullopt;
@@ -202,7 +203,8 @@ Status Restorer::RecoverOne(std::string_view save_key, const fs::path& work) {
         }
         return Remove(paths.journal) && Remove(work) ? Status::Success : Status::IoError;
     }
-    if (const auto status = store.SetHead(save_key, id); status != Status::Success) {
+    if (const auto status = store.SetHead(save_key, save_directory, id);
+        status != Status::Success) {
         return status;
     }
     // The journal goes first: without it, whatever remains is known to be useless.

@@ -56,7 +56,7 @@ Le code va dans `src/cloud_sync/`, bibliothèque séparée qui ne dépend d'aucu
 
 Une sauvegarde se nomme `<profil du cloud>-<jeu>`, ou `device-<jeu>` si elle est commune à tous les profils.
 
-Sur le PC, `cloud_sync/owners/<profil du cloud>` retient le profil local qui l'utilise. S'il change (profil recréé, autre profil relié après une reconnexion), sa sauvegarde ne descend pas de la précédente : les deux forment un conflit.
+Sur le PC, `cloud_sync/store/directories/` retient quelle version de quelle sauvegarde chaque dossier contenait. Ce qui suit dans ce dossier en descend. Si le dossier contenait autre chose (autre profil, autre emplacement dans les réglages, dossier vide au lancement), sa progression est séparée : l'utilisateur choisit.
 
 ### Interface
 

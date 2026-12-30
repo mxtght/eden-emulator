@@ -73,7 +73,7 @@ Status TakeSnapshot(VersionStore& store, const fs::path& given, const SnapshotRe
         .origin = request.origin,
     };
     std::optional<Hash> head;
-    if (const auto status = store.GetHead(request.save_key, &head);
+    if (const auto status = store.GetHead(request.save_key, directory, &head);
         status != Status::Success && status != Status::Corrupted) {
         return status;
     }
@@ -106,7 +106,7 @@ Status TakeSnapshot(VersionStore& store, const fs::path& given, const SnapshotRe
                     return Status::ChangedDuringCopy;
                 }
                 *out_id = id;
-                const auto status = store.SetHead(request.save_key, id);
+                const auto status = store.SetHead(request.save_key, directory, id);
                 return status == Status::Success ? Status::Unchanged : status;
             }
         }
@@ -124,7 +124,8 @@ Status TakeSnapshot(VersionStore& store, const fs::path& given, const SnapshotRe
     if (const auto status = store.AddVersion(version, &id); status != Status::Success) {
         return status;
     }
-    if (const auto status = store.SetHead(request.save_key, id); status != Status::Success) {
+    if (const auto status = store.SetHead(request.save_key, directory, id);
+        status != Status::Success) {
         return status;
     }
     *out_id = std::move(id);

@@ -51,29 +51,34 @@ LaunchDialog::LaunchDialog(QWidget* parent, CloudSync::Service& service, SyncMan
         }
     };
 
+    if (!plan.cloud_checked) {
+        add_text(tr("The cloud could not be checked: only the saves kept on this computer are "
+                    "shown. The cloud may hold a more recent one."));
+    }
     switch (plan.action) {
     case LaunchAction::Update: {
         const auto version = plan.versions.front();
-        add_text(tr("%1: the cloud has a more recent save.").arg(name));
-        add_text(tr("In the cloud: %1").arg(describe(version)));
+        add_text(
+            tr("%1: there is a more recent save than the one in use on this computer.").arg(name));
+        add_text(tr("More recent: %1").arg(describe(version)));
         if (plan.local) {
-            add_text(tr("On this computer: %1").arg(describe(*plan.local)));
+            add_text(tr("In use on this computer: %1").arg(describe(*plan.local)));
         }
         add_text(
-            tr("Using the save of the cloud replaces the one on this computer. If you may need "
-               "it later, download a copy first."));
+            tr("Using the more recent save replaces the one in use on this computer. If you may "
+               "need it later, download a copy first."));
         add_copy_button();
-        add_button(tr("Use the Save of the Cloud"), [this, version] {
+        add_button(tr("Use the More Recent Save"), [this, version] {
             choice = Choice{version, {}};
             accept();
         })->setDefault(true);
-        add_button(tr("Keep the Save of This Computer"), [this, plan] {
+        add_button(tr("Keep the Save in Use"), [this, plan] {
             if (plan.local) {
                 const auto answer = Text::Ask(
                     this, windowTitle(),
-                    tr("Also make the save of this computer the current one in the cloud?\n\nYour "
-                       "other computers will then use it. The save the cloud has now stays in the "
-                       "history.\n\nIf you answer No, you will have to choose again once both have "
+                    tr("Also make this save the current one in the cloud?\n\nYour other computers "
+                       "will then use it. The more recent save stays in the history.\n\nIf you "
+                       "answer No, you will have to choose again once both have "
                        "changed."),
                     QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel);
                 if (answer == QMessageBox::Cancel) {
@@ -89,8 +94,8 @@ LaunchDialog::LaunchDialog(QWidget* parent, CloudSync::Service& service, SyncMan
     }
     case LaunchAction::OfferRestore: {
         const auto version = plan.versions.front();
-        add_text(tr("%1: there is no save on this computer, but the cloud has one.").arg(name));
-        add_text(tr("In the cloud: %1").arg(describe(version)));
+        add_text(tr("%1: the save is missing on this computer, but it can be put back.").arg(name));
+        add_text(tr("Save found: %1").arg(describe(version)));
         add_button(tr("Get It Back"), [this, version] {
             choice = Choice{version, {}};
             accept();

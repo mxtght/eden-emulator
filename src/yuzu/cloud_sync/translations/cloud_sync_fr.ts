@@ -384,10 +384,6 @@ Their saves will be synchronized together.</source>
 Leurs sauvegardes seront synchronisées ensemble.</translation>
     </message>
     <message>
-        <source>Linking the profile to the cloud...</source>
-        <translation>Liaison du profil au cloud...</translation>
-    </message>
-    <message>
         <source>The profile "%1" could not be linked to the cloud.</source>
         <translation>Le profil « %1 » n'a pas pu être relié au cloud.</translation>
     </message>
@@ -604,44 +600,52 @@ Elle remplace la sauvegarde utilisée, sur tous tes ordinateurs. La sauvegarde u
         <translation>Télécharger une copie de la sauvegarde de cet ordinateur...</translation>
     </message>
     <message>
-        <source>%1: the cloud has a more recent save.</source>
-        <translation>%1 : le cloud a une sauvegarde plus récente.</translation>
+        <source>The cloud could not be checked: only the saves kept on this computer are shown. The cloud may hold a more recent one.</source>
+        <translation>Le cloud n'a pas pu être vérifié : seules les sauvegardes gardées sur cet ordinateur sont affichées. Le cloud en a peut-être une plus récente.</translation>
     </message>
     <message>
-        <source>In the cloud: %1</source>
-        <translation>Dans le cloud : %1</translation>
+        <source>%1: there is a more recent save than the one in use on this computer.</source>
+        <translation>%1 : il existe une sauvegarde plus récente que celle utilisée sur cet ordinateur.</translation>
     </message>
     <message>
-        <source>On this computer: %1</source>
-        <translation>Sur cet ordinateur : %1</translation>
+        <source>More recent: %1</source>
+        <translation>Plus récente : %1</translation>
     </message>
     <message>
-        <source>Using the save of the cloud replaces the one on this computer. If you may need it later, download a copy first.</source>
-        <translation>Utiliser la sauvegarde du cloud remplace celle de cet ordinateur. Si tu risques d'en avoir besoin, télécharge d'abord une copie.</translation>
+        <source>In use on this computer: %1</source>
+        <translation>Utilisée sur cet ordinateur : %1</translation>
     </message>
     <message>
-        <source>Use the Save of the Cloud</source>
-        <translation>Utiliser la sauvegarde du cloud</translation>
+        <source>Using the more recent save replaces the one in use on this computer. If you may need it later, download a copy first.</source>
+        <translation>Utiliser la plus récente remplace celle de cet ordinateur. Si tu risques d'en avoir besoin, télécharge d'abord une copie.</translation>
     </message>
     <message>
-        <source>Keep the Save of This Computer</source>
-        <translation>Garder la sauvegarde de cet ordinateur</translation>
+        <source>Use the More Recent Save</source>
+        <translation>Utiliser la plus récente</translation>
     </message>
     <message>
-        <source>Also make the save of this computer the current one in the cloud?
+        <source>Keep the Save in Use</source>
+        <translation>Garder celle de cet ordinateur</translation>
+    </message>
+    <message>
+        <source>Also make this save the current one in the cloud?
 
-Your other computers will then use it. The save the cloud has now stays in the history.
+Your other computers will then use it. The more recent save stays in the history.
 
 If you answer No, you will have to choose again once both have changed.</source>
-        <translation>Mettre aussi le cloud à jour avec la sauvegarde de cet ordinateur ?
+        <translation>Mettre aussi le cloud à jour avec cette sauvegarde ?
 
-Tes autres ordinateurs l'utiliseront alors. La sauvegarde actuelle du cloud reste dans l'historique.
+Tes autres ordinateurs l'utiliseront alors. La plus récente reste dans l'historique.
 
 Si tu réponds Non, tu devras choisir à nouveau quand les deux auront changé.</translation>
     </message>
     <message>
-        <source>%1: there is no save on this computer, but the cloud has one.</source>
-        <translation>%1 : il n'y a pas de sauvegarde sur cet ordinateur, mais le cloud en a une.</translation>
+        <source>%1: the save is missing on this computer, but it can be put back.</source>
+        <translation>%1 : la sauvegarde n'est plus sur cet ordinateur, mais elle peut être remise en place.</translation>
+    </message>
+    <message>
+        <source>Save found: %1</source>
+        <translation>Sauvegarde retrouvée : %1</translation>
     </message>
     <message>
         <source>Get It Back</source>
@@ -658,6 +662,10 @@ Si tu réponds Non, tu devras choisir à nouveau quand les deux auront changé.<
     <message>
         <source>Choose the save to play with. The others stay in the history: you can get them back at any time.</source>
         <translation>Choisis la sauvegarde avec laquelle jouer. Les autres restent dans l'historique : tu pourras les récupérer à tout moment.</translation>
+    </message>
+    <message>
+        <source>On this computer: %1</source>
+        <translation>Sur cet ordinateur : %1</translation>
     </message>
     <message>
         <source>The save of this computer is replaced, unless you choose it. If you may need it later, download a copy first.</source>

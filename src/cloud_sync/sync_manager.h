@@ -98,13 +98,14 @@ struct SyncState {
 enum class LaunchAction {
     /// The save can be used as is.
     Play,
-    /// The cloud has a newer version, which can replace the local one.
+    /// There is a newer version, in the cloud or kept here, which can replace the save.
     Update,
-    /// There is no local progress but the cloud has some: the user is offered to get it back.
+    /// There is no save but some progress is known: the user is offered to get it back.
     OfferRestore,
     /// Several versions compete: the user has to choose.
     Conflict,
-    /// The cloud could not be reached. Playing is possible, and may lead to a conflict later.
+    /// The cloud could not be reached, and nothing newer is kept here. Playing is possible, and may
+    /// lead to a conflict later.
     CloudUnavailable,
     /// The save could not be recorded, see LaunchPlan::error.
     LocalError,
@@ -119,6 +120,8 @@ struct LaunchPlan {
     std::optional<Hash> local;
     /// Some versions of the cloud cannot be read, and were left out.
     bool damaged{};
+    /// Otherwise only the versions this computer keeps were compared.
+    bool cloud_checked{};
     Status error{Status::Success};
 };
 
@@ -197,11 +200,6 @@ public:
     [[nodiscard]] Status RecordSave(std::string_view save_key,
                                     const std::filesystem::path& directory);
 
-    /// Says which local profile uses the saves of a cloud profile from now on. When it is another
-    /// one than before, its saves do not descend from the previous ones: the user has to choose.
-    [[nodiscard]] Status SetProfileOwner(std::string_view cloud_profile,
-                                         std::string_view local_profile);
-
     struct ApplyResult {
         CloudStatus cloud{CloudStatus::Success};
         Status local{Status::Success};
@@ -224,10 +222,12 @@ public:
     [[nodiscard]] CloudStatus ListSaves(std::vector<std::string>* out_keys);
 
     /// Every version of a save, most recent first. The local ones are listed whatever the result
-    /// is. out_damaged tells whether some versions of the cloud cannot be read.
+    /// is. out_damaged tells whether some versions of the cloud cannot be read. The current version
+    /// is the one of this directory.
     [[nodiscard]] CloudStatus GetHistory(std::string_view save_key,
                                          std::vector<VersionInfo>* out_versions,
-                                         bool* out_damaged = nullptr);
+                                         bool* out_damaged = nullptr,
+                                         const std::filesystem::path& directory = {});
 
     /// Writes a copy of a version for the user, in a directory that must be missing or empty.
     [[nodiscard]] ApplyResult Export(std::string_view save_key, const Hash& version,

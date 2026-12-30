@@ -660,6 +660,8 @@ void Controller::OnGameStopped() {
         return;
     }
     RecordLaunchedSaves();
+    // It was about the game that just stopped. Its saves are still read: see scan_needed.
+    unfollowed = false;
     // Also reads the other saves if they have to be.
     Update();
     const auto unlinked = service->TakeUnlinkedProfiles();

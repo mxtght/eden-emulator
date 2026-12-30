@@ -137,6 +137,12 @@ ACCEPTEES = (
 
 
 class HooksClaude(DepotJetable):
+    def setUp(self):
+        super().setUp()
+        # Un « cd » vers un dossier absent échoue : ceux-ci doivent exister.
+        for dossier in ("build", "Artefact/logs", "Artefact/tests"):
+            (self.depot / dossier).mkdir(parents=True, exist_ok=True)
+
     def lancer(self, evenement, entree, cwd=None, projet=None, brut=None):
         commande = REGLAGES["hooks"][evenement][0]["hooks"][0]["command"]
         cwd = cwd or self.depot

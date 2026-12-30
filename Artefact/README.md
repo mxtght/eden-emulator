@@ -12,5 +12,6 @@ Les originaux sont toujours dans le dossier principal du projet, jamais seulemen
 | `captures/` | Captures d'écran et enregistrements |
 | `logs/` | Journaux d'exécution |
 | `telechargements/` | Fichiers téléchargés |
-| `builds/` | Compilations temporaires |
+| `builds/` | Compilations temporaires et cache de compilation (`ccache/`), à supprimer sans risque |
+| `outils/` | Outils de compilation portables installés par `scripts/outils.py` : CMake, Ninja, ccache, glslang |
 | `validations/` | Rapports de validation scellés, écrits seulement par `scripts/valider.py`. À conserver : ils autorisent les push et les fusions |

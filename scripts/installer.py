@@ -195,6 +195,9 @@ def verifier_secrets(racine, bilan):
     secrets = inventaire(racine)
     presents = {f.relative_to(racine / "Secrets").as_posix() for f in (racine / "Secrets").rglob("*") if f.is_file()}
     for secret in secrets:
+        if secret["fichier"] not in presents and secret["automatique"]:
+            bilan.ok(f"Secret absent, recréé au premier besoin : {secret['nom']}")
+            continue
         if secret["fichier"] not in presents:
             bilan.probleme(f"Secret manquant : {secret['nom']} (Secrets/{secret['fichier']}), voir Secrets/README.md.")
             continue

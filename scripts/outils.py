@@ -1,0 +1,102 @@
+"""Installe dans Artefact/outils/ les outils de compilation portables, à des versions et empreintes figées.
+
+  python scripts/outils.py                 installe ce qui manque
+  python scripts/outils.py --dossier <d>   installe ailleurs (essai)
+
+Les composants à installer soi-même (Visual Studio Build Tools, LLVM) sont dans Documentation/README.md.
+Windows seulement : ailleurs, utiliser les paquets du système (docs/Deps.md).
+"""
+import argparse
+import hashlib
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.request
+from pathlib import Path
+
+from validation import Refus, dossier_principal
+
+PIP = ["cmake==4.5.2", "ninja==1.13.0"]
+CCACHE = ("ccache-4.14.4-windows-x86_64", "https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4-windows-x86_64.zip",
+          "e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e")
+MSYS2 = "https://mirror.msys2.org/mingw/clang64/mingw-w64-clang-x86_64-"
+GLSLANG = {
+    "glslang-16.7.0-1-any.pkg.tar.zst": "b4af5d5708ba219f52a310e58f438861ed2cac0d989a83abc1e81c509e0a32c1",
+    "spirv-tools-3~1.4.370.0-1-any.pkg.tar.zst": "0d2001fb1f5563fbd1b1c0282527f6f1c2b6046e379e9df15009914bd28e641b",
+    "libc++-runtime-23.1.8-1-any.pkg.tar.zst": "4a5930642e2763b04c2d217d2c65fd07cf803ea5e99c4c190a7f73ecc14bc7c1",
+    "libunwind-23.1.8-1-any.pkg.tar.zst": "8d4c687167cb1d9662b8c8e86e927c832204fe634a5af588645a790065c7970b",
+}
+
+
+def telecharger(adresse, empreinte, destination):
+    with urllib.request.urlopen(adresse, timeout=120) as reponse, open(destination, "wb") as fichier:
+        shutil.copyfileobj(reponse, fichier)
+    obtenue = hashlib.sha256(destination.read_bytes()).hexdigest()
+    if obtenue != empreinte:
+        raise Refus(f"empreinte inattendue pour {adresse} : {obtenue}. Fichier rejeté.")
+
+
+def extraire(archive, dossier, *membres):
+    # tar de Windows lit le zip et le zst, contrairement à la bibliothèque standard de Python 3.9.
+    tar = Path(os.environ["SystemRoot"]) / "System32" / "tar.exe"
+    subprocess.run([str(tar), "-xf", str(archive), *membres], cwd=dossier, check=True)
+
+
+def installer(nom, final, preparer):
+    """Prépare à côté puis renomme : une installation interrompue ne passe jamais pour complète."""
+    if final.exists():
+        print(f"[ok]        {nom}")
+        return
+    final.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".installation-", dir=final.parent) as temporaire:
+        contenu = Path(temporaire) / "contenu"
+        contenu.mkdir()
+        preparer(Path(temporaire), contenu)
+        (contenu / final.name if (contenu / final.name).is_dir() else contenu).rename(final)
+    print(f"[installé]  {nom}")
+
+
+def main():
+    for flux in (sys.stdout, sys.stderr):
+        flux.reconfigure(encoding="utf-8", errors="replace")
+    analyse = argparse.ArgumentParser(description="Installe les outils de compilation portables.")
+    analyse.add_argument("--dossier", type=Path)
+    choix = analyse.parse_args()
+    if os.name != "nt":
+        raise Refus("Windows seulement. Ailleurs, voir docs/Deps.md.")
+    outils = choix.dossier or dossier_principal(Path(__file__).resolve().parents[1]) / "Artefact" / "outils"
+
+    def ccache(temporaire, contenu):
+        telecharger(CCACHE[1], CCACHE[2], temporaire / "ccache.zip")
+        extraire(temporaire / "ccache.zip", contenu)
+
+    def glslang(temporaire, contenu):
+        for numero, (fichier, empreinte) in enumerate(GLSLANG.items()):
+            archive = temporaire / f"{numero}.tar.zst"
+            telecharger(MSYS2 + fichier, empreinte, archive)
+            extraire(archive, contenu, "clang64/bin")
+
+    installer("ccache", outils / CCACHE[0], ccache)
+    installer("glslang", outils / "glslang", glslang)
+
+    # Un environnement virtuel contient son propre chemin : il se crée sur place.
+    venv = outils / "venv"
+    python = venv / "Scripts" / "python.exe"
+    if not all((venv / "Scripts" / f"{nom}.exe").is_file() for nom in ("cmake", "ninja")):
+        subprocess.run([sys.executable, "-m", "venv", str(venv)], check=True)
+        subprocess.run([str(python), "-m", "pip", "install", "--quiet", "--disable-pip-version-check", *PIP], check=True)
+        print("[installé]  cmake et ninja")
+    else:
+        print("[ok]        cmake et ninja")
+    for commande in ([outils / CCACHE[0] / "ccache.exe"], [outils / "glslang/clang64/bin/glslangValidator.exe"],
+                     [venv / "Scripts/cmake.exe"], [venv / "Scripts/ninja.exe"]):
+        subprocess.run([str(commande[0]), "--version"], check=True, stdout=subprocess.DEVNULL)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (Refus, OSError, subprocess.SubprocessError) as erreur:
+        sys.exit(f"ERREUR : {erreur}")

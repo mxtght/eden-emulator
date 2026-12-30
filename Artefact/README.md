@@ -1,0 +1,15 @@
+# Artefacts internes
+
+Fichiers internes qui ne font pas partie du projet. Le contenu est ignoré par Git, sauf ce fichier. Aucun secret ici, sauf dans l'archive d'export chiffrée.
+
+Les originaux sont toujours dans le dossier principal du projet, jamais seulement dans un worktree. Les sous-dossiers sont créés au premier besoin ; un nouveau type de fichier donne lieu à un nouveau sous-dossier, décrit ici.
+
+| Sous-dossier | Contenu |
+| --- | --- |
+| `tests/` | Fichiers et résultats de test ponctuels |
+| `archives/` | Anciennes versions et archives conservées |
+| `exports/` | Archives chiffrées créées par `scripts/exporter.py` (jamais incluses dans un export) |
+| `captures/` | Captures d'écran et enregistrements |
+| `logs/` | Journaux d'exécution |
+| `telechargements/` | Fichiers téléchargés |
+| `builds/` | Compilations temporaires |

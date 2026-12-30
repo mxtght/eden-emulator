@@ -5,3 +5,9 @@ dist/languages/* linguist-vendored
 dist/qt_themes/* linguist-vendored
 externals/* linguist-vendored
 *.h linguist-language=cpp
+
+# --- Fork : scripts exécutés par sh ou Python, LF sur tous les postes ---
+/scripts/** text eol=lf
+/tests/** text eol=lf
+/.githooks/** text eol=lf
+/.claude/** text eol=lf

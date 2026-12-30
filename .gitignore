@@ -67,3 +67,20 @@ vulkansdk*.exe
 
 # Build-time generated external sources
 externals/generated
+
+# --- Fork : environnement de travail ---
+# Espaces de travail et réglages propres au poste
+.claude/worktrees/
+.claude/settings.local.json
+
+# Secrets : seuls l'inventaire et le modèle vide sont versionnés
+/Secrets/*
+!/Secrets/README.md
+!/Secrets/.env.example
+
+# Artefacts internes : seule la description est versionnée
+/Artefact/*
+!/Artefact/README.md
+
+# Caches Python
+__pycache__/

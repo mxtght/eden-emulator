@@ -1,0 +1,3 @@
+# Secrets nécessaires à l'exécution, copiés dans chaque nouveau worktree.
+# L'original reste dans Secrets/ du dossier principal.
+Secrets/.env

@@ -182,6 +182,72 @@ TEST_CASE("CloudSync: from one computer to another", "[cloud_sync][cloud_restaur
     REQUIRE(second.Read("a.bin") == "more progress");
 }
 
+TEST_CASE("CloudSync: a new profile takes the place of a deleted one",
+          "[cloud_sync][cloud_perte][cloud_restauration]") {
+    TemporarySave computer;
+    FakeBackblaze cloud;
+    std::string key;
+    {
+        const auto service = MakeService(computer, cloud);
+        REQUIRE(service->Enable(Connect(cloud, false, false)) == ServiceStatus::Running);
+        service->SetLocalProfiles({ProfileA});
+        REQUIRE(service->PublishProfile(ProfileA, "Player") == CloudStatus::Success);
+        key = *service->GetSaveKey({Title, ProfileA});
+        Play(computer, *service, key, "progress");
+
+        // Deleted, then created again: Eden gives it another identifier.
+        service->SetLocalProfiles({ProfileB});
+        // Restoring to a profile that is gone would look like a success.
+        REQUIRE_FALSE(service->ReadSaveKey(key));
+        REQUIRE(service->LinkProfile(ProfileB, ProfileA) == Status::Success);
+        REQUIRE(service->ReadSaveKey(key)->profile == ProfileB);
+    }
+    const auto service = MakeService(computer, cloud);
+    REQUIRE(service->Start() == ServiceStatus::Running);
+    REQUIRE(service->GetSaveKey({Title, ProfileB}) == key);
+    TemporarySave other;
+    const auto manager = service->GetManager();
+    const auto plan = manager->PrepareLaunch(key, other.Save());
+    REQUIRE(plan.action == LaunchAction::OfferRestore);
+    REQUIRE(manager->Update(key, other.Save(), plan.versions.front()).local == Status::Success);
+    REQUIRE(other.Read("a.bin") == "progress");
+
+    // The first one comes back, from a backup of Eden: both are kept apart.
+    service->SetLocalProfiles({ProfileA, ProfileB});
+    REQUIRE_FALSE(service->GetCloudProfile(ProfileA));
+    REQUIRE(service->LinkProfile(ProfileA, ProfileA) != Status::Success);
+    REQUIRE(service->PublishProfile(ProfileA, "Player") == CloudStatus::Success);
+    REQUIRE(service->GetCloudProfile(ProfileA));
+    REQUIRE(service->GetCloudProfile(ProfileA) != ProfileA);
+    REQUIRE(service->GetCloudProfile(ProfileB) == ProfileA);
+}
+
+TEST_CASE("CloudSync: a token that cannot be stored is reported", "[cloud_sync]") {
+    TemporarySave computer;
+    FakeOneDrive cloud;
+    const auto service = MakeService(computer, cloud);
+    REQUIRE(service->Enable(Connect(cloud, true, false)) == ServiceStatus::Running);
+    Play(computer, *service, "device-0100000000001000", "progress");
+    REQUIRE(service->HasSavedCredentials());
+    // A file cannot replace a directory that is not empty.
+    const auto file = computer.root / "sync" / "credentials.bin";
+    fs::remove(file);
+    fs::create_directories(file / "full");
+    {
+        std::scoped_lock lock{cloud.mutex};
+        ++cloud.token;
+    }
+    std::vector<CloudProfile> found;
+    REQUIRE(service->ListCloudProfiles(&found) == CloudStatus::Success);
+    REQUIRE_FALSE(service->HasSavedCredentials());
+    fs::remove_all(file);
+    REQUIRE(service->HasSavedCredentials());
+    service->Stop();
+    const auto next = MakeService(computer, cloud);
+    REQUIRE(next->Start() == ServiceStatus::Running);
+    REQUIRE(next->ListCloudProfiles(&found) == CloudStatus::Success);
+}
+
 TEST_CASE("CloudSync: disabling forgets credentials but no version", "[cloud_sync][cloud_perte]") {
     TemporarySave computer;
     FakeBackblaze cloud;

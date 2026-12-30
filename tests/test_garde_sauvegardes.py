@@ -60,6 +60,24 @@ REFUS = [
     (PRINCIPAL, B, "git stash --all"), (PRINCIPAL, B, "git stash push -a -m x"),
     (WORKTREE, B, f"python -c \"import shutil; shutil.rmtree('../../..')\""),
     (PRINCIPAL, P, f"Compress-Archive x {BK}\\a.zip -Force"),
+    # Listes PowerShell.
+    (PRINCIPAL, P, "Remove-Item build,Artefact -Recurse -Force"),
+    (PRINCIPAL, P, "Remove-Item Artefact, build -Recurse -Force"),
+    (PRINCIPAL, P, "Remove-Item Artefact , build -Recurse -Force"),
+    (PRINCIPAL, P, 'Remove-Item -Path "build","Artefact" -Recurse'),
+    (PRINCIPAL, P, f"Remove-Item {BK},build -Recurse"), (PRINCIPAL, P, "Remove-Item build\\*,* -Recurse"),
+    (PRINCIPAL, P, "Remove-Item .\\Artefact,.\\build -Recurse"), (PRINCIPAL, P, "Move-Item Artefact,build D:\\x"),
+    (PRINCIPAL, P, "Remove-Item @('build', 'Artefact') -Recurse"),
+    (PRINCIPAL, P, "Remove-Item (Join-Path $PWD 'Artefact') -Recurse"),
+    (PRINCIPAL, P, f"Copy-Item vide\\* {BK},build"), (PRINCIPAL, P, f"Set-Content build\\a, {BK}\\a 'x'"),
+    (PRINCIPAL, P, f"Set-Content -Path build\\a,{BK}\\a -Value 'x'"),
+    (WORKTREE, P, "Remove-Item ..\\..\\..\\Artefact,build -Recurse -Force"),
+    (PRINCIPAL, P, "Remove-Item .claude/hooks,build -Recurse"),
+    # Suppression récursive de cible inconnue.
+    (WORKTREE, P, "Get-ChildItem $env:DOSSIER | Remove-Item -Recurse -Force"),
+    (WORKTREE, B, 'find "$DOSSIER" -mindepth 1 | xargs rm -rf'), (WORKTREE, B, 'find "$DOSSIER" -delete'),
+    (WORKTREE, B, "rm -f a.txt // b"),  # « // » est la racine.
+    (PRINCIPAL, B, "git mv Artefact Artefacts"), (WORKTREE, B, "git -C ../../.. mv Artefact x"),
     # Un « cd » peut échouer ou ne pas durer : l'ancien dossier reste possible.
     (PRINCIPAL, B, "cd build && rm -rf *"), (PRINCIPAL, B, "cd build && ls *.o | xargs rm"),
     (PRINCIPAL, B, "cd absent; (rm -rf *)"), (PRINCIPAL, B, "cd absent || (rm -rf *)"),
@@ -90,6 +108,9 @@ REFUS = [
     (PRINCIPAL, P, "gci Artefact -Recurse -File | % Delete"),
 ]
 ACCEPTE = [
+    (PRINCIPAL, P, "Remove-Item build,dist -Recurse -Force; Get-Content a, Artefact\\b"),
+    (PRINCIPAL, P, f"Copy-Item {BK} -Destination D:\\cle -Include '*.dat','*.bin'"),
+    (PRINCIPAL, P, "Set-Content build\\a 'x, Artefact'"), (PRINCIPAL, B, "git mv src/a.cpp src/b.cpp"),
     (PRINCIPAL, B, "cd build && make && rm -rf ./cache *.o"), (PRINCIPAL, B, "cd build; make; rm -rf build/*"),
     (WORKTREE, B, "cd build && rm -rf *"), (WORKTREE, B, "bash -c 'cd build && rm -rf *'"),
     (WORKTREE, B, "cd build && ls *.o | xargs rm -f"), (WORKTREE, B, "mkdir -p neuf && cd neuf && rm -rf *"),

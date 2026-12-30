@@ -6,7 +6,6 @@ from pathlib import Path
 
 RACINE = Path(__file__).resolve().parent.parent
 TRADUCTION = RACINE / "src/yuzu/cloud_sync/translations/cloud_sync_fr.ts"
-INSTALLATEUR = RACINE / "scripts/installateur.nsi"
 PERSONNE = re.compile(
     r"\b(?:tu|te|toi|ton|ta|tes|tien\w*|vous|votre|vos|vôtres?)\b|\bt['’]|-(?:toi|vous)\b", re.I)
 # Verbes de consigne à l'impératif, en début de phrase ou après « , » ou « : ».
@@ -47,11 +46,6 @@ class Textes(unittest.TestCase):
         """Le texte d'origine suit la même règle : il est affiché dans toutes les autres langues."""
         textes = [t.text or "" for t in ET.parse(TRADUCTION).getroot().iter("source")]
         self.assertEqual({t: ANGLAIS.findall(t) for t in textes if ANGLAIS.search(t)}, {})
-
-    def test_installateur(self):
-        textes = re.findall(r'LANG_FRENCH\} "(.*)"', INSTALLATEUR.read_text(encoding="utf-8"))
-        self.assertGreater(len(textes), 2)
-        self.assertEqual({t: fautes(t) for t in textes if fautes(t)}, {})
 
 
 if __name__ == "__main__":

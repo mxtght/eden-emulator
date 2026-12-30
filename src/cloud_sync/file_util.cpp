@@ -10,12 +10,15 @@
 #include <cstdio>
 #include <format>
 #include <memory>
+#include <string>
 #include <system_error>
+#include <utility>
 
 #include <openssl/evp.h>
 
 #ifdef _WIN32
 #include <io.h>
+#include <share.h>
 #include <windows.h>
 #else
 #include <fcntl.h>
@@ -211,17 +214,27 @@ std::optional<FileDigest> HashFile(const fs::path& path) {
 
 std::string PathToUtf8(const fs::path& path) {
 #ifdef _WIN32
-    // Windows accepts names that are not text. The standard conversion would throw.
+    // Windows accepts names that are not text: the standard conversion would throw. The one of
+    // MinGW also damages long paths.
     const auto& wide = path.native();
-    if (!wide.empty() &&
-        WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide.data(),
-                            static_cast<int>(wide.size()), nullptr, 0, nullptr, nullptr) == 0) {
+    if (wide.empty()) {
+        return {};
+    }
+    const auto convert = [&wide](char* out, int size) {
+        return WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide.data(),
+                                   static_cast<int>(wide.size()), out, size, nullptr, nullptr);
+    };
+    std::string text(static_cast<std::size_t>(convert(nullptr, 0)), '\0');
+    if (text.empty() || convert(text.data(), static_cast<int>(text.size())) == 0) {
         // Never a safe path.
         return "\xFF";
     }
-#endif
+    std::ranges::replace(text, '\\', '/');
+    return text;
+#else
     const auto text = path.generic_u8string();
     return {text.begin(), text.end()};
+#endif
 }
 
 fs::path Utf8ToPath(std::string_view text) {
@@ -230,15 +243,21 @@ fs::path Utf8ToPath(std::string_view text) {
 
 fs::path LongPath(const fs::path& path) {
 #ifdef _WIN32
-    std::error_code ec;
-    auto full = fs::absolute(path, ec);
-    if (ec || path.empty()) {
-        return path;
+    // Not std::filesystem: with MinGW, it takes a network path or a long path for a relative one.
+    std::wstring text = path.native();
+    std::ranges::replace(text, L'/', L'\\');
+    if (!text.starts_with(LR"(\\?\)")) {
+        const auto size = GetFullPathNameW(text.c_str(), 0, nullptr, nullptr);
+        std::wstring full(size, L'\0');
+        const auto length = GetFullPathNameW(text.c_str(), size, full.data(), nullptr);
+        if (length == 0 || length >= size) {
+            return path;
+        }
+        full.resize(length);
+        text = std::move(full);
     }
-    full = full.lexically_normal().make_preferred();
-    const auto& text = full.native();
     if (text.starts_with(LR"(\\?\)") || text.starts_with(LR"(\\.\)")) {
-        return full;
+        return text;
     }
     if (text.starts_with(LR"(\\)")) {
         return LR"(\\?\UNC\)" + text.substr(2);

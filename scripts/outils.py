@@ -30,8 +30,6 @@ GLSLANG = {
     "libc++-runtime-23.1.8-1-any.pkg.tar.zst": "4a5930642e2763b04c2d217d2c65fd07cf803ea5e99c4c190a7f73ecc14bc7c1",
     "libunwind-23.1.8-1-any.pkg.tar.zst": "8d4c687167cb1d9662b8c8e86e927c832204fe634a5af588645a790065c7970b",
 }
-NSIS = "3.13"
-NSIS_EMPREINTE = "ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8"
 
 
 def telecharger(adresse, empreinte, destination):
@@ -94,13 +92,6 @@ def main():
             extraire(archive, contenu, "clang64/bin")
 
     installer("glslang", outils / "glslang", glslang)
-
-    def nsis(temporaire, contenu):
-        archive = temporaire / "nsis.zip"
-        telecharger(f"https://downloads.sourceforge.net/project/nsis/NSIS%203/{NSIS}/nsis-{NSIS}.zip", NSIS_EMPREINTE, archive)
-        extraire(archive, contenu, "--strip-components=1")
-
-    installer("NSIS", outils / "nsis", nsis)
 
     # Un environnement virtuel contient son propre chemin : il se crée sur place.
     venv = outils / "venv"

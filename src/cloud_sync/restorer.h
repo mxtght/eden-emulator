@@ -50,6 +50,9 @@ public:
 private:
     /// Success when replacing the directory loses nothing the store does not know.
     [[nodiscard]] Status CheckCurrent(const RestoreRequest& request);
+    /// The store holds an intact version with the contents of this directory.
+    [[nodiscard]] bool IsRecorded(std::string_view save_key,
+                                  const std::filesystem::path& directory) const;
     [[nodiscard]] Status RecoverOne(std::string_view save_key, const std::filesystem::path& work);
 
     VersionStore& store;

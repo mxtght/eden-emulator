@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "cloud_sync/crypto.h"
+#include "cloud_sync/directory_util.h"
 #include "cloud_sync/json.h"
 #include "cloud_sync/service.h"
 
@@ -97,9 +98,7 @@ ServiceStatus Service::Start() {
     if (running) {
         return status;
     }
-    std::error_code ec;
-    const bool exists = fs::exists(root / SettingsFile, ec);
-    if (!exists && !ec) {
+    if (!Exists(root / SettingsFile).value_or(true)) {
         return status = ServiceStatus::Disabled;
     }
     const auto text = ReadSmallFile(root / SettingsFile, MaxFileSize);
@@ -267,9 +266,7 @@ ServiceStatus Service::Disable() {
     if (!file_lock) {
         return status;
     }
-    std::error_code ec;
-    fs::remove(root / CredentialsFile, ec);
-    if (ec || SaveSettings({}, false) != Status::Success) {
+    if (!RemoveTree(root / CredentialsFile) || SaveSettings({}, false) != Status::Success) {
         return status = ServiceStatus::IoError;
     }
     profiles.clear();

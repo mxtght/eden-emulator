@@ -7,6 +7,7 @@
 add_executable(tests
     cloud_sync/cloud_folder.cpp
     cloud_sync/cloud_transfer.cpp
+    cloud_sync/directory_util.cpp
     cloud_sync/fake_cloud.h
     cloud_sync/fake_services.h
     cloud_sync/history.cpp
@@ -43,6 +44,11 @@ add_executable(tests
 )
 
 create_target_directory_groups(tests)
+
+if (MINGW)
+    # std::exchange needs it with libstdc++
+    set_source_files_properties(common/unique_function.cpp PROPERTIES COMPILE_OPTIONS "-include;utility")
+endif()
 
 target_link_libraries(tests PRIVATE cloud_sync common core input_common video_core)
 target_link_libraries(tests PRIVATE ${PLATFORM_LIBRARIES} Catch2::Catch2WithMain

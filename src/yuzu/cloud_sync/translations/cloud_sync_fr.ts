@@ -392,6 +392,10 @@ Utiliser ce dossier ?</translation>
         <translation>Cloud : à jour</translation>
     </message>
     <message>
+        <source>Versions waiting to be uploaded: %1</source>
+        <translation>Versions en attente d'envoi : %1</translation>
+    </message>
+    <message>
         <source>Cloud Save Sync</source>
         <translation>Synchronisation des sauvegardes</translation>
     </message>

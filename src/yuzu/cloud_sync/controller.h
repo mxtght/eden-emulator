@@ -36,6 +36,9 @@ public:
     ~Controller() override;
 
     [[nodiscard]] bool IsEnabled() const;
+    /// False when there is no usable access: none, or one the service never accepted since the
+    /// start.
+    [[nodiscard]] bool IsConnected() const;
 
     /// Compares the saves a game may use with the cloud, and asks the user what to do when needed.
     /// Returns false if the user prefers not to play.

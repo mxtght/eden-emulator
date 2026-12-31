@@ -25,6 +25,7 @@
 - Essais réels : Backblaze réussi avec le moteur seul, sans et avec chiffrement ([journal](journal/2026-12-30_1540_relecture-834fce5d4c.md)). OneDrive réussi aussi, avec chiffrement ([journal](journal/2026-12-30_1605_onedrive-et-fenetres.md)). Restent, avec le propriétaire : un vrai jeu qui sauvegarde pendant la partie ; l'écran de connexion Microsoft vu depuis un autre compte.
 - Prévenir le propriétaire quand la clé et le bucket d'essai ne servent plus : il les supprimera lui-même.
 - Corriger `qt_review_lint.py --diff` sous Windows, avec un test, ou garder la commande de remplacement.
+- Backblaze : étudier un second essai automatique après une erreur passagère du service, surtout au lancement d'un jeu ([constat](journal/2027-01-01_0048_mesure-et-connexion.md)).
 - Étape 6 : essais réels avec le propriétaire, puis validation et fusion vers `main`.
 - Prochain lot d'outillage : liste à la fin du [journal de la version candidate](journal/2026-12-30_2215_version-candidate.md).
 
@@ -45,7 +46,7 @@
 - Version cachée par le service pendant plus de 10 minutes : un PC qui ne l'a jamais vue dans le cloud ne peut pas le savoir, et peut supprimer un fichier qu'elle partage avec une ancienne version.
 - Version cachée durablement par le service : le PC qui la possède la renvoie à chaque relevé, et la place utilisée augmente.
 - Fichier de réglages impossible à écrire : le réglage choisi n'est pas envoyé et le nettoyage est suspendu, avec un message. Si Eden est relancé hors ligne dans cet état, l'ancienne limite s'applique sur le PC, y compris aux versions non envoyées.
-- OneDrive n'actualise la taille d'un dossier qu'après 2 à 5 minutes. Eden compte ses propres envois et suppressions, puis vérifie 10 minutes après le dernier changement. Ce qu'un autre PC envoie pendant ce temps peut apparaître en retard.
+- OneDrive n'actualise la taille d'un dossier qu'après 40 secondes à 5 minutes. Eden compte ses propres envois et suppressions, mesure au plus toutes les 10 minutes et garde la plus grande valeur, puis affiche la taille exacte 10 minutes après son dernier changement. L'ajout d'un autre PC peut donc apparaître avec environ 15 minutes de retard.
 - Réglage choisi hors ligne : envoyé plus tard, il l'emporte sur le même réglage changé entre-temps sur un autre PC, et peut réduire le nombre de versions.
 - Description d'une version abîmée sur un PC et absente du cloud : ce PC ne nettoie plus le cloud, et l'indique. Les autres PC continuent.
 - Réglages changés sur deux PC à une seconde d'écart : un seul des deux choix est gardé. Un envoi de réglages resté en route puis arrivé après un choix égal fait sur un autre PC peut aussi reprendre le dessus.

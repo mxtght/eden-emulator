@@ -98,6 +98,8 @@ struct SyncState {
     bool checking{true};
     std::optional<std::chrono::system_clock::time_point> last_upload;
     CloudStatus cloud{CloudStatus::Success};
+    /// The service accepted something since the start: the access is valid, or was.
+    bool answered{};
     /// Last trouble while recording or reading a version, and the save it happened to.
     Status local{Status::Success};
     std::string local_save_key;

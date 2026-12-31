@@ -141,7 +141,7 @@ void CloudSyncDialog::Refresh() {
     const auto connection = service.GetConnection();
     const bool playing = controller.IsGameRunning();
     state->setText(controller.StateText());
-    connect_button->setVisible(!manager);
+    connect_button->setVisible(!controller.IsConnected());
     disconnect_button->setVisible(controller.IsEnabled());
     retry->setVisible(manager != nullptr);
     history->setVisible(manager != nullptr);

@@ -471,22 +471,31 @@ TEST_CASE("CloudSync: a real OneDrive folder can be shared and cleaned", "[.][cl
     }
     std::random_device random;
     const auto name = std::format("Essai é {:08x}", random());
-    CloudDirectory directory;
-    REQUIRE(browser.CreateDirectory(*parent, name, &directory) == CloudStatus::Success);
-    // Whatever happens. Goes to the recycle bin of the account.
+    // Whatever happens. Goes to the recycle bin of the account. The name was made up right above.
     bool removed = false;
-    const auto remove = [&](const std::string* id) {
+    const auto remove = [&](const std::string* made_up) {
+        const auto find = [&](std::vector<OneDriveClient::Entry>& entries) {
+            const auto status = client.List(*parent, {}, &entries);
+            return std::pair{status == CloudStatus::Success,
+                             std::ranges::find(entries, *made_up, &OneDriveClient::Entry::name)};
+        };
         std::vector<OneDriveClient::Entry> entries;
-        static_cast<void>(client.List(*parent, {}, &entries));
-        const auto made = std::ranges::find(entries, *id, &OneDriveClient::Entry::id);
-        removed = made != entries.end() && made->name == name &&
-                  client.Remove(made->id, made->tag) == CloudStatus::Success;
+        // Its tag changes if the service is still busy with it.
+        for (int i = 0; i < 5 && !removed; ++i) {
+            const auto [listed, made] = find(entries);
+            removed = listed && made == entries.end();
+            if (listed && !removed) {
+                static_cast<void>(client.Remove(made->id, made->tag));
+            }
+        }
         if (!removed) {
-            std::cout << "left there: " << name << '\n';
+            std::cout << "left there: " << *made_up << '\n';
         }
     };
     {
-        const std::unique_ptr<const std::string, decltype(remove)> cleanup{&directory.id, remove};
+        const std::unique_ptr<const std::string, decltype(remove)> cleanup{&name, remove};
+        CloudDirectory directory;
+        REQUIRE(browser.CreateDirectory(*parent, name, &directory) == CloudStatus::Success);
         OneDriveProvider cloud{*transport, account, directory.id};
         if (only_removal) {
             REQUIRE(cloud.Put("blobs/essai-0", "description") == CloudStatus::Success);

@@ -10,6 +10,7 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -95,6 +96,59 @@ bool CleansUntil(FakeCloud& cloud, ManualClock& clock, std::size_t blobs) {
 
 std::size_t CountLocal(const SyncOptions& options) {
     return VersionStore{options.root / "store", "cloud"}.ListVersions(SaveKey).size();
+}
+
+/// Shows what was there some time ago.
+struct LateCloud final : CloudSync::Test::WrappedCloud {
+    using WrappedCloud::WrappedCloud;
+    CloudStatus Put(std::string_view name, std::string_view data) override {
+        const auto status = cloud.Put(name, data);
+        Note();
+        return status;
+    }
+    CloudStatus Remove(const CloudObject& object) override {
+        const auto status = cloud.Remove(object);
+        Note();
+        return status;
+    }
+    CloudStatus MeasureUsage(std::uint64_t* out_size) override {
+        std::scoped_lock lock{mutex};
+        ++measures;
+        if (failing) {
+            return CloudStatus::Unavailable;
+        }
+        *out_size = 0;
+        for (const auto& [time, size] : sizes) {
+            if (time + 1s <= std::chrono::steady_clock::now()) {
+                *out_size = size;
+            }
+        }
+        return CloudStatus::Success;
+    }
+    std::chrono::milliseconds MeasureDelay() const override {
+        return 1200ms;
+    }
+    void Note() {
+        std::uint64_t size{};
+        static_cast<void>(cloud.MeasureUsage(&size));
+        std::scoped_lock lock{mutex};
+        sizes.emplace_back(std::chrono::steady_clock::now(), size);
+    }
+    std::mutex mutex;
+    int measures{};
+    bool failing{};
+    std::vector<std::pair<std::chrono::steady_clock::time_point, std::uint64_t>> sizes;
+};
+
+/// The program writes its file again as soon as it can: nothing must be put back.
+bool Release(const std::filesystem::path& file) {
+    return Eventually([&] {
+        std::error_code ec;
+        if (std::filesystem::is_directory(file, ec)) {
+            std::filesystem::remove_all(file, ec);
+        }
+        return std::filesystem::is_regular_file(file, ec);
+    });
 }
 
 } // Anonymous namespace
@@ -532,8 +586,7 @@ TEST_CASE("CloudSync: nothing is cleaned while a choice cannot be sent",
     }
     REQUIRE(CountObjects(cloud, "blobs/") == 20);
     REQUIRE(first.GetState().cloud == CloudStatus::Success);
-    std::filesystem::remove_all(file);
-    std::filesystem::rename(one.root / "backup", file);
+    REQUIRE(Release(file));
     // Without waiting for anything else to happen.
     REQUIRE(Eventually([&] {
         const auto limits = first.GetState().limits.limits;
@@ -599,8 +652,7 @@ TEST_CASE("CloudSync: local versions are kept while the limits cannot be saved",
     REQUIRE(first.WaitForUploads(Timeout));
     REQUIRE(CountLocal(options) == 21);
 
-    std::filesystem::remove_all(file);
-    std::filesystem::rename(backup, file);
+    REQUIRE(Release(file));
     REQUIRE(Eventually([&] {
         const auto limits = first.GetState().limits;
         return !limits.unsaved && limits.limits.keep == 50 && limits.limits.quota_enabled;
@@ -610,41 +662,6 @@ TEST_CASE("CloudSync: local versions are kept while the limits cannot be saved",
 }
 
 TEST_CASE("CloudSync: the space used is right even when the service counts late", "[cloud_sync]") {
-    /// Shows what was there some time ago.
-    struct LateCloud final : CloudSync::Test::WrappedCloud {
-        using WrappedCloud::WrappedCloud;
-        CloudStatus Put(std::string_view name, std::string_view data) override {
-            const auto status = cloud.Put(name, data);
-            Note();
-            return status;
-        }
-        CloudStatus Remove(const CloudObject& object) override {
-            const auto status = cloud.Remove(object);
-            Note();
-            return status;
-        }
-        CloudStatus MeasureUsage(std::uint64_t* out_size) override {
-            std::scoped_lock lock{mutex};
-            *out_size = 0;
-            for (const auto& [time, size] : sizes) {
-                if (time + 1s <= std::chrono::steady_clock::now()) {
-                    *out_size = size;
-                }
-            }
-            return CloudStatus::Success;
-        }
-        std::chrono::milliseconds MeasureDelay() const override {
-            return 1200ms;
-        }
-        void Note() {
-            std::uint64_t size{};
-            static_cast<void>(cloud.MeasureUsage(&size));
-            std::scoped_lock lock{mutex};
-            sizes.emplace_back(std::chrono::steady_clock::now(), size);
-        }
-        std::mutex mutex;
-        std::vector<std::pair<std::chrono::steady_clock::time_point, std::uint64_t>> sizes;
-    };
     FakeCloud cloud;
     LateCloud late{cloud};
     ManualClock clock;
@@ -671,4 +688,78 @@ TEST_CASE("CloudSync: the space used is right even when the service counts late"
     REQUIRE(Eventually([&] { return manager.GetState().usage == real(); }));
     std::this_thread::sleep_for(1500ms);
     REQUIRE(manager.GetState().usage == real());
+}
+
+TEST_CASE("CloudSync: what others send counts although this computer never stops", "[cloud_sync]") {
+    FakeCloud cloud;
+    LateCloud late{cloud};
+    ManualClock clock;
+    TemporarySave save;
+    SyncManager manager{Options(save, clock), late, cloud};
+    REQUIRE(manager.SetLimits({.keep = 50}) == Status::Success);
+    Record(manager, save, "first");
+    REQUIRE(manager.WaitForUploads(Timeout));
+    REQUIRE(late.Put("blobs/" + std::string(64, 'a'), std::string(1'000'000, 'x')) ==
+            CloudStatus::Success);
+    // Far more often than the delay of the service.
+    bool counted = false;
+    for (int i = 0; i < 60 && !counted; ++i) {
+        Record(manager, save, std::to_string(i));
+        std::this_thread::sleep_for(50ms);
+        counted = manager.GetState().usage.value_or(0) > 1'000'000;
+    }
+    REQUIRE(counted);
+}
+
+TEST_CASE("CloudSync: a size that cannot be measured is asked again, but not all the time",
+          "[cloud_sync]") {
+    FakeCloud cloud;
+    LateCloud late{cloud};
+    ManualClock clock;
+    TemporarySave save;
+    auto options = Options(save, clock);
+    options.clean_delay = 1500ms;
+    late.failing = true;
+    SyncManager manager{options, late, cloud};
+    for (int i = 0; i < 20; ++i) {
+        Record(manager, save, std::to_string(i));
+        REQUIRE(manager.WaitForUploads(Timeout));
+    }
+    {
+        std::scoped_lock lock{late.mutex};
+        REQUIRE(late.measures <= 4);
+        late.failing = false;
+    }
+    // Although nothing else happens.
+    REQUIRE(Eventually([&] {
+        std::uint64_t size{};
+        static_cast<void>(cloud.MeasureUsage(&size));
+        return manager.GetState().usage == size;
+    }));
+}
+
+TEST_CASE("CloudSync: a refused access differs from a full service", "[cloud_sync]") {
+    /// Nothing can be stored any more.
+    struct FullCloud final : CloudSync::Test::WrappedCloud {
+        using WrappedCloud::WrappedCloud;
+        CloudStatus Put(std::string_view, std::string_view) override {
+            return CloudStatus::Rejected;
+        }
+    };
+    FakeCloud cloud;
+    FullCloud full{cloud};
+    ManualClock clock;
+    TemporarySave save;
+    auto options = Options(save, clock);
+    const bool valid = GENERATE(false, true);
+    options.check_folder = [valid](bool) {
+        return valid ? CloudStatus::Success : CloudStatus::Rejected;
+    };
+    // Sent before the size is even asked for.
+    SharedLimits limits{options.root / "limits", "cloud", "pc1"};
+    REQUIRE(limits.Set({.keep = 20}) == Status::Success);
+    SyncManager manager{options, full, cloud};
+    REQUIRE(Eventually([&] { return manager.GetState().cloud == CloudStatus::Rejected; }));
+    REQUIRE_FALSE(manager.GetState().usage);
+    REQUIRE(manager.GetState().answered == valid);
 }

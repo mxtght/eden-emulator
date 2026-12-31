@@ -223,6 +223,15 @@ bool Controller::IsEnabled() const {
     return service->GetStatus() != ServiceStatus::Disabled;
 }
 
+bool Controller::IsConnected() const {
+    const auto manager = service->GetManager();
+    if (!manager) {
+        return false;
+    }
+    const auto state = manager->GetState();
+    return state.cloud != CloudStatus::Rejected || state.answered;
+}
+
 QString Controller::StorageProblem(const SyncState& state) {
     if (state.limits.unreadable) {
         return tr("The shared settings cannot be read: they are corrupted or come from a more "
@@ -351,10 +360,10 @@ void Controller::Update() {
         const bool is_information = !state.limits.unreadable && !state.limits.unsaved &&
                                     state.cleaning != CleaningState::Refused &&
                                     text == StorageProblem(state);
-        // Nothing was ever obtained from the service: its access is missing, or no longer valid.
-        const bool not_connected = manager ? state.cloud == CloudStatus::Rejected && !state.usage &&
-                                                 text == Text::Describe(state.cloud)
-                                           : service->GetStatus() == ServiceStatus::ConnectAgain;
+        // Something more serious may have to be told first.
+        const bool not_connected =
+            !IsConnected() && (manager ? text == Text::Describe(CloudStatus::Rejected)
+                                       : service->GetStatus() == ServiceStatus::ConnectAgain);
         auto short_text =
             not_connected           ? tr("Cloud: not connected")
             : state.uploads_blocked ? tr("Cloud: uploads suspended")
@@ -370,9 +379,15 @@ void Controller::Update() {
             short_text += QStringLiteral(" (%1)").arg(Text::Size(*state.usage));
         }
         label->setText(short_text);
-        label->setToolTip(level == QuotaLevel::Normal
-                              ? text
-                              : text + QLatin1Char('\n') + Text::Quota(limits, *state.usage));
+        auto tool_tip = text;
+        if (level != QuotaLevel::Normal) {
+            tool_tip += QLatin1Char('\n') + Text::Quota(limits, *state.usage);
+        }
+        if (not_connected && state.pending != 0) {
+            tool_tip +=
+                QLatin1Char('\n') + tr("Versions waiting to be uploaded: %1").arg(state.pending);
+        }
+        label->setToolTip(tool_tip);
         label->setStyleSheet(not_connected ? QStringLiteral("color: #d0a000;")
                              : attention || level == QuotaLevel::Exceeded
                                  ? QStringLiteral("color: #d04040; font-weight: bold;")

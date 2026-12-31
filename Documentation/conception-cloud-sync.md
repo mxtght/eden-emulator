@@ -27,7 +27,7 @@ Une sauvegarde est une suite de **versions immuables**, comme des commits Git.
 - Une version contient la liste des fichiers (chemin, taille, SHA-256), son ou ses parents, l'appareil et un numéro d'ordre. Son identifiant est l'empreinte de ce contenu.
 - « Plus récent » veut dire « descend de », jamais « a une heure plus grande ». L'heure est seulement affichée.
 - Deux versions dont aucune ne descend de l'autre forment un **conflit**. Les deux sont gardées et l'utilisateur choisit. Son choix crée une version qui a les deux pour parents.
-- On ajoute, on n'écrase et on n'efface jamais. L'interface du service cloud n'a **pas de fonction de suppression**.
+- On n'écrase jamais. Seule la **rétention** supprime, voir plus bas : ni une sauvegarde locale vide, ni une corruption n'efface une version du cloud.
 - Une sauvegarde locale vide ou disparue ne crée pas de version : rien n'est propagé, et la restauration est proposée.
 
 ## Composants
@@ -52,12 +52,35 @@ Le code va dans `src/cloud_sync/`, bibliothèque séparée qui ne dépend d'aucu
 | `eden-cloud-sync.txt` | Identifiant du dossier, format, clé chiffrée si le chiffrement est choisi |
 | `blobs/<empreinte>` | Contenu d'un fichier de sauvegarde |
 | `saves/<sauvegarde>/<empreinte>` | Une version |
+| `saves/<sauvegarde>/pack-<empreinte>` | Archive d'historique : description des versions supprimées, sans leurs fichiers |
+| `settings/<numéro>-<appareil>` | Réglages communs : rétention, quota, rappel, blocage. Le plus grand numéro fait foi |
 | `keys/<sauvegarde>` | Liste des sauvegardes. Nécessaire car les noms chiffrés de `saves/` ne se déchiffrent pas |
 | `profiles/<identifiant>` | Nom d'un profil, pour le relier au profil local d'un autre PC |
 
 Une sauvegarde se nomme `<profil du cloud>-<jeu>`, ou `device-<jeu>` si elle est commune à tous les profils.
 
 Sur le PC, `cloud_sync/store/directories/` retient quelle version de quelle sauvegarde chaque dossier contenait. Ce qui suit dans ce dossier en descend. Si le dossier contenait autre chose (autre profil, autre emplacement dans les réglages, dossier vide au lancement), sa progression est séparée : l'utilisateur choisit.
+
+### Rétention
+
+Décision du propriétaire du 31 décembre 2026 : 10 versions par sauvegarde, nombre modifiable, sans confirmation. Toujours gardées : les versions que rien ne remplace (version actuelle, versions en conflit) et, sur chaque PC, celle que contient le dossier de sauvegarde.
+
+**Pourquoi des archives.** Comparer deux PC demande toute l'ascendance. Supprimer la description d'une version ferait passer un vieux PC pour un conflit. Les descriptions, environ 500 octets chacune, sont donc regroupées dans des archives. Un nouveau PC lit une archive au lieu de milliers de fichiers.
+
+**Ordre d'une suppression dans le cloud**
+
+1. Relevé complet du dossier. Les versions au-delà de la limite sont inscrites dans une archive, relue pour contrôle. Une version archivée n'est plus jamais proposée : c'est définitif.
+2. Au moins 10 minutes plus tard, nouveau relevé. Les fichiers qui ne servent plus qu'à des versions archivées, et dont l'exemplaire est le même qu'au premier relevé, sont supprimés.
+
+**Pourquoi c'est sûr à plusieurs.** Un PC qui envoie ne réutilise un fichier déjà présent que si une version non archivée s'en sert, d'après une liste de moins d'une minute. Sinon il le renvoie, ce qui crée un nouvel exemplaire que la suppression ne vise pas. Les durées sont mesurées par chaque PC avec son chronomètre, jamais avec l'heure.
+
+**Suspension.** Aucune suppression si une version est illisible, et aucune pour une sauvegarde dont l'ascendance ou la dernière version est incomplète. La fenêtre l'affiche.
+
+**Sur le PC.** La même limite s'applique, y compris aux versions non envoyées. Leur description est envoyée dans une archive, pour que l'ascendance reste complète.
+
+### Quota
+
+La place est la somme des tailles relevées dans le dossier Eden, tous PC et tous jeux confondus. Quota désactivé par défaut ; à l'activation : 10 Go, rappel à 80 %, blocage de l'envoi. Tant que l'envoi est bloqué, les versions restent en attente sur le PC. 1 Go = 1 000 Mo, comme chez les services.
 
 ### Interface
 

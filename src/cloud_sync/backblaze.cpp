@@ -241,10 +241,11 @@ CloudStatus BackblazeClient::List(std::string_view directory, std::vector<Entry>
     std::string start;
     while (true) {
         std::vector<std::pair<std::string_view, std::string_view>> fields{
-            {"bucketId", location->bucket_id},
-            {"prefix", location->path},
-            {"delimiter", "/"},
-            {"maxFileCount", "1000"}};
+            {"bucketId", location->bucket_id}, {"delimiter", "/"}, {"maxFileCount", "1000"}};
+        if (!location->path.empty()) {
+            // The service refuses an empty value.
+            fields.emplace_back("prefix", location->path);
+        }
         if (!start.empty()) {
             fields.emplace_back("startFileName", start);
         }

@@ -181,12 +181,14 @@ CloudCleaner::Result CloudCleaner::Run(std::size_t keep, const std::function<boo
     if (result.cloud != CloudStatus::Success) {
         return result;
     }
+    const auto announced_count = keys.size();
     for (auto& key : store.ListSaves()) {
         if (!std::ranges::contains(keys, key)) {
             keys.push_back(std::move(key));
         }
     }
     result.saves = keys.size();
+    bool hidden = false;
     std::vector<std::vector<CloudObject>> listed;
     std::size_t others = 0;
     result.cloud = provider.ListInside("saves", keys, &listed, &others);
@@ -215,6 +217,7 @@ CloudCleaner::Result CloudCleaner::Run(std::size_t keep, const std::function<boo
     }
     std::vector<Save> saves;
     for (std::size_t i = 0; i < keys.size(); ++i) {
+        const bool announced = i < announced_count;
         auto& key = keys[i];
         if (should_stop()) {
             result.stopped = true;
@@ -227,7 +230,20 @@ CloudCleaner::Result CloudCleaner::Run(std::size_t keep, const std::function<boo
         }
         // The files of a version that cannot be read are unknown.
         result.suspended = result.suspended || save.remote.damaged;
+        // Neither are those of versions that the cloud does not show for now, or any more. A save
+        // always keeps at least one version.
+        if (save.remote.missing || (announced && save.remote.versions.empty())) {
+            hidden = true;
+            if (save.remote.missing) {
+                result.missing.push_back(save.key);
+            }
+        }
         saves.push_back(std::move(save));
+    }
+    if (hidden) {
+        useless_since.clear();
+        result.suspended = true;
+        return result;
     }
     // After the versions: whatever they need was sent before them.
     std::vector<CloudObject> blobs;

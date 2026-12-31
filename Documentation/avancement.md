@@ -40,8 +40,11 @@
 - Une sauvegarde de compte sans utilisateur et une sauvegarde de console du même jeu ont le même nom dans le cloud. Eden les range aussi dans le même dossier, sauf si un autre outil a créé les deux.
 - Deux profils ou deux programmes dont les sauvegardes sont dans le même dossier : la question peut revenir à chaque partie.
 - Rétention : l'historique montre aussitôt 10 versions, mais la place du cloud n'est libérée qu'environ 10 minutes plus tard, Eden ouvert.
-- Dossier non chiffré : quelqu'un qui peut y écrire peut fabriquer de fausses versions et de faux réglages.
-- OneDrive : au-delà de 2 minutes de relevé (plus de 100 sauvegardes environ), les anciennes versions restent dans le cloud.
+- Dossier non chiffré : quelqu'un qui peut y écrire peut fabriquer de fausses versions et de faux réglages, et ainsi faire vider le cloud, version actuelle comprise. Les sauvegardes du PC ne sont pas touchées. Le chiffrement évite ce risque.
+- Réglage le plus récent caché par le service : un PC qui ne l'a jamais vu applique le précédent.
+- Dossier neuf : tant que personne n'a répondu à la question du quota, un nouveau PC applique 10 versions, même si un autre en garde davantage.
+- Première sauvegarde d'un jeu interrompue juste après son annonce dans le cloud : les suppressions attendent que ce PC termine son envoi.
+- OneDrive : au-delà de 2 minutes de relevé (plus de 100 sauvegardes environ), les anciennes versions restent dans le cloud. La fenêtre l'indique.
 - Tous les PC doivent utiliser une version d'Eden avec la rétention : la `8920a37afc` prendrait les archives pour des versions abîmées.
 - « Garder cette version » crée d'abord la nouvelle version, puis remplace la sauvegarde : si le remplacement échoue, la version reste dans l'historique, part aussi vers les autres PC, et le choix est proposé à nouveau.
 - Si le dossier de données d'Eden est remplacé à la main par une ancienne copie, ses sauvegardes sont prises pour les plus récentes. Les versions précédentes restent dans l'historique.

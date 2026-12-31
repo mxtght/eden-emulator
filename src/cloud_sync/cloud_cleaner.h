@@ -39,6 +39,8 @@ public:
         bool stopped{};
         /// The service took too long to answer for what it said to be relied on.
         bool slow{};
+        /// Saves whose versions the cloud no longer shows, although it had received them.
+        std::vector<std::string> missing;
         std::size_t saves{};
         std::size_t archived{};
         std::size_t removed{};

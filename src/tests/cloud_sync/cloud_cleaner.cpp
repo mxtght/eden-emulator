@@ -9,6 +9,7 @@
 #include <memory>
 #include <optional>
 #include <random>
+#include <set>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -750,13 +751,19 @@ TEST_CASE("CloudSync: many saves are cleaned in a few calls", "[cloud_sync]") {
         int listings{};
     } slow{cloud, time};
     Computer one{slow, time};
+    Hash latest;
     for (int i = 0; i < 12; ++i) {
-        static_cast<void>(one.Play(std::format("{} hours", i)));
+        latest = one.Play(std::format("{} hours", i));
     }
     REQUIRE(one.Send().cloud == CloudStatus::Success);
+    auto copy = *one.store.LoadVersion(SaveKey, latest);
+    copy.parents.clear();
     for (int i = 0; i < 150; ++i) {
         const auto key = std::format("account-0-01000000{:08x}", i + 0x2000);
         cloud.objects["keys/" + key] = key;
+        copy.save_key = key;
+        const auto text = Serialize(copy);
+        cloud.objects[std::format("saves/{}/{}", key, *HashBytes(text))] = text;
     }
     slow.listings = 0;
     REQUIRE(one.Clean(10).archived == 2);
@@ -945,4 +952,142 @@ TEST_CASE("CloudSync: only what was changed is shared", "[cloud_sync][cloud_pert
         REQUIRE(two.Synchronize(cloud) == CloudStatus::Success);
         REQUIRE(two.Get().limits.keep == 7);
     }
+}
+
+TEST_CASE("CloudSync: nothing is removed while versions are hidden", "[cloud_sync][cloud_perte]") {
+    FakeCloud cloud;
+    FakeTime time;
+    Computer one{cloud, time};
+    const auto oldest = one.Play("0 hours");
+    for (int i = 1; i < 6; ++i) {
+        static_cast<void>(one.Play(std::format("{} hours", i)));
+    }
+    REQUIRE(one.Send().cloud == CloudStatus::Success);
+    // Another save needs the same file. The service does not show its versions for a while.
+    const std::string other = "account-0-0100000000002000";
+    auto copy = *one.store.LoadVersion(SaveKey, oldest);
+    copy.save_key = other;
+    const auto text = Serialize(copy);
+    const auto name = std::format("saves/{}/{}", other, *HashBytes(text));
+    cloud.objects["keys/" + other] = other;
+    const bool received = GENERATE(false, true);
+    if (received) {
+        Hash id;
+        REQUIRE(one.store.AddVersion(copy, &id) == Status::Success);
+        const auto mark = one.store.ReceiptMark(other);
+        REQUIRE(mark);
+        REQUIRE(one.store.AddReceipt(other, id, *mark) == Status::Success);
+    }
+    for (int i = 0; i < 3; ++i) {
+        const auto result = one.Clean(2);
+        REQUIRE(result.cloud == CloudStatus::Success);
+        REQUIRE(result.suspended);
+        REQUIRE(result.missing.size() == (received ? 1 : 0));
+        time.now += 11min;
+    }
+    REQUIRE(cloud.removed.empty());
+    cloud.objects[name] = text;
+    REQUIRE_FALSE(one.Clean(2).suspended);
+    time.now += 11min;
+    REQUIRE(one.Clean(2).removed != 0);
+    REQUIRE(cloud.objects.contains("blobs/" + *HashBytes("0 hours")));
+}
+
+TEST_CASE("CloudSync: the last choice wins over an unconfirmed one", "[cloud_sync][cloud_perte]") {
+    const bool answer_lost = GENERATE(false, true);
+    const bool restarted = GENERATE(false, true);
+    const bool other_changed = GENERATE(false, true);
+    INFO("answer lost " << answer_lost << ", restarted " << restarted << ", other changed "
+                        << other_changed);
+    FakeCloud cloud;
+    struct SlowCloud final : WrappedCloud {
+        using WrappedCloud::WrappedCloud;
+        CloudStatus Put(std::string_view name, std::string_view data) override {
+            const auto status = cloud.Put(name, data);
+            if (auto action = std::exchange(on_put, nullptr)) {
+                action();
+            }
+            return lost ? CloudStatus::Unavailable : status;
+        }
+        std::function<void()> on_put;
+        bool lost{};
+    } slow{cloud};
+    TemporarySave files;
+    const auto open = [&](std::string device) {
+        return std::make_unique<SharedLimits>(files.root / device, "folder", device);
+    };
+    auto one = open("pc1");
+    auto two = open("pc2");
+    REQUIRE(one->Set({.keep = 50}) == Status::Success);
+    REQUIRE(one->Synchronize(slow) == CloudStatus::Success);
+    REQUIRE(two->Synchronize(cloud) == CloudStatus::Success);
+    if (other_changed) {
+        // Added to the first choice when it is sent.
+        REQUIRE(two->Set({.keep = 50, .quota_enabled = true}) == Status::Success);
+        REQUIRE(two->Synchronize(cloud) == CloudStatus::Success);
+    }
+
+    REQUIRE(one->Set({.keep = 10}) == Status::Success);
+    slow.lost = answer_lost;
+    slow.on_put = [&] { REQUIRE(one->Set({.keep = 50}) == Status::Success); };
+    static_cast<void>(one->Synchronize(slow));
+    REQUIRE(one->Get().limits.keep == 50);
+    if (restarted) {
+        one = open("pc1");
+    }
+    SECTION("Nobody else") {}
+    SECTION("Another computer built on the first one") {
+        REQUIRE(two->Synchronize(cloud) == CloudStatus::Success);
+        REQUIRE(two->Get().limits.keep == 10);
+        REQUIRE(two->Set({.keep = 10, .quota_enabled = true, .quota = Gigabyte}) ==
+                Status::Success);
+        REQUIRE(two->Synchronize(cloud) == CloudStatus::Success);
+    }
+    SECTION("Several answers are lost") {
+        slow.lost = true;
+        REQUIRE(one->Set({.keep = 20}) == Status::Success);
+        REQUIRE(one->Synchronize(slow) == CloudStatus::Unavailable);
+        REQUIRE(one->Set({.keep = 50}) == Status::Success);
+        REQUIRE(one->Synchronize(slow) == CloudStatus::Unavailable);
+    }
+    slow.lost = false;
+    REQUIRE(one->Synchronize(slow) == CloudStatus::Success);
+    REQUIRE_FALSE(one->HasUnsent());
+    REQUIRE(one->Get().limits.keep == 50);
+    REQUIRE(two->Synchronize(cloud) == CloudStatus::Success);
+    REQUIRE(two->Get().limits == one->Get().limits);
+    if (other_changed) {
+        REQUIRE(one->Get().limits.quota_enabled);
+    }
+}
+
+TEST_CASE("CloudSync: limits that never arrive are sent under one name", "[cloud_sync]") {
+    FakeCloud cloud;
+    struct FullCloud final : WrappedCloud {
+        using WrappedCloud::WrappedCloud;
+        CloudStatus Put(std::string_view name, std::string_view data) override {
+            names.emplace(name);
+            return full ? CloudStatus::Unavailable : cloud.Put(name, data);
+        }
+        std::set<std::string> names;
+        bool full{true};
+    } full{cloud};
+    TemporarySave files;
+    SharedLimits one{files.root / "pc1", "folder", "pc1"};
+    REQUIRE(one.Set({.keep = 5}) == Status::Success);
+    for (int i = 0; i < 40; ++i) {
+        REQUIRE(one.Synchronize(full) == CloudStatus::Unavailable);
+    }
+    REQUIRE(full.names.size() == 1);
+    for (std::uint32_t i = 0; i < 40; ++i) {
+        REQUIRE(one.Set({.keep = 6 + i}) == Status::Success);
+        REQUIRE(one.Synchronize(full) == CloudStatus::Unavailable);
+    }
+    SharedLimits again{files.root / "pc1", "folder", "pc1"};
+    REQUIRE(again.HasUnsent());
+    REQUIRE(again.Get().limits.keep == 45);
+    full.full = false;
+    REQUIRE(again.Synchronize(full) == CloudStatus::Success);
+    REQUIRE_FALSE(again.HasUnsent());
+    REQUIRE(cloud.objects.size() == 1);
 }

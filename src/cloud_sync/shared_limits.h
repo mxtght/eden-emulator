@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include "cloud_sync/cloud_provider.h"
 #include "cloud_sync/limits.h"
@@ -47,6 +48,14 @@ public:
     [[nodiscard]] CloudStatus Synchronize(CloudProvider& provider);
 
 private:
+    /// An object sent from here, which the cloud may hold although it was not confirmed.
+    struct Attempt {
+        std::string name;
+        /// What was chosen here then, before the changes of other computers were added.
+        Limits chosen;
+        Limits sent;
+    };
+
     struct Stored {
         /// Name of the object it comes from. Empty until it is sent.
         std::string name;
@@ -54,13 +63,15 @@ private:
         /// Until it is sent: what it replaces.
         std::string base_name;
         Limits base;
+        /// Same. The oldest first.
+        std::vector<Attempt> attempts;
     };
 
     /// The mutex must be held, as below.
     [[nodiscard]] Status Save(const Stored& stored);
     [[nodiscard]] Status SetLocked(const Limits& limits);
     /// Sends what was chosen here. Releases the lock meanwhile.
-    [[nodiscard]] CloudStatus Send(CloudProvider& provider, const std::string& latest,
+    [[nodiscard]] CloudStatus Send(CloudProvider& provider, const std::vector<std::string>& names,
                                    std::unique_lock<std::mutex>& lock);
     void Load();
 
@@ -73,6 +84,7 @@ private:
     std::string name;
     std::string base_name;
     Limits base;
+    std::vector<Attempt> attempts;
     /// Increases at each Set, to notice those made during a Synchronize.
     std::uint64_t changes{};
 };

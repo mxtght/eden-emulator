@@ -85,8 +85,10 @@ enum class CleaningState {
     Normal,
     /// The service refuses to remove anything, usually because the key does not allow it.
     Refused,
-    /// Something in the cloud is damaged: the old versions may be needed.
+    /// Something in the cloud is damaged or missing: the old versions may be needed.
     Suspended,
+    /// The service took too long to answer for anything to be removed safely.
+    Slow,
 };
 
 struct SyncState {
@@ -111,6 +113,8 @@ struct SyncState {
     /// The quota is exceeded, and the user wants nothing to be sent then.
     bool uploads_blocked{};
     CleaningState cleaning{};
+    /// A version of this computer cannot be read: the files of the old ones stay.
+    bool local_cleaning_blocked{};
 };
 
 enum class LaunchAction {

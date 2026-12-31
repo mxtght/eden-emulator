@@ -396,6 +396,11 @@ void SyncManager::UploadLoop(std::stop_token stop) {
             std::uint64_t size{};
             const bool measured = (result.archived != 0 || result.removed != 0) &&
                                   uploads.MeasureUsage(&size) == CloudStatus::Success;
+            for (const auto& save_key : result.missing) {
+                // Sends again what this computer still has.
+                CloudTransfer::RemoteState remote;
+                static_cast<void>(FetchHistory(upload_store, save_key, &remote));
+            }
             last_clean = SteadyClock::now();
             // Services only allow so many calls a day, and each save takes one.
             clean_delay = std::max<std::chrono::milliseconds>(
@@ -422,7 +427,9 @@ void SyncManager::UploadLoop(std::stop_token stop) {
                 state.cleaning = CleaningState::Refused;
             } else if (result.suspended) {
                 state.cleaning = CleaningState::Suspended;
-            } else if (result.cloud == CloudStatus::Success && !result.stopped && !result.slow) {
+            } else if (result.slow) {
+                state.cleaning = CleaningState::Slow;
+            } else if (result.cloud == CloudStatus::Success && !result.stopped) {
                 state.cleaning = CleaningState::Normal;
             }
             uploads_changed.notify_all();
@@ -501,7 +508,10 @@ bool SyncManager::PruneLocal() {
     if (removed || blobs_left) {
         // A copy for the user may be reading them.
         std::unique_lock files{receipt_guard->files, std::try_to_lock};
-        blobs_left = !files || store.RemoveUnusedBlobs() != Status::Success;
+        const auto status = files ? store.RemoveUnusedBlobs() : Status::Interrupted;
+        blobs_left = status != Status::Success;
+        std::scoped_lock state_lock{state_mutex};
+        state.local_cleaning_blocked = status == Status::Corrupted;
     }
     return complete && !blobs_left;
 }

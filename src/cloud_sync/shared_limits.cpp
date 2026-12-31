@@ -18,6 +18,9 @@ namespace CloudSync {
 namespace {
 
 constexpr std::uint64_t MaxLimitsSize = 4096;
+constexpr std::uint64_t MaxFileSize = 65536;
+/// Far more than anyone changes their mind while a single object is sent.
+constexpr std::size_t MaxAttempts = 32;
 
 std::string_view TakeLine(std::string_view& text) {
     const auto end = text.find('\n');
@@ -50,9 +53,9 @@ SharedLimits::SharedLimits(std::filesystem::path file_, std::string cloud_folder
 }
 
 // A line for each: the folder, the name of the object, the same text as in the cloud, then what it
-// replaces when it was not sent yet.
+// replaces when it was not sent yet, and three lines for each attempt to send it.
 void SharedLimits::Load() {
-    const auto text = ReadSmallFile(file, MaxLimitsSize);
+    const auto text = ReadSmallFile(file, MaxFileSize);
     if (!text) {
         return;
     }
@@ -71,6 +74,15 @@ void SharedLimits::Load() {
     if (stored_name.empty()) {
         base_name = TakeLine(rest);
         base = ParseLimits(TakeLine(rest)).value_or(Limits{});
+        while (!rest.empty()) {
+            std::string attempt{TakeLine(rest)};
+            const auto chosen = ParseLimits(TakeLine(rest));
+            const auto sent = ParseLimits(TakeLine(rest));
+            if (!ReadLimitsName(attempt) || !chosen || !sent) {
+                break;
+            }
+            attempts.push_back({.name = std::move(attempt), .chosen = *chosen, .sent = *sent});
+        }
     }
     name = stored_name;
     state = {.limits = *limits, .defined = true, .known = true};
@@ -80,12 +92,17 @@ Status SharedLimits::Save(const Stored& stored) {
     auto text = std::format("{}\n{}\n{}", cloud_folder, stored.name, Serialize(stored.limits));
     if (stored.name.empty()) {
         text += std::format("{}\n{}", stored.base_name, Serialize(stored.base));
+        for (const auto& attempt : stored.attempts) {
+            text += std::format("{}\n{}{}", attempt.name, Serialize(attempt.chosen),
+                                Serialize(attempt.sent));
+        }
     }
     const auto status = WriteFileAtomic(file, text);
     if (status == Status::Success) {
         name = stored.name;
         base_name = stored.base_name;
         base = stored.base;
+        attempts = stored.attempts;
         state = {.limits = stored.limits, .defined = true, .known = true};
     }
     return status;
@@ -105,7 +122,8 @@ Status SharedLimits::SetLocked(const Limits& limits) {
     const auto status = Save({.name = {},
                               .limits = limits,
                               .base_name = unsent ? base_name : name,
-                              .base = unsent ? base : state.limits});
+                              .base = unsent ? base : state.limits,
+                              .attempts = attempts});
     if (status == Status::Success) {
         // Until it is sent.
         state.unreadable = unreadable;
@@ -133,11 +151,23 @@ bool SharedLimits::HasUnsent() const {
     return state.defined && name.empty();
 }
 
-CloudStatus SharedLimits::Send(CloudProvider& provider, const std::string& latest,
+CloudStatus SharedLimits::Send(CloudProvider& provider, const std::vector<std::string>& names,
                                std::unique_lock<std::mutex>& lock) {
-    const Stored chosen{.name = name, .limits = state.limits, .base_name = base_name, .base = base};
+    const auto latest = names.empty() ? std::string{} : std::ranges::max(names);
+    Stored chosen{.name = name,
+                  .limits = state.limits,
+                  .base_name = base_name,
+                  .base = base,
+                  .attempts = attempts};
     const auto before = changes;
-    Stored sent{.name = {}, .limits = chosen.limits, .base_name = {}, .base = {}};
+    Stored sent{.name = {}, .limits = chosen.limits, .base_name = {}, .base = {}, .attempts = {}};
+    for (const auto& attempt : chosen.attempts) {
+        if (std::ranges::contains(names, attempt.name)) {
+            // It did arrive, and others may have built on it: only what was changed here since then
+            // is still to be sent.
+            chosen.base = attempt.chosen;
+        }
+    }
     if (chosen.name.empty() && !latest.empty() && latest > chosen.base_name) {
         // Another computer made a choice since: what was not changed here is kept.
         lock.unlock();
@@ -159,14 +189,37 @@ CloudStatus SharedLimits::Send(CloudProvider& provider, const std::string& lates
         }
     }
     // Above what this computer knows too: the service may not show it any more.
-    const auto known = std::max({latest, chosen.name, chosen.base_name});
+    auto known = std::max({latest, chosen.name, chosen.base_name});
+    const bool again = !chosen.attempts.empty() && chosen.attempts.back().name > known &&
+                       chosen.attempts.back().chosen == chosen.limits &&
+                       chosen.attempts.back().sent == sent.limits;
+    for (const auto& attempt : chosen.attempts) {
+        // It may still arrive, and must not replace a later choice.
+        known = std::max(known, attempt.name);
+    }
     const auto highest = ReadLimitsName(known).value_or(0);
-    if (highest == std::numeric_limits<std::uint32_t>::max()) {
+    if (!again && highest == std::numeric_limits<std::uint32_t>::max()) {
         // Only a forged name goes that far. It must not stop the saves from being sent.
         state.unreadable = true;
         return CloudStatus::Success;
     }
-    sent.name = LimitsName(highest + 1, device);
+    sent.name = again ? chosen.attempts.back().name : LimitsName(highest + 1, device);
+    if (chosen.name.empty() && !again) {
+        // Before it leaves: the answer may be lost, or the program closed.
+        const auto unreadable = state.unreadable;
+        auto waiting = chosen;
+        waiting.base = base;
+        if (waiting.attempts.size() >= MaxAttempts) {
+            waiting.attempts.erase(waiting.attempts.begin());
+        }
+        waiting.attempts.push_back(
+            {.name = sent.name, .chosen = chosen.limits, .sent = sent.limits});
+        if (Save(waiting) != Status::Success) {
+            // Still remembered until the program is closed.
+            attempts = std::move(waiting.attempts);
+        }
+        state.unreadable = unreadable;
+    }
     lock.unlock();
     const auto status = provider.Put(std::format("settings/{}", sent.name), Serialize(sent.limits));
     lock.lock();
@@ -190,7 +243,7 @@ CloudStatus SharedLimits::Synchronize(CloudProvider& provider) {
     std::unique_lock lock{mutex};
     // Also when the service lost the latest choice: an earlier one could remove what must be kept.
     if (state.defined && (name.empty() || latest < name)) {
-        return Send(provider, latest, lock);
+        return Send(provider, names, lock);
     }
     if (latest == name) {
         state.known = true;
@@ -209,8 +262,11 @@ CloudStatus SharedLimits::Synchronize(CloudProvider& provider) {
         state.unreadable = true;
         return CloudStatus::Success;
     }
-    if (Save({.name = latest, .limits = *result.limits, .base_name = {}, .base = {}}) !=
-        Status::Success) {
+    if (Save({.name = latest,
+              .limits = *result.limits,
+              .base_name = {},
+              .base = {},
+              .attempts = {}}) != Status::Success) {
         // Applies until the program is closed.
         state = {.limits = *result.limits, .defined = true, .known = true};
         name = latest;

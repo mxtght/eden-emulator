@@ -114,8 +114,9 @@ private:
     /// The connection is being set up: its own windows come first.
     bool connecting{};
     bool quota_asked{};
-    /// The most serious level already announced.
+    /// The most serious level already announced, with these settings.
     CloudSync::QuotaLevel quota_level_shown{};
+    CloudSync::Limits quota_shown_for;
     /// Saves compared before the game that runs.
     std::vector<std::string> launched_saves;
     /// Saves whose damaged versions were already mentioned.

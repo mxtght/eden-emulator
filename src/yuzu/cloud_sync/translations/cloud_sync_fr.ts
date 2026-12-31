@@ -95,7 +95,7 @@ Les sauvegardes locales et celles du cloud sont conservées. Les informations de
     </message>
     <message>
         <source>%1 of %2 (%3%)</source>
-        <translation>%1 sur %2 (%3 %)</translation>
+        <translation>%1 sur %2 (%3 %)</translation>
     </message>
     <message>
         <source>Some cloud data is corrupted. Old versions are no longer deleted from the cloud.</source>
@@ -812,7 +812,7 @@ Dans le cas contraire, une nouvelle sélection sera nécessaire lorsque les deux
     </message>
     <message>
         <source>% of the quota</source>
-        <translation> % du quota</translation>
+        <translation> % du quota</translation>
     </message>
     <message>
         <source>Versions kept per save</source>
@@ -987,7 +987,7 @@ Dans le cas contraire, une nouvelle sélection sera nécessaire lorsque les deux
     </message>
     <message>
         <source>%1% of the storage quota is used (%2 of %3).</source>
-        <translation>%1 % du quota de stockage utilisé (%2 sur %3).</translation>
+        <translation>%1 % du quota de stockage utilisé (%2 sur %3).</translation>
     </message>
     <message>
         <source>This computer</source>

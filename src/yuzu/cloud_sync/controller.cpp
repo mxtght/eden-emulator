@@ -383,6 +383,9 @@ void Controller::ShowStorageMessages() {
     }
     const auto& limits = state.limits.limits;
     const auto level = GetQuotaLevel(limits, *state.usage);
+    if (std::exchange(quota_shown_for, limits) != limits) {
+        quota_level_shown = {};
+    }
     // Once each: the size may go back and forth around a limit.
     if (level <= quota_level_shown) {
         return;

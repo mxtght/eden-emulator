@@ -187,23 +187,25 @@ QString Text::Date(std::int64_t seconds) {
 
 QString Text::Size(std::uint64_t bytes) {
     // Rounded down, like the part of the quota: 999.9 MB is not 1000 MB yet.
-    const auto format = [](std::uint64_t value, std::uint64_t unit) {
+    const auto format = [](const QString& text, std::uint64_t value, std::uint64_t unit) {
         const auto tenths = value / (unit / 10);
-        return QLocale().toString(static_cast<double>(tenths) / 10.0, 'f',
-                                  tenths % 10 == 0 ? 0 : 1);
+        const auto number =
+            QLocale().toString(static_cast<double>(tenths) / 10.0, 'f', tenths % 10 == 0 ? 0 : 1);
+        // Never at the end of a line without its unit.
+        return QString{text}.replace(QLatin1Char(' '), QChar::Nbsp).arg(number);
     };
     if (bytes >= Terabyte) {
-        return tr("%1 TB").arg(format(bytes, Terabyte));
+        return format(tr("%1 TB"), bytes, Terabyte);
     }
     if (bytes >= Gigabyte) {
-        return tr("%1 GB").arg(format(bytes, Gigabyte));
+        return format(tr("%1 GB"), bytes, Gigabyte);
     }
     if (bytes != 0 && bytes < Megabyte / 10) {
-        return tr("less than %1 MB").arg(format(Megabyte / 10, Megabyte));
+        return format(tr("less than %1 MB"), Megabyte / 10, Megabyte);
     }
     // Decimals only help for small ones.
-    return tr("%1 MB").arg(
-        format(bytes < 10 * Megabyte ? bytes : bytes / Megabyte * Megabyte, Megabyte));
+    return format(tr("%1 MB"), bytes < 10 * Megabyte ? bytes : bytes / Megabyte * Megabyte,
+                  Megabyte);
 }
 
 QString Text::Quota(const Limits& limits, std::uint64_t used) {

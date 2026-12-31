@@ -14,3 +14,10 @@
 - **Découverte** : avec ce compilateur, un test de nettoyage plantait (0xC0000005). Cause dans le test : une fonction se supprimait elle-même avant de finir. Test corrigé ; clang-cl ne le montrait pas.
 - **Doutes** : fenêtres pas encore vues à l'écran.
 - **Suite** : essai piloté du vrai Eden avec un faux Backblaze, captures, puis relectures.
+
+## Essai piloté du vrai Eden (faux Backblaze, sauvegardes fictives)
+
+- **Réussi** : question unique au lancement d'un Eden déjà connecté ; fenêtre du quota (10 Go, rappel 80 %, blocage) ; rappel à 94 % en jaune ; dépassement à 114 % en rouge, envoi suspendu ; message au lancement suivant ; reprise de l'envoi quand le quota remonte ; aucun message pendant un jeu, message à son arrêt ou en fermant Eden en plein jeu ; second PC : réglages repris sans question.
+- **Corrigé** : nombre et unité séparés en fin de ligne (espace insécable) ; rappel affiché à nouveau quand les réglages changent.
+- **Fausse piste** : « données corrompues » venait du faux service, qui n'écrivait pas un nom de plus de 260 caractères. Eden n'est pas en cause. Le faux service s'arrête maintenant sur une écriture ratée.
+- **Artefacts** : captures `q*.png`, `r*.png`, `j1*.png` dans `Artefact/tests/essai_ui/pc1/`.

@@ -7,6 +7,10 @@
 | Version masquée par le service, puis envoi impossible (quota, copie locale abîmée) : fichier partagé supprimé au relevé suivant | Les fichiers des versions de ce PC sont toujours gardés |
 | Fichier de réglages impossible à écrire : l'ancienne limite s'appliquait, 30 versions tombaient à 10 | Le réglage du cloud s'applique quand même, jusqu'à la fermeture |
 | Première sauvegarde d'un autre PC en cours d'envoi : fausse alerte durable | Nouvel essai 10 minutes plus tard, alerte seulement si rien n'est arrivé |
+| Entrée sur « Fermer » ou un autre bouton appliquait les réglages abandonnés | Plus de bouton par défaut : Entrée active le bouton choisi, ou « Appliquer » depuis un champ |
+| Problème de stockage caché par un message plus urgent | Toujours affiché dans la fenêtre |
+| « Action requise » alors qu'il n'y a rien à faire | « Cloud : avertissement » |
+| Unité absente pour un lecteur d'écran | « Rappel à partir de (% du quota) » |
 
 - **Changement d'approche** : les fichiers partagés entre jeux avaient motivé trois refus de la relecture de sécurité. Au lieu d'ajouter une exception par cas, le nettoyage part maintenant de ce que le PC connaît : un fichier dont une version locale non archivée a besoin n'est jamais supprimé.
 - **Fichiers** : `cloud_cleaner`, `shared_limits`, `cloud_sync_dialog`, `controller`, `storage_settings`, traduction, tests.

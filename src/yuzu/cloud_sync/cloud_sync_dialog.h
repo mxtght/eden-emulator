@@ -28,6 +28,9 @@ class CloudSyncDialog final : public QDialog {
 public:
     CloudSyncDialog(QWidget* parent, Controller& controller);
 
+protected:
+    void keyPressEvent(QKeyEvent* event) override;
+
 private:
     void Refresh();
     void ApplySettings();

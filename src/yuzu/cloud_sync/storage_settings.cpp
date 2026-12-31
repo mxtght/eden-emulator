@@ -45,7 +45,8 @@ StorageSettings::StorageSettings(bool with_retention)
     keep->setAccessibleName(keep_title->text());
     quota->setAccessibleName(quota_enabled->text());
     unit->setAccessibleName(tr("Unit"));
-    reminder->setAccessibleName(reminder_enabled->text());
+    reminder->setAccessibleName(
+        QStringLiteral("%1 (%2)").arg(reminder_enabled->text(), reminder_unit->text()));
     for (auto* field : std::initializer_list<QWidget*>{keep, quota, unit, reminder}) {
         field->setFocusPolicy(Qt::StrongFocus);
         field->installEventFilter(this);

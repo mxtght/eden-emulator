@@ -64,6 +64,8 @@ public:
     }
     /// One line on what is happening, and whether the user has to act.
     [[nodiscard]] QString StateText(bool* out_needs_attention = nullptr) const;
+    /// Why the space of old versions is not freed. Empty when it is.
+    [[nodiscard]] static QString StorageProblem(const CloudSync::SyncState& state);
 
 signals:
     void Changed();

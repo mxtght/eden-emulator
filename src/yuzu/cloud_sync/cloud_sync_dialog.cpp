@@ -7,6 +7,7 @@
 #include <QDialogButtonBox>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QListWidget>
 #include <QMessageBox>
@@ -46,8 +47,6 @@ CloudSyncDialog::CloudSyncDialog(QWidget* parent, Controller& controller_)
     auto* storage_layout = new QVBoxLayout(storage);
     storage_layout->addWidget(settings);
     storage_layout->addWidget(apply, 0, Qt::AlignRight);
-    // The Enter key in a field must not close the window and lose what was typed.
-    apply->setDefault(true);
     auto* actions = new QHBoxLayout;
     for (auto* button : {connect_button, retry, history, disconnect_button}) {
         button->setAutoDefault(false);
@@ -55,8 +54,6 @@ CloudSyncDialog::CloudSyncDialog(QWidget* parent, Controller& controller_)
     }
     auto* close = new QDialogButtonBox(QDialogButtonBox::Close);
     Text::NameButtons(close);
-    // Once reached with the keyboard, it would stay the default one.
-    close->button(QDialogButtonBox::Close)->setAutoDefault(false);
     auto* layout = new QVBoxLayout(this);
     layout->setSizeConstraint(QLayout::SetFixedSize);
     auto* texts = new QVBoxLayout;
@@ -97,8 +94,29 @@ CloudSyncDialog::CloudSyncDialog(QWidget* parent, Controller& controller_)
             Refresh();
         }
     });
+    // See keyPressEvent.
+    for (auto* button : findChildren<QPushButton*>()) {
+        button->setAutoDefault(false);
+    }
     Text::WidenButtons(this);
     Refresh();
+}
+
+void CloudSyncDialog::keyPressEvent(QKeyEvent* event) {
+    if (event->key() != Qt::Key_Return && event->key() != Qt::Key_Enter) {
+        QDialog::keyPressEvent(event);
+        return;
+    }
+    // With a default button, Enter could apply what the user gave up by going to another button, or
+    // close the window and lose what was typed.
+    auto* button = qobject_cast<QPushButton*>(focusWidget());
+    if (!button && settings->isAncestorOf(focusWidget())) {
+        button = apply;
+    }
+    if (button) {
+        button->click();
+    }
+    event->accept();
 }
 
 void CloudSyncDialog::ApplySettings() {
@@ -160,6 +178,11 @@ void CloudSyncDialog::Refresh() {
                                          QString::number(GetQuotaPercent(limits, *current.usage)))
                               : used);
         unreadable = current.limits.unreadable;
+        // The state above may be about something more urgent.
+        if (const auto problem = Controller::StorageProblem(current);
+            !problem.isEmpty() && problem != state->text()) {
+            lines << problem;
+        }
         if (current.cleaning == CleaningState::Slow) {
             lines << tr(
                 "The cloud service responds too slowly. Old versions could not be deleted.");

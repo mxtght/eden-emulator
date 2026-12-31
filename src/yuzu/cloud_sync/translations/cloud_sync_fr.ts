@@ -296,6 +296,22 @@ Utiliser ce dossier ?</translation>
         <translation>Chargement des sauvegardes locales...</translation>
     </message>
     <message>
+        <source>The shared settings cannot be read: they are corrupted or come from a more recent version of Eden. Old versions are no longer deleted. Apply the settings again to replace them.</source>
+        <translation>Les réglages communs sont illisibles : ils sont corrompus ou proviennent d'une version plus récente d'Eden. Les anciennes versions ne sont plus supprimées. Appliquer à nouveau les réglages pour les remplacer.</translation>
+    </message>
+    <message>
+        <source>Old versions cannot be deleted from the cloud. The access key must allow files to be deleted.</source>
+        <translation>Les anciennes versions ne peuvent pas être supprimées du cloud. La clé d'accès doit autoriser la suppression de fichiers.</translation>
+    </message>
+    <message>
+        <source>Some cloud data is corrupted or missing. Old versions are no longer deleted from the cloud.</source>
+        <translation>Certaines données du cloud sont corrompues ou manquantes. Les anciennes versions n'y sont plus supprimées.</translation>
+    </message>
+    <message>
+        <source>A local version cannot be read. The space used by old versions on this computer is not freed.</source>
+        <translation>Une version locale est illisible. L'espace occupé par les anciennes versions sur cet ordinateur n'est pas libéré.</translation>
+    </message>
+    <message>
         <source>A save could not be read for upload. A new attempt will be made automatically: %1</source>
         <translation>Une sauvegarde n'a pas pu être lue pour l'envoi. Une nouvelle tentative aura lieu automatiquement : %1</translation>
     </message>
@@ -320,28 +336,12 @@ Utiliser ce dossier ?</translation>
         <translation>Les profils suivants ne sont pas associés au cloud et leurs sauvegardes ne sont pas envoyées : %1. Utiliser « Envoyer maintenant » pour les associer.</translation>
     </message>
     <message>
-        <source>Old versions cannot be deleted from the cloud. The access key must allow files to be deleted.</source>
-        <translation>Les anciennes versions ne peuvent pas être supprimées du cloud. La clé d'accès doit autoriser la suppression de fichiers.</translation>
-    </message>
-    <message>
         <source>Offline. Pending versions: %1</source>
         <translation>Hors ligne. Versions en attente d'envoi : %1</translation>
     </message>
     <message>
         <source>Upload in progress. Remaining versions: %1</source>
         <translation>Envoi en cours. Versions restantes : %1</translation>
-    </message>
-    <message>
-        <source>The shared settings cannot be read: they are corrupted or come from a more recent version of Eden. Old versions are no longer deleted. Apply the settings again to replace them.</source>
-        <translation>Les réglages communs sont illisibles : ils sont corrompus ou proviennent d'une version plus récente d'Eden. Les anciennes versions ne sont plus supprimées. Appliquer à nouveau les réglages pour les remplacer.</translation>
-    </message>
-    <message>
-        <source>Some cloud data is corrupted or missing. Old versions are no longer deleted from the cloud.</source>
-        <translation>Certaines données du cloud sont corrompues ou manquantes. Les anciennes versions n'y sont plus supprimées.</translation>
-    </message>
-    <message>
-        <source>A local version cannot be read. The space used by old versions on this computer is not freed.</source>
-        <translation>Une version locale est illisible. L'espace occupé par les anciennes versions sur cet ordinateur n'est pas libéré.</translation>
     </message>
     <message>
         <source>The running game is being synchronized. Other saves will be checked when it stops.</source>
@@ -358,6 +358,10 @@ Utiliser ce dossier ?</translation>
     <message>
         <source>Cloud: uploads suspended</source>
         <translation>Cloud : envoi suspendu</translation>
+    </message>
+    <message>
+        <source>Cloud: warning</source>
+        <translation>Cloud : avertissement</translation>
     </message>
     <message>
         <source>Cloud: action needed</source>

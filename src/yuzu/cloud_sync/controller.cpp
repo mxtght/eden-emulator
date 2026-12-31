@@ -223,6 +223,27 @@ bool Controller::IsEnabled() const {
     return service->GetStatus() != ServiceStatus::Disabled;
 }
 
+QString Controller::StorageProblem(const SyncState& state) {
+    if (state.limits.unreadable) {
+        return tr("The shared settings cannot be read: they are corrupted or come from a more "
+                  "recent version of Eden. Old versions are no longer deleted. Apply the settings "
+                  "again to replace them.");
+    }
+    if (state.cleaning == CleaningState::Refused) {
+        return tr("Old versions cannot be deleted from the cloud. The access key must allow files "
+                  "to be deleted.");
+    }
+    if (state.cleaning == CleaningState::Suspended) {
+        return tr("Some cloud data is corrupted or missing. Old versions are no longer deleted "
+                  "from the cloud.");
+    }
+    if (state.local_cleaning_blocked) {
+        return tr("A local version cannot be read. The space used by old versions on this computer "
+                  "is not freed.");
+    }
+    return {};
+}
+
 QString Controller::StateText(bool* out_needs_attention) const {
     bool attention = false;
     QString text;
@@ -266,27 +287,13 @@ QString Controller::StateText(bool* out_needs_attention) const {
             text = tr("The following profiles are not linked to the cloud and their saves are not "
                       "uploaded: %1. Use \"Upload Now\" to link them.")
                        .arg(unlinked.join(QStringLiteral(", ")));
-        } else if (state.cleaning == CleaningState::Refused) {
+        } else if (const auto problem = StorageProblem(state); !problem.isEmpty()) {
             attention = true;
-            text = tr("Old versions cannot be deleted from the cloud. The access key must allow "
-                      "files to be deleted.");
+            text = problem;
         } else if (state.cloud == CloudStatus::Unavailable) {
             text = tr("Offline. Pending versions: %1").arg(waiting);
         } else if (waiting != 0) {
             text = tr("Upload in progress. Remaining versions: %1").arg(waiting);
-        } else if (state.limits.unreadable) {
-            attention = true;
-            text = tr("The shared settings cannot be read: they are corrupted or come from a more "
-                      "recent version of Eden. Old versions are no longer deleted. Apply the "
-                      "settings again to replace them.");
-        } else if (state.cleaning == CleaningState::Suspended) {
-            attention = true;
-            text = tr("Some cloud data is corrupted or missing. Old versions are no longer deleted "
-                      "from the cloud.");
-        } else if (state.local_cleaning_blocked) {
-            attention = true;
-            text = tr("A local version cannot be read. The space used by old versions on this "
-                      "computer is not freed.");
         } else if (scan_needed && is_game_running()) {
             text = tr("The running game is being synchronized. Other saves will be checked when it "
                       "stops.");
@@ -335,9 +342,13 @@ void Controller::Update() {
         const auto text = StateText(&attention);
         const auto manager = service->GetManager();
         const auto state = manager ? manager->GetState() : SyncState{};
+        // Nothing to do for these two.
+        const bool is_information = !state.limits.unreadable &&
+                                    state.cleaning != CleaningState::Refused &&
+                                    text == StorageProblem(state);
         auto short_text =
             state.uploads_blocked ? tr("Cloud: uploads suspended")
-            : attention           ? tr("Cloud: action needed")
+            : attention ? (is_information ? tr("Cloud: warning") : tr("Cloud: action needed"))
             : state.cloud == CloudStatus::Unavailable
                 ? tr("Cloud: offline, %1 pending").arg(state.pending)
             : state.pending != 0 ? tr("Cloud: uploading, %1 remaining").arg(state.pending)

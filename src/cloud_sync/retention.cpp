@@ -92,6 +92,18 @@ std::vector<Hash> Ancestry::Heads() const {
     return heads;
 }
 
+std::vector<Hash> Ancestry::Past(const Hash& id) const {
+    std::vector<Hash> past;
+    if (const auto entry = std::ranges::find(entries, id, &Entry::id); entry != entries.end()) {
+        for (std::size_t i = 0; i < entries.size(); ++i) {
+            if (Test(entry->past, i)) {
+                past.push_back(entries[i].id);
+            }
+        }
+    }
+    return past;
+}
+
 std::vector<Hash> Ancestry::Expired(std::size_t keep) const {
     const auto date = [](const Entry& entry) { return std::tie(entry.created, entry.id); };
     std::vector<Hash> expired;

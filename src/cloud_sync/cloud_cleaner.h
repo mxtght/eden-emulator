@@ -35,11 +35,15 @@ public:
         bool suspended{};
         /// Copies are waiting for their removal.
         bool waiting{};
+        /// should_stop returned true before the end.
+        bool stopped{};
+        std::size_t saves{};
         std::size_t archived{};
         std::size_t removed{};
     };
 
-    /// Archives and removes what is due. Removals stop early once should_stop returns true.
+    /// Archives and removes what is due. Stops early, at a safe point, once should_stop returns
+    /// true.
     [[nodiscard]] Result Run(std::size_t keep, const std::function<bool()>& should_stop);
 
 private:

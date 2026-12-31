@@ -816,6 +816,7 @@ TEST_CASE("CloudSync: a long history stays quick to show", "[cloud_sync]") {
         REQUIRE(store.ListPending(SaveKey).size() == Count);
     }
     SyncManager manager{options, cloud, cloud};
+    REQUIRE(manager.SetLimits({.keep = Limits::MaxKeep}) == Status::Success);
     std::vector<VersionInfo> versions;
     const auto start = std::chrono::steady_clock::now();
     static_cast<void>(manager.GetHistory(SaveKey, &versions));

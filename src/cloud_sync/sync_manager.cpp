@@ -4,13 +4,17 @@
 #include <algorithm>
 #include <functional>
 #include <set>
+#include <shared_mutex>
 #include <system_error>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <queue>
 
+#include "cloud_sync/cloud_cleaner.h"
 #include "cloud_sync/directory_util.h"
 #include "cloud_sync/history.h"
+#include "cloud_sync/retention.h"
 #include "cloud_sync/sync_manager.h"
 
 namespace CloudSync {
@@ -21,7 +25,10 @@ using SystemClock = std::chrono::system_clock;
 SyncManager::SyncManager(SyncOptions options_, CloudProvider& uploads_, CloudProvider& questions_)
     : options{std::move(options_)}, uploads{uploads_}, questions{questions_},
       store{options.root / "store", options.cloud_folder, receipt_guard},
-      restorer{store, options.work_root}, unrecovered{restorer.Recover()} {
+      restorer{store, options.work_root},
+      limits{options.root / "limits", options.cloud_folder, options.device},
+      unrecovered{restorer.Recover()} {
+    state.limits = limits.Get();
     restorer.before_step = options.before_restore_step;
     snapshot_thread = std::jthread{[this](std::stop_token stop) { SnapshotLoop(stop); }};
     upload_thread = std::jthread{[this](std::stop_token stop) { UploadLoop(stop); }};
@@ -262,16 +269,32 @@ void SyncManager::SnapshotLoop(std::stop_token stop) {
 void SyncManager::UploadLoop(std::stop_token stop) {
     // Its own instance: a slow network must not prevent recording new versions.
     VersionStore upload_store{options.root / "store", options.cloud_folder, receipt_guard};
-    CloudTransfer transfer{upload_store, uploads};
+    CloudTransfer transfer{upload_store, uploads, options.safety_clock};
+    CloudCleaner cleaner{upload_store, uploads, transfer, options.safety_clock};
     auto retry_delay = options.first_retry;
     bool checked = !options.check_folder;
+    bool limits_checked = false;
+    std::uint64_t limits_seen{};
+    std::optional<std::uint64_t> usage;
+    SteadyClock::time_point next_measure{};
+    SteadyClock::time_point last_clean{};
+    auto clean_delay = options.clean_delay;
+    // Something may be left from last time.
+    std::optional<SteadyClock::time_point> next_clean{last_clean};
 
     while (!stop.stop_requested()) {
         std::uint64_t request{};
         {
             std::scoped_lock lock{state_mutex};
             request = upload_requests;
+            if (limit_requests != limits_seen) {
+                limits_seen = limit_requests;
+                limits_checked = false;
+                next_measure = {};
+                next_clean = SteadyClock::time_point{};
+            }
         }
+        const auto new_request = [this, request] { return upload_requests != request; };
         // Known before the network answers: the user must not believe that
         // everything was sent.
         const auto saves = upload_store.ListSaves();
@@ -292,11 +315,28 @@ void SyncManager::UploadLoop(std::stop_token stop) {
             total.cloud = options.check_folder(false);
             checked = total.cloud == CloudStatus::Success;
         }
+        if (total.cloud == CloudStatus::Success && (!limits_checked || limits.HasUnsent())) {
+            total.cloud = limits.Synchronize(uploads);
+            limits_checked = total.cloud == CloudStatus::Success;
+        }
+        const auto shared = limits.Get();
+        // Also without network. Not before knowing what the other computers want to keep.
+        const bool pruned = !shared.known || PruneLocal();
+        if (total.cloud == CloudStatus::Success && SteadyClock::now() >= next_measure) {
+            // Not knowing the size is no reason not to send.
+            if (std::uint64_t size{}; uploads.MeasureUsage(&size) == CloudStatus::Success) {
+                usage = size;
+            }
+            next_measure = SteadyClock::now() + options.clean_delay;
+        }
+        const bool blocked = shared.limits.block_uploads && usage &&
+                             GetQuotaLevel(shared.limits, *usage) == QuotaLevel::Exceeded;
         for (const auto& save_key : saves) {
-            if (total.cloud == CloudStatus::Success && !stop.stop_requested()) {
+            if (total.cloud == CloudStatus::Success && !blocked && !stop.stop_requested()) {
                 const auto result = transfer.UploadPending(save_key);
                 total.cloud = result.cloud;
                 total.uploaded += result.uploaded;
+                total.bytes += result.bytes;
                 if (result.local != Status::Success) {
                     errors.emplace(save_key, result.local);
                 }
@@ -304,9 +344,19 @@ void SyncManager::UploadLoop(std::stop_token stop) {
             pending += upload_store.CountPending(save_key);
         }
 
+        if (usage) {
+            *usage += total.bytes;
+        }
+        if (total.bytes != 0 && !next_clean) {
+            next_clean = last_clean + clean_delay;
+        }
+
         std::unique_lock lock{state_mutex};
         state.pending = pending;
         state.cloud = total.cloud;
+        state.limits = shared;
+        state.usage = usage;
+        state.uploads_blocked = blocked;
         if (total.uploaded != 0) {
             state.last_upload = SystemClock::now();
         }
@@ -323,12 +373,62 @@ void SyncManager::UploadLoop(std::stop_token stop) {
         uploads_done = request;
         state.checking = upload_requests != request;
         uploads_changed.notify_all();
-        const auto new_request = [this, request] { return upload_requests != request; };
+        // Not after a failure: the network would only make the next upload wait.
+        if (total.cloud == CloudStatus::Success && shared.known && next_clean &&
+            SteadyClock::now() >= *next_clean && !new_request()) {
+            lock.unlock();
+            const auto result = cleaner.Run(shared.limits.keep, [&] {
+                std::scoped_lock state_lock{state_mutex};
+                return stop.stop_requested() || new_request();
+            });
+            if (result.archived != 0) {
+                // They go away here too.
+                static_cast<void>(PruneLocal());
+            }
+            std::uint64_t size{};
+            const bool measured = (result.archived != 0 || result.removed != 0) &&
+                                  uploads.MeasureUsage(&size) == CloudStatus::Success;
+            last_clean = SteadyClock::now();
+            // Services only allow so many calls a day, and each save takes one.
+            clean_delay = std::max<std::chrono::milliseconds>(
+                options.clean_delay, options.clean_delay * result.saves / 20);
+            next_clean.reset();
+            if (result.stopped) {
+                next_clean = last_clean + options.resume_clean_delay;
+            } else if (result.waiting || result.cloud != CloudStatus::Success) {
+                next_clean = last_clean + clean_delay;
+            }
+            // The next one also takes what other computers changed.
+            limits_checked = false;
+            lock.lock();
+            if (measured) {
+                usage = size;
+                state.usage = usage;
+            }
+            if (result.refused) {
+                state.cleaning = CleaningState::Refused;
+            } else if (result.suspended) {
+                state.cleaning = CleaningState::Suspended;
+            } else if (result.cloud == CloudStatus::Success && !result.stopped) {
+                state.cleaning = CleaningState::Normal;
+            }
+            uploads_changed.notify_all();
+        }
+        auto wake = next_clean.value_or(SteadyClock::time_point::max());
+        if (blocked) {
+            // Space may have been made from another computer.
+            wake = std::min(wake, next_measure);
+        }
         // Something may still be waiting without any error, when a file could not
         // be read.
-        if (total.cloud == CloudStatus::Success && upload_errors.empty() && pending == 0) {
+        if (total.cloud == CloudStatus::Success && upload_errors.empty() && pruned &&
+            (pending == 0 || blocked)) {
             retry_delay = options.first_retry;
-            uploads_changed.wait(lock, stop, new_request);
+            if (wake == SteadyClock::time_point::max()) {
+                uploads_changed.wait(lock, stop, new_request);
+            } else {
+                uploads_changed.wait_until(lock, stop, wake, new_request);
+            }
         } else {
             if (total.cloud == CloudStatus::Success && total.uploaded != 0) {
                 // More came in the meantime: that is not a failure.
@@ -342,6 +442,64 @@ void SyncManager::UploadLoop(std::stop_token stop) {
             retry_delay = std::min(retry_delay * 2, options.last_retry);
         }
     }
+}
+
+bool SyncManager::PruneLocal() {
+    // Looking for a newer save holds it for as long as the network takes.
+    std::unique_lock lock{store_mutex, std::try_to_lock};
+    if (!lock) {
+        return false;
+    }
+    const auto keep = limits.Get().limits.keep;
+    std::optional<std::unordered_set<Hash>> heads;
+    bool removed = false;
+    bool complete = true;
+    for (const auto& save_key : store.ListSaves()) {
+        const auto versions = store.ListVersions(save_key);
+        const auto expired =
+            versions.size() <= keep
+                ? std::vector<Hash>{}
+                : Ancestry{versions,
+                           [&](const Hash& id) { return store.LoadVersion(save_key, id); }}
+                      .Expired(keep);
+        auto old = versions;
+        std::erase_if(old, [&](const Hash& id) {
+            return !std::ranges::contains(expired, id) && !store.IsArchived(save_key, id);
+        });
+        if (old.empty() || IsUnrecovered(save_key) || restorer.IsInterrupted(save_key)) {
+            continue;
+        }
+        if (!heads) {
+            heads = store.ListDirectoryHeads();
+            if (!heads) {
+                // One of these versions may be what a save directory holds.
+                return false;
+            }
+        }
+        std::erase_if(old, [&](const Hash& id) { return heads->contains(id); });
+        if (!old.empty()) {
+            complete = store.Prune(save_key, old) == Status::Success && complete;
+            removed = true;
+        }
+    }
+    if (removed || blobs_left) {
+        // A copy for the user may be reading them.
+        std::unique_lock files{receipt_guard->files, std::try_to_lock};
+        blobs_left = !files || store.RemoveUnusedBlobs() != Status::Success;
+    }
+    return complete && !blobs_left;
+}
+
+Status SyncManager::SetLimits(const Limits& new_limits) {
+    const auto status = limits.Set(new_limits);
+    if (status == Status::Success) {
+        {
+            std::scoped_lock lock{state_mutex};
+            state.limits = limits.Get();
+        }
+        RetryUploads();
+    }
+    return status;
 }
 
 Status SyncManager::RecordSave(std::string_view save_key, const std::filesystem::path& directory) {
@@ -712,6 +870,16 @@ CloudStatus SyncManager::GetHistory(std::string_view save_key,
         static_cast<void>(view.GetHead(save_key, directory, &head));
     }
 
+    // Those about to be removed are not offered any more, except the one in use.
+    std::erase_if(all, [&](const Hash& id) { return id != head && view.IsArchived(save_key, id); });
+    const Ancestry ancestry{{all.begin(), all.end()},
+                            [&](const Hash& id) { return view.LoadVersion(save_key, id); }};
+    for (const auto& id : ancestry.Expired(limits.Get().limits.keep)) {
+        if (id != head) {
+            all.erase(id);
+        }
+    }
+
     out_versions->clear();
     std::map<Hash, std::vector<Hash>> parents;
     std::map<Hash, std::size_t> replacements;
@@ -724,17 +892,18 @@ CloudStatus SyncManager::GetHistory(std::string_view save_key,
                          .created = version->created,
                          .device = version->device,
                          .origin = version->origin,
-                         .in_cloud = std::ranges::contains(remote.versions, id) ||
-                                     view.HasReceipt(save_key, id),
+                         .in_cloud =
+                             std::ranges::contains(remote.versions, id) ||
+                             (view.HasReceipt(save_key, id) && !view.IsArchived(save_key, id)),
                          .on_this_computer = complete.contains(id),
                          .current = head == id};
         for (const auto& file : version->contents.files) {
             info.size += file.digest.size;
         }
-        const std::set<Hash> unique{version->parents.begin(), version->parents.end()};
-        parents.emplace(id, std::vector<Hash>{unique.begin(), unique.end()});
-        for (const auto& parent : unique) {
-            ++replacements[parent];
+        // Not only the parents: those between two of these versions may be gone.
+        const auto& past = parents.emplace(id, ancestry.Past(id)).first->second;
+        for (const auto& older_id : past) {
+            ++replacements[older_id];
         }
         out_versions->push_back(std::move(info));
     }
@@ -777,6 +946,8 @@ SyncManager::ApplyResult SyncManager::Export(std::string_view save_key, const Ha
             return {.local = Status::IoError};
         }
     }
+    // What is downloaded must stay until it is copied, whatever its age.
+    std::shared_lock files{receipt_guard->files};
     VersionStore view{options.root / "store", options.cloud_folder, receipt_guard};
     if (view.VerifyVersion(save_key, version) != Status::Success) {
         const auto result = Download(view, save_key, version);
@@ -805,13 +976,20 @@ SyncState SyncManager::GetState() const {
 }
 
 void SyncManager::RetryUploads() {
+    {
+        std::scoped_lock lock{state_mutex};
+        ++limit_requests;
+    }
     WakeUploads(0);
 }
 
 bool SyncManager::WaitForUploads(std::chrono::milliseconds timeout) {
     std::unique_lock lock{state_mutex};
-    return uploads_changed.wait_for(
-        lock, timeout, [this] { return uploads_done == upload_requests && state.pending == 0; });
+    const auto sent = [this] { return uploads_done == upload_requests && state.pending == 0; };
+    uploads_changed.wait_for(lock, timeout, [&] {
+        return sent() || (uploads_done == upload_requests && state.uploads_blocked);
+    });
+    return sent();
 }
 
 } // namespace CloudSync

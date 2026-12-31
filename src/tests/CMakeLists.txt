@@ -19,6 +19,7 @@ add_executable(tests
     cloud_sync/service.cpp
     cloud_sync/services.cpp
     cloud_sync/sync_manager.cpp
+    cloud_sync/sync_manager_limits.cpp
     cloud_sync/temporary_save.h
     cloud_sync/version.cpp
     cloud_sync/version_store.cpp

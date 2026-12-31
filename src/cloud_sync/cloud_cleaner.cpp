@@ -181,8 +181,13 @@ CloudCleaner::Result CloudCleaner::Run(std::size_t keep, const std::function<boo
             keys.push_back(std::move(key));
         }
     }
+    result.saves = keys.size();
     std::vector<Save> saves;
     for (auto& key : keys) {
+        if (should_stop()) {
+            result.stopped = true;
+            return result;
+        }
         Save save{.key = std::move(key), .remote = {}};
         result.cloud = transfer.FetchHistory(save.key, &save.remote);
         if (result.cloud != CloudStatus::Success) {
@@ -242,6 +247,7 @@ CloudCleaner::Result CloudCleaner::Run(std::size_t keep, const std::function<boo
             continue;
         }
         if (clock() - start >= Safety::SurveyLimit || should_stop()) {
+            result.stopped = true;
             break;
         }
         const auto status = provider.Remove(object);

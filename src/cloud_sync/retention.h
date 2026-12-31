@@ -25,6 +25,9 @@ public:
     /// Those no other one descends from: the current one, or the sides of a conflict.
     [[nodiscard]] std::vector<Hash> Heads() const;
 
+    /// Which of the versions this one descends from, even through others.
+    [[nodiscard]] std::vector<Hash> Past(const Hash& id) const;
+
     /// What to remove to keep the most recent ones only. A version counts as more recent when it
     /// descends from the other, or when nothing links them and its date is later. Heads are always
     /// kept: a wrong clock can neither remove the current save, nor a side of a conflict.

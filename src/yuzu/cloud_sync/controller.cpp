@@ -234,7 +234,7 @@ QString Controller::StorageProblem(const SyncState& state) {
                   "to be deleted.");
     }
     if (state.cleaning == CleaningState::Suspended) {
-        return tr("Some cloud data is corrupted or missing. Old versions are no longer deleted "
+        return tr("Some save data is corrupted or missing. Old versions are no longer deleted "
                   "from the cloud.");
     }
     if (state.local_cleaning_blocked) {
@@ -287,13 +287,13 @@ QString Controller::StateText(bool* out_needs_attention) const {
             text = tr("The following profiles are not linked to the cloud and their saves are not "
                       "uploaded: %1. Use \"Upload Now\" to link them.")
                        .arg(unlinked.join(QStringLiteral(", ")));
-        } else if (const auto problem = StorageProblem(state); !problem.isEmpty()) {
-            attention = true;
-            text = problem;
         } else if (state.cloud == CloudStatus::Unavailable) {
             text = tr("Offline. Pending versions: %1").arg(waiting);
         } else if (waiting != 0) {
             text = tr("Upload in progress. Remaining versions: %1").arg(waiting);
+        } else if (const auto problem = StorageProblem(state); !problem.isEmpty()) {
+            attention = true;
+            text = problem;
         } else if (scan_needed && is_game_running()) {
             text = tr("The running game is being synchronized. Other saves will be checked when it "
                       "stops.");

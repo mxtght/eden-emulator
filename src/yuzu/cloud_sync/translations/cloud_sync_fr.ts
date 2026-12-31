@@ -304,8 +304,8 @@ Utiliser ce dossier ?</translation>
         <translation>Les anciennes versions ne peuvent pas être supprimées du cloud. La clé d'accès doit autoriser la suppression de fichiers.</translation>
     </message>
     <message>
-        <source>Some cloud data is corrupted or missing. Old versions are no longer deleted from the cloud.</source>
-        <translation>Certaines données du cloud sont corrompues ou manquantes. Les anciennes versions n'y sont plus supprimées.</translation>
+        <source>Some save data is corrupted or missing. Old versions are no longer deleted from the cloud.</source>
+        <translation>Certaines données de sauvegarde sont corrompues ou manquantes. Les anciennes versions ne sont plus supprimées du cloud.</translation>
     </message>
     <message>
         <source>A local version cannot be read. The space used by old versions on this computer is not freed.</source>

@@ -42,9 +42,12 @@ public:
     /// since the first one was shown.
     [[nodiscard]] Status Change(const Limits& from, const Limits& to);
     [[nodiscard]] bool HasUnsent() const;
+    /// Whether calling Synchronize again soon is useless: nothing is left to send, nor to save.
+    [[nodiscard]] bool IsSettled() const;
 
     /// Sends what was chosen here, or takes the latest choice of another computer. Never goes back
-    /// to an earlier one.
+    /// to an earlier one. What cannot be written down here first is not sent, without an error: the
+    /// saves do not have to wait.
     [[nodiscard]] CloudStatus Synchronize(CloudProvider& provider);
 
 private:
@@ -88,6 +91,8 @@ private:
     std::string base_name;
     Limits base;
     std::vector<Attempt> attempts;
+    /// The file is late.
+    bool unsaved{};
     /// Increases at each Set, to notice those made during a Synchronize.
     std::uint64_t changes{};
 };

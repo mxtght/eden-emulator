@@ -42,7 +42,9 @@
 - Rétention : l'historique montre aussitôt 10 versions, mais la place du cloud n'est libérée qu'environ 10 minutes plus tard, Eden ouvert.
 - Dossier non chiffré : quelqu'un qui peut y écrire peut fabriquer de fausses versions et de faux réglages, et ainsi faire vider le cloud, version actuelle comprise. Les sauvegardes du PC ne sont pas touchées. Le chiffrement évite ce risque.
 - Réglage le plus récent caché par le service : un PC qui ne l'a jamais vu applique le précédent.
-- Versions d'un jeu cachées en partie par le service pendant plus de 10 minutes : un PC qui n'a jamais eu ce jeu ne peut pas le savoir et peut supprimer du cloud un fichier partagé avec un autre jeu.
+- Version cachée par le service pendant plus de 10 minutes : un PC qui ne l'a jamais vue dans le cloud ne peut pas le savoir, et peut supprimer un fichier qu'elle partage avec une ancienne version.
+- Version cachée durablement par le service : le PC qui la possède la renvoie à chaque relevé, et la place utilisée augmente.
+- Fichier de réglages impossible à écrire, puis Eden relancé hors ligne : l'ancienne limite s'applique sur le PC, y compris aux versions non envoyées.
 - Réglages changés sur deux PC à une seconde d'écart : un seul des deux choix est gardé. Un envoi de réglages resté en route puis arrivé après un choix égal fait sur un autre PC peut aussi reprendre le dessus.
 - Réglages falsifiés avec le numéro maximal : les suppressions restent arrêtées, « Appliquer » n'y change rien. Aucune perte.
 - Dossier neuf : tant que personne n'a répondu à la question du quota, un nouveau PC applique 10 versions, même si un autre en garde davantage.

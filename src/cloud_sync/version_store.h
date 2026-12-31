@@ -114,6 +114,8 @@ public:
 
     /// Complete versions only.
     [[nodiscard]] std::vector<Hash> ListVersions(std::string_view save_key) const;
+    /// Also those whose files are not here, but only in the cloud. Not the archived ones.
+    [[nodiscard]] std::vector<Hash> ListKnown(std::string_view save_key) const;
 
     /// Changes each time receipts are forgotten. To be read before relying on any of them. Empty
     /// when it cannot be read: no receipt counts then.

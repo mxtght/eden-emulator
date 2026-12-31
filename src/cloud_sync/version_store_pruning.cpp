@@ -171,6 +171,18 @@ bool VersionStore::IsArchived(std::string_view save_key, const Hash& id) const {
     return FindInPacks(save_key, id) != nullptr && IsReplaced(save_key, id);
 }
 
+std::vector<Hash> VersionStore::ListKnown(std::string_view save_key) const {
+    std::vector<Hash> known;
+    for (const auto* const directory : {"versions", "history", "pruned"}) {
+        for (auto& id : ListHashes(save_key, directory)) {
+            if (!IsArchived(save_key, id)) {
+                known.push_back(std::move(id));
+            }
+        }
+    }
+    return known;
+}
+
 bool VersionStore::IsReplaced(std::string_view save_key, const Hash& id) const {
     auto it = descents.find(save_key);
     if (it == descents.end()) {

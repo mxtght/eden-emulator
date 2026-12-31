@@ -16,6 +16,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "cloud_sync/file_util.h"
+#include "cloud_sync/shared_limits.h"
 #include "cloud_sync/sync_manager.h"
 #include "tests/cloud_sync/fake_cloud.h"
 #include "tests/cloud_sync/temporary_save.h"
@@ -494,4 +495,50 @@ TEST_CASE("CloudSync: unreadable limits remove nothing", "[cloud_sync][cloud_per
     REQUIRE(Eventually([&] { return CountLocal(options) == 10; }));
     REQUIRE(CleansUntil(cloud, clock, 10));
     REQUIRE_FALSE(manager.GetState().limits.unreadable);
+}
+
+TEST_CASE("CloudSync: nothing is cleaned while a choice cannot be sent",
+          "[cloud_sync][cloud_perte]") {
+    FakeCloud cloud;
+    ManualClock clock;
+    TemporarySave one;
+    TemporarySave two;
+    const auto options = Options(one, clock);
+    const auto file = options.root / "limits";
+    {
+        // Chosen offline, last time.
+        SharedLimits limits{file, "cloud", "pc1"};
+        REQUIRE(limits.Set({.keep = 10}) == Status::Success);
+        REQUIRE(limits.Synchronize(cloud) == CloudStatus::Success);
+        REQUIRE(limits.Set({.keep = 10, .quota_enabled = true}) == Status::Success);
+    }
+    SyncManager second{Options(two, clock, "pc2"), cloud, cloud};
+    REQUIRE(second.SetLimits({.keep = 50}) == Status::Success);
+    for (int i = 0; i < 20; ++i) {
+        Record(second, two, std::format("{} hours", i));
+    }
+    REQUIRE(second.WaitForUploads(Timeout));
+    SetFailing(cloud, true);
+    SyncManager first{options, cloud, cloud};
+    // Another program holds the file.
+    std::filesystem::rename(file, one.root / "backup");
+    std::filesystem::create_directories(file / "held");
+    SetFailing(cloud, false);
+    for (int i = 0; i < 30; ++i) {
+        clock.minutes += 11;
+        std::this_thread::sleep_for(50ms);
+    }
+    REQUIRE(CountObjects(cloud, "blobs/") == 20);
+    REQUIRE(first.GetState().cloud == CloudStatus::Success);
+    std::filesystem::remove_all(file);
+    std::filesystem::rename(one.root / "backup", file);
+    // Without waiting for anything else to happen.
+    REQUIRE(Eventually([&] {
+        const auto limits = first.GetState().limits.limits;
+        return limits.keep == 50 && limits.quota_enabled;
+    }));
+    REQUIRE(Eventually([&] { return first.GetState().cleaning == CleaningState::Normal; }));
+    std::vector<VersionInfo> versions;
+    REQUIRE(second.GetHistory(SaveKey, &versions) == CloudStatus::Success);
+    REQUIRE(versions.size() == 20);
 }

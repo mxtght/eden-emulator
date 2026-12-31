@@ -315,7 +315,7 @@ void SyncManager::UploadLoop(std::stop_token stop) {
             total.cloud = options.check_folder(false);
             checked = total.cloud == CloudStatus::Success;
         }
-        if (total.cloud == CloudStatus::Success && (!limits_checked || limits.HasUnsent())) {
+        if (total.cloud == CloudStatus::Success && (!limits_checked || !limits.IsSettled())) {
             total.cloud = limits.Synchronize(uploads);
             limits_checked = total.cloud == CloudStatus::Success;
         }
@@ -386,6 +386,9 @@ void SyncManager::UploadLoop(std::stop_token stop) {
             if (result.cloud == CloudStatus::Success) {
                 if (!current.known || current.unreadable) {
                     result.suspended = true;
+                } else if (limits.HasUnsent()) {
+                    // What the others want to keep was not taken into account yet.
+                    result.stopped = true;
                 } else {
                     result = cleaner.Run(current.limits.keep, [&] {
                         std::scoped_lock state_lock{state_mutex};
@@ -442,7 +445,7 @@ void SyncManager::UploadLoop(std::stop_token stop) {
         // Something may still be waiting without any error, when a file could not
         // be read.
         if (total.cloud == CloudStatus::Success && upload_errors.empty() && pruned &&
-            (pending == 0 || blocked)) {
+            limits.IsSettled() && (pending == 0 || blocked)) {
             retry_delay = options.first_retry;
             if (wake == SteadyClock::time_point::max()) {
                 uploads_changed.wait(lock, stop, new_request);

@@ -129,12 +129,10 @@ std::vector<CloudObject> CloudCleaner::FindUseless(const std::vector<Save>& save
                 }
             }
         }
-        // Also what only this computer knows to be needed: a version that is still to be sent, or
-        // that the cloud does not show any more. It may be unable to send these files again.
-        for (const auto& id : store.ListVersions(save.key)) {
-            if (archived.contains(id) || store.IsArchived(save.key, id)) {
-                continue;
-            }
+        // Also what this computer knows to be needed, whatever the cloud shows for now: a version
+        // still to be sent, or one received or seen before. Nobody may be able to send its files
+        // again.
+        for (const auto& id : store.ListKnown(save.key)) {
             if (const auto version = store.LoadVersion(save.key, id)) {
                 for (const auto& file : version->contents.files) {
                     used.insert(file.digest.hash);
@@ -256,8 +254,8 @@ CloudCleaner::Result CloudCleaner::Run(std::size_t keep, const std::function<boo
             empty.emplace(save.key, since);
             result.suspended = result.suspended || start - since >= Safety::RemovalDelay;
         }
-        // The same goes for a version of this computer whose description is damaged.
-        if (std::ranges::any_of(store.ListVersions(save.key),
+        // The same goes for a version whose description is damaged on this computer.
+        if (std::ranges::any_of(store.ListKnown(save.key),
                                 [&](const Hash& id) { return !store.LoadVersion(save.key, id); })) {
             hidden = true;
             result.suspended = true;

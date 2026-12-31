@@ -1132,28 +1132,129 @@ TEST_CASE("CloudSync: files needed by a version of this computer stay in the clo
     REQUIRE_FALSE(cloud.objects.contains("blobs/" + *HashBytes("1 hours")));
 }
 
-TEST_CASE("CloudSync: shared limits apply even when they cannot be saved",
+TEST_CASE("CloudSync: limits are only sent once they are written down",
           "[cloud_sync][cloud_perte]") {
     FakeCloud cloud;
+    struct BusyCloud final : WrappedCloud {
+        using WrappedCloud::WrappedCloud;
+        CloudStatus Put(std::string_view name, std::string_view data) override {
+            const auto status = cloud.Put(name, data);
+            if (auto action = std::exchange(on_put, nullptr)) {
+                action();
+            }
+            return status;
+        }
+        std::function<void()> on_put;
+    } busy{cloud};
     TemporarySave files;
     const auto file = files.root / "pc1";
-    SharedLimits one{file, "folder", "pc1"};
+    const auto backup = files.root / "backup";
+    auto one = std::make_unique<SharedLimits>(file, "folder", "pc1");
     SharedLimits two{files.root / "pc2", "folder", "pc2"};
-    REQUIRE(one.Set({.keep = 10}) == Status::Success);
-    REQUIRE(one.Synchronize(cloud) == CloudStatus::Success);
+    REQUIRE(one->Set({.keep = 50}) == Status::Success);
+    REQUIRE(one->Synchronize(busy) == CloudStatus::Success);
     REQUIRE(two.Synchronize(cloud) == CloudStatus::Success);
-    const bool quota_too = GENERATE(false, true);
-    // Chosen offline, before knowing what the other one chooses.
-    REQUIRE(one.Set({.keep = 10, .quota_enabled = true}) == Status::Success);
-    REQUIRE(two.Set({.keep = 50, .quota_enabled = quota_too}) == Status::Success);
-    REQUIRE(two.Synchronize(cloud) == CloudStatus::Success);
-    // Another program holds the file.
-    std::filesystem::remove(file);
-    std::filesystem::create_directories(file / "held");
-    REQUIRE(one.Synchronize(cloud) == CloudStatus::Success);
-    REQUIRE(one.Get().limits.keep == 50);
-    REQUIRE(one.Get().limits.quota_enabled);
-    REQUIRE_FALSE(one.HasUnsent());
-    REQUIRE(one.Synchronize(cloud) == CloudStatus::Success);
-    REQUIRE(one.Get().limits.keep == 50);
+    // As when another program holds the file.
+    const auto hold = [&] {
+        std::filesystem::rename(file, backup);
+        std::filesystem::create_directories(file / "held");
+    };
+    const auto release = [&] {
+        std::filesystem::remove_all(file);
+        std::filesystem::rename(backup, file);
+    };
+    REQUIRE(one->IsSettled());
+    REQUIRE(one->Set({.keep = 10}) == Status::Success);
+
+    SECTION("Held before it is sent") {
+        const auto sent = cloud.objects.size();
+        const bool other_changed = GENERATE(false, true);
+        if (other_changed) {
+            REQUIRE(two.Set({.keep = 50, .quota_enabled = true}) == Status::Success);
+            REQUIRE(two.Synchronize(cloud) == CloudStatus::Success);
+        }
+        hold();
+        REQUIRE(one->Synchronize(busy) == CloudStatus::Success);
+        REQUIRE(cloud.objects.size() == sent + (other_changed ? 1 : 0));
+        REQUIRE(one->HasUnsent());
+        REQUIRE_FALSE(one->IsSettled());
+        release();
+        REQUIRE(one->Synchronize(busy) == CloudStatus::Success);
+        REQUIRE(one->IsSettled());
+        REQUIRE(two.Synchronize(cloud) == CloudStatus::Success);
+        REQUIRE(two.Get().limits.keep == 10);
+        REQUIRE(two.Get().limits.quota_enabled == other_changed);
+    }
+    SECTION("Held while it is sent") {
+        const bool released = GENERATE(false, true);
+        busy.on_put = hold;
+        REQUIRE(one->Synchronize(busy) == CloudStatus::Success);
+        REQUIRE_FALSE(one->HasUnsent());
+        REQUIRE_FALSE(one->IsSettled());
+        if (released) {
+            release();
+            REQUIRE(one->Synchronize(busy) == CloudStatus::Success);
+            REQUIRE(one->IsSettled());
+        }
+        // A later choice is not undone when the first computer starts again.
+        one.reset();
+        if (!released) {
+            release();
+        }
+        REQUIRE(two.Synchronize(cloud) == CloudStatus::Success);
+        REQUIRE(two.Get().limits.keep == 10);
+        REQUIRE(two.Set({.keep = 50}) == Status::Success);
+        REQUIRE(two.Synchronize(cloud) == CloudStatus::Success);
+        one = std::make_unique<SharedLimits>(file, "folder", "pc1");
+        REQUIRE(one->Synchronize(busy) == CloudStatus::Success);
+        REQUIRE(one->Get().limits.keep == 50);
+        REQUIRE(two.Synchronize(cloud) == CloudStatus::Success);
+        REQUIRE(two.Get().limits.keep == 50);
+    }
+}
+
+TEST_CASE("CloudSync: files of a version seen in the cloud stay there once it is hidden",
+          "[cloud_sync][cloud_perte]") {
+    // Only its description is on this computer.
+    const bool same_save = GENERATE(false, true);
+    FakeCloud cloud;
+    FakeTime time;
+    Computer one{cloud, time};
+    const auto oldest = one.Play("0 hours");
+    for (int i = 1; i < 6; ++i) {
+        static_cast<void>(one.Play(std::format("{} hours", i)));
+    }
+    REQUIRE(one.Send().cloud == CloudStatus::Success);
+    const std::string key{same_save ? SaveKey : "account-0-0100000000002000"};
+    auto version = *one.store.LoadVersion(SaveKey, oldest);
+    version.save_key = key;
+    version.parents.clear();
+    version.device = "pc2";
+    const auto text = Serialize(version);
+    const auto name = std::format("saves/{}/{}", key, *HashBytes(text));
+    cloud.objects["keys/" + key] = key;
+    cloud.objects[name] = text;
+    if (!same_save) {
+        // Not empty once the other one is hidden.
+        auto shown = *one.store.LoadVersion(SaveKey, one.store.ListHeads(SaveKey).front());
+        shown.save_key = key;
+        shown.parents.clear();
+        const auto other = Serialize(shown);
+        cloud.objects[std::format("saves/{}/{}", key, *HashBytes(other))] = other;
+    }
+    CloudTransfer::RemoteState remote;
+    REQUIRE(one.transfer.FetchHistory(key, &remote) == CloudStatus::Success);
+    cloud.objects.erase(name);
+    for (int i = 0; i < 3; ++i) {
+        REQUIRE(one.Clean(2).cloud == CloudStatus::Success);
+        time.now += 11min;
+    }
+    const auto file = "blobs/" + *HashBytes("0 hours");
+    REQUIRE(cloud.objects.contains(file));
+    REQUIRE_FALSE(cloud.objects.contains("blobs/" + *HashBytes("1 hours")));
+    cloud.objects[name] = text;
+    REQUIRE(one.Clean(2).cloud == CloudStatus::Success);
+    time.now += 11min;
+    REQUIRE(one.Clean(2).cloud == CloudStatus::Success);
+    REQUIRE(cloud.objects.contains(file));
 }

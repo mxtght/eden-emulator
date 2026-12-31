@@ -100,6 +100,7 @@ Status SharedLimits::Save(const Stored& stored) {
     const auto status = WriteFileAtomic(file, text);
     if (status == Status::Success) {
         Apply(stored);
+        unsaved = false;
     }
     return status;
 }
@@ -115,6 +116,7 @@ void SharedLimits::Apply(const Stored& stored) {
 void SharedLimits::SaveFromCloud(const Stored& stored) {
     if (Save(stored) != Status::Success) {
         Apply(stored);
+        unsaved = true;
     }
 }
 
@@ -161,6 +163,11 @@ bool SharedLimits::HasUnsent() const {
     return state.defined && name.empty();
 }
 
+bool SharedLimits::IsSettled() const {
+    std::scoped_lock lock{mutex};
+    return !unsaved && (!state.defined || !name.empty() || state.unreadable);
+}
+
 CloudStatus SharedLimits::Send(CloudProvider& provider, const std::vector<std::string>& names,
                                std::unique_lock<std::mutex>& lock) {
     const auto latest = names.empty() ? std::string{} : std::ranges::max(names);
@@ -193,7 +200,8 @@ CloudStatus SharedLimits::Send(CloudProvider& provider, const std::vector<std::s
             sent.limits = Merge(chosen.base, chosen.limits, *other.limits);
             if (sent.limits == *other.limits) {
                 sent.name = latest;
-                SaveFromCloud(sent);
+                // Otherwise it stays to be sent: the file still says so.
+                static_cast<void>(Save(sent));
                 return CloudStatus::Success;
             }
         }
@@ -225,8 +233,8 @@ CloudStatus SharedLimits::Send(CloudProvider& provider, const std::vector<std::s
         waiting.attempts.push_back(
             {.name = sent.name, .chosen = chosen.limits, .sent = sent.limits});
         if (Save(waiting) != Status::Success) {
-            // Still remembered until the program is closed.
-            attempts = std::move(waiting.attempts);
+            // Sent without a trace, it would come back as a new choice once the program restarts.
+            return CloudStatus::Success;
         }
         state.unreadable = unreadable;
     }
@@ -250,6 +258,15 @@ CloudStatus SharedLimits::Synchronize(CloudProvider& provider) {
     const auto latest = names.empty() ? std::string{} : std::ranges::max(names);
 
     std::unique_lock lock{mutex};
+    if (unsaved) {
+        const auto unreadable = state.unreadable;
+        static_cast<void>(Save({.name = name,
+                                .limits = state.limits,
+                                .base_name = base_name,
+                                .base = base,
+                                .attempts = attempts}));
+        state.unreadable = unreadable;
+    }
     // Also when the service lost the latest choice: an earlier one could remove what must be kept.
     if (state.defined && (name.empty() || latest < name)) {
         return Send(provider, names, lock);

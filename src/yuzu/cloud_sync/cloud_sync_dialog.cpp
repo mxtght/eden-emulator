@@ -55,6 +55,8 @@ CloudSyncDialog::CloudSyncDialog(QWidget* parent, Controller& controller_)
     }
     auto* close = new QDialogButtonBox(QDialogButtonBox::Close);
     Text::NameButtons(close);
+    // Once reached with the keyboard, it would stay the default one.
+    close->button(QDialogButtonBox::Close)->setAutoDefault(false);
     auto* layout = new QVBoxLayout(this);
     layout->setSizeConstraint(QLayout::SetFixedSize);
     auto* texts = new QVBoxLayout;
@@ -158,15 +160,9 @@ void CloudSyncDialog::Refresh() {
                                          QString::number(GetQuotaPercent(limits, *current.usage)))
                               : used);
         unreadable = current.limits.unreadable;
-        if (unreadable) {
-            lines << tr("The shared settings are corrupted. Old versions are no longer deleted. "
-                        "Apply the settings again to replace them.");
-        } else if (current.cleaning == CleaningState::Refused) {
-            lines << tr("Old versions cannot be deleted from the cloud. The access key must allow "
-                        "files to be deleted.");
-        } else if (current.cleaning == CleaningState::Suspended) {
-            lines << tr("Some cloud data is corrupted. Old versions are no longer deleted from the "
-                        "cloud.");
+        if (current.cleaning == CleaningState::Slow) {
+            lines << tr(
+                "The cloud service responds too slowly. Old versions could not be deleted.");
         }
         if (shown != limits) {
             // Another computer changed them. What is being changed here stays.

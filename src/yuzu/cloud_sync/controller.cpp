@@ -274,6 +274,19 @@ QString Controller::StateText(bool* out_needs_attention) const {
             text = tr("Offline. Pending versions: %1").arg(waiting);
         } else if (waiting != 0) {
             text = tr("Upload in progress. Remaining versions: %1").arg(waiting);
+        } else if (state.limits.unreadable) {
+            attention = true;
+            text = tr("The shared settings cannot be read: they are corrupted or come from a more "
+                      "recent version of Eden. Old versions are no longer deleted. Apply the "
+                      "settings again to replace them.");
+        } else if (state.cleaning == CleaningState::Suspended) {
+            attention = true;
+            text = tr("Some cloud data is corrupted or missing. Old versions are no longer deleted "
+                      "from the cloud.");
+        } else if (state.local_cleaning_blocked) {
+            attention = true;
+            text = tr("A local version cannot be read. The space used by old versions on this "
+                      "computer is not freed.");
         } else if (scan_needed && is_game_running()) {
             text = tr("The running game is being synchronized. Other saves will be checked when it "
                       "stops.");

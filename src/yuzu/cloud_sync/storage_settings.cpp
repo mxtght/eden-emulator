@@ -10,7 +10,7 @@
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QEvent>
-#include <QHBoxLayout>
+#include <QGridLayout>
 #include <QLabel>
 #include <QSignalBlocker>
 #include <QSpinBox>
@@ -24,24 +24,11 @@ namespace CloudSyncUi {
 
 using namespace CloudSync;
 
-namespace {
-
-QHBoxLayout* Row(QWidget* title, std::initializer_list<QWidget*> fields) {
-    auto* row = new QHBoxLayout;
-    row->addWidget(title);
-    row->addStretch();
-    for (auto* field : fields) {
-        row->addWidget(field);
-    }
-    return row;
-}
-
-} // Anonymous namespace
-
 StorageSettings::StorageSettings(bool with_retention)
     : keep{new QSpinBox}, quota_enabled{new QCheckBox(tr("Storage quota"))},
       quota{new QDoubleSpinBox}, unit{new QComboBox},
       reminder_enabled{new QCheckBox(tr("Reminder at"))}, reminder{new QSpinBox},
+      reminder_unit{new QLabel(tr("% of the quota"))},
       block{new QCheckBox(tr("Suspend uploads when the quota is exceeded"))} {
     keep->setRange(1, static_cast<int>(Limits::MaxKeep));
     quota->setDecimals(1);
@@ -50,7 +37,6 @@ StorageSettings::StorageSettings(bool with_retention)
     unit->addItem(tr("GB"), QVariant::fromValue<qulonglong>(Gigabyte));
     unit->addItem(tr("TB"), QVariant::fromValue<qulonglong>(Terabyte));
     reminder->setRange(1, 100);
-    reminder->setSuffix(tr("% of the quota"));
 
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins({});
@@ -68,10 +54,22 @@ StorageSettings::StorageSettings(bool with_retention)
         tr("Older versions are deleted from this computer and from the cloud. The current save and "
            "conflicting versions are always kept."));
     keep_note->setWordWrap(true);
-    layout->addLayout(Row(keep_title, {keep}));
-    layout->addWidget(keep_note);
-    layout->addLayout(Row(quota_enabled, {quota, unit}));
-    layout->addLayout(Row(reminder_enabled, {reminder}));
+    // The numbers below one another, then their units.
+    auto* fields = new QGridLayout;
+    fields->setColumnStretch(0, 1);
+    fields->addWidget(keep_title, 0, 0);
+    fields->addWidget(keep, 0, 1);
+    fields->addWidget(keep_note, 1, 0, 1, 3);
+    fields->addWidget(quota_enabled, 2, 0);
+    fields->addWidget(quota, 2, 1);
+    fields->addWidget(unit, 2, 2);
+    fields->addWidget(reminder_enabled, 3, 0);
+    fields->addWidget(reminder, 3, 1);
+    fields->addWidget(reminder_unit, 3, 2);
+    for (auto* number : std::initializer_list<QAbstractSpinBox*>{keep, quota, reminder}) {
+        number->setAlignment(Qt::AlignCenter);
+    }
+    layout->addLayout(fields);
     layout->addWidget(block);
     auto* shared_note =
         new QLabel(tr("These settings apply to all computers connected to this cloud folder."));
@@ -124,6 +122,8 @@ void StorageSettings::Load(const Limits& limits) {
     unit->setCurrentIndex(index);
     quota->setValue(static_cast<double>(limits.quota) /
                     static_cast<double>(unit->itemData(index).toULongLong()));
+    shown_quota = quota->value();
+    shown_unit = index;
     quota_enabled->setChecked(limits.quota_enabled);
     reminder_enabled->setChecked(limits.reminder_enabled);
     reminder->setValue(static_cast<int>(limits.reminder_percent));
@@ -135,10 +135,12 @@ Limits StorageSettings::Read() const {
     auto limits = loaded;
     limits.keep = static_cast<std::uint32_t>(keep->value());
     limits.quota_enabled = quota_enabled->isChecked();
-    // One decimal: a tenth of a unit is a whole number of bytes.
-    limits.quota = std::min(static_cast<std::uint64_t>(std::llround(quota->value() * 10.0)) *
-                                (unit->currentData().toULongLong() / 10),
-                            Limits::MaxQuota);
+    if (quota->value() != shown_quota || unit->currentIndex() != shown_unit) {
+        // One decimal: a tenth of a unit is a whole number of bytes.
+        limits.quota = std::min(static_cast<std::uint64_t>(std::llround(quota->value() * 10.0)) *
+                                    (unit->currentData().toULongLong() / 10),
+                                Limits::MaxQuota);
+    }
     limits.reminder_enabled = reminder_enabled->isChecked();
     limits.reminder_percent = static_cast<std::uint32_t>(reminder->value());
     limits.block_uploads = block->isChecked();
@@ -151,6 +153,7 @@ void StorageSettings::UpdateFields() {
     unit->setEnabled(enabled);
     reminder_enabled->setEnabled(enabled);
     reminder->setEnabled(enabled && reminder_enabled->isChecked());
+    reminder_unit->setEnabled(reminder->isEnabled());
     block->setEnabled(enabled);
 }
 

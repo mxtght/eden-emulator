@@ -11,6 +11,8 @@
 | Quota non rond venu du cloud : la fenêtre se croyait modifiée | La valeur d'origine est gardée tant que le champ n'est pas touché |
 | Service trop lent, version locale illisible, réglages illisibles, cloud abîmé : signalés à moitié ou pas du tout | Un message pour chacun ; les trois derniers aussi dans la barre du bas |
 
+**Cases de réglage** (demande du propriétaire) : nombres centrés, cases de même largeur et alignées, « % du quota » à côté de la case et non dedans.
+
 - **Fichiers** : `shared_limits`, `cloud_cleaner`, `sync_manager`, `storage_settings`, `cloud_sync_dialog`, `controller`, traduction, tests.
 - **Test modifié** : « many saves are cleaned in a few calls » créait 150 sauvegardes annoncées sans version, cas désormais suspendu. Elles ont maintenant une version. Ce que le test exige n'a pas changé.
 - **Vérifications** : 160 tests du moteur avec clang-cl et 163 avec le compilateur du zip, tous réussis. Vrai Backblaze réussi (247 vérifications), OneDrive non essayé. Sans les corrections, les deux nouveaux tests de perte échouent. Contrôle des textes réussi.

@@ -11,6 +11,7 @@
 class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
+class QLabel;
 class QSpinBox;
 
 namespace CloudSyncUi {
@@ -36,12 +37,16 @@ private:
     void UpdateFields();
 
     CloudSync::Limits loaded;
+    /// How the quota was shown: it may have been rounded, and must not look changed.
+    double shown_quota{};
+    int shown_unit{};
     QSpinBox* keep;
     QCheckBox* quota_enabled;
     QDoubleSpinBox* quota;
     QComboBox* unit;
     QCheckBox* reminder_enabled;
     QSpinBox* reminder;
+    QLabel* reminder_unit;
     QCheckBox* block;
 };
 

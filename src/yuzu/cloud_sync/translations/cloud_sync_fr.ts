@@ -98,16 +98,8 @@ Les sauvegardes locales et celles du cloud sont conservées. Les informations de
         <translation>%1 sur %2 (%3 %)</translation>
     </message>
     <message>
-        <source>The shared settings are corrupted. Old versions are no longer deleted. Apply the settings again to replace them.</source>
-        <translation>Les réglages communs sont corrompus. Les anciennes versions ne sont plus supprimées. Appliquer à nouveau les réglages pour les remplacer.</translation>
-    </message>
-    <message>
-        <source>Old versions cannot be deleted from the cloud. The access key must allow files to be deleted.</source>
-        <translation>Les anciennes versions ne peuvent pas être supprimées du cloud. La clé d'accès doit autoriser la suppression de fichiers.</translation>
-    </message>
-    <message>
-        <source>Some cloud data is corrupted. Old versions are no longer deleted from the cloud.</source>
-        <translation>Certaines données du cloud sont corrompues. Les anciennes versions n'y sont plus supprimées.</translation>
+        <source>The cloud service responds too slowly. Old versions could not be deleted.</source>
+        <translation>Le service cloud répond trop lentement. Les anciennes versions n'ont pas pu être supprimées.</translation>
     </message>
 </context>
 <context>
@@ -338,6 +330,18 @@ Utiliser ce dossier ?</translation>
     <message>
         <source>Upload in progress. Remaining versions: %1</source>
         <translation>Envoi en cours. Versions restantes : %1</translation>
+    </message>
+    <message>
+        <source>The shared settings cannot be read: they are corrupted or come from a more recent version of Eden. Old versions are no longer deleted. Apply the settings again to replace them.</source>
+        <translation>Les réglages communs sont illisibles : ils sont corrompus ou proviennent d'une version plus récente d'Eden. Les anciennes versions ne sont plus supprimées. Appliquer à nouveau les réglages pour les remplacer.</translation>
+    </message>
+    <message>
+        <source>Some cloud data is corrupted or missing. Old versions are no longer deleted from the cloud.</source>
+        <translation>Certaines données du cloud sont corrompues ou manquantes. Les anciennes versions n'y sont plus supprimées.</translation>
+    </message>
+    <message>
+        <source>A local version cannot be read. The space used by old versions on this computer is not freed.</source>
+        <translation>Une version locale est illisible. L'espace occupé par les anciennes versions sur cet ordinateur n'est pas libéré.</translation>
     </message>
     <message>
         <source>The running game is being synchronized. Other saves will be checked when it stops.</source>
@@ -803,6 +807,10 @@ Dans le cas contraire, une nouvelle sélection sera nécessaire lorsque les deux
         <translation>Rappel à partir de</translation>
     </message>
     <message>
+        <source>% of the quota</source>
+        <translation>% du quota</translation>
+    </message>
+    <message>
         <source>Suspend uploads when the quota is exceeded</source>
         <translation>Suspendre l'envoi en cas de dépassement du quota</translation>
     </message>
@@ -817,10 +825,6 @@ Dans le cas contraire, une nouvelle sélection sera nécessaire lorsque les deux
     <message>
         <source>TB</source>
         <translation>To</translation>
-    </message>
-    <message>
-        <source>% of the quota</source>
-        <translation> % du quota</translation>
     </message>
     <message>
         <source>Versions kept per save</source>

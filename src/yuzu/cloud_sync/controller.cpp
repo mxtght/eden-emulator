@@ -33,6 +33,7 @@
 #include "yuzu/cloud_sync/connect_dialog.h"
 #include "yuzu/cloud_sync/controller.h"
 #include "yuzu/cloud_sync/launch_dialog.h"
+#include "yuzu/cloud_sync/storage_settings.h"
 #include "yuzu/cloud_sync/task.h"
 #include "yuzu/cloud_sync/text.h"
 #include "yuzu/util/clickable_label.h"
@@ -114,7 +115,7 @@ Controller::Controller(QWidget* window_, QMenu* menu, QStatusBar* status_bar,
 
 void Controller::Retranslate() {
     LoadTranslation();
-    menu_action->setText(tr("Cloud Save S&ync..."));
+    menu_action->setText(tr("Cloud Save S&ync"));
     Update();
 }
 
@@ -256,11 +257,19 @@ QString Controller::StateText(bool* out_needs_attention) const {
         } else if (state.cloud == CloudStatus::Rejected || state.cloud == CloudStatus::NotFound) {
             attention = true;
             text = Text::Describe(state.cloud);
+        } else if (state.uploads_blocked) {
+            attention = true;
+            text = tr("Storage quota exceeded. Uploads to the cloud are suspended. New saves are "
+                      "stored on this computer only.");
         } else if (!unlinked.isEmpty()) {
             attention = true;
             text = tr("The following profiles are not linked to the cloud and their saves are not "
                       "uploaded: %1. Use \"Upload Now\" to link them.")
                        .arg(unlinked.join(QStringLiteral(", ")));
+        } else if (state.cleaning == CleaningState::Refused) {
+            attention = true;
+            text = tr("Old versions cannot be deleted from the cloud. The access key must allow "
+                      "files to be deleted.");
         } else if (state.cloud == CloudStatus::Unavailable) {
             text = tr("Offline. Pending versions: %1").arg(waiting);
         } else if (waiting != 0) {
@@ -313,18 +322,81 @@ void Controller::Update() {
         const auto text = StateText(&attention);
         const auto manager = service->GetManager();
         const auto state = manager ? manager->GetState() : SyncState{};
-        label->setText(attention ? tr("Cloud: action needed")
-                       : state.cloud == CloudStatus::Unavailable
-                           ? tr("Cloud: offline (%1 pending)").arg(state.pending)
-                       : state.pending != 0 ? tr("Cloud: uploading (%1)").arg(state.pending)
-                       : state.checking || scan_needed || scan.isRunning()
-                           ? tr("Cloud: checking")
-                           : tr("Cloud: up to date"));
-        label->setToolTip(text);
-        label->setStyleSheet(attention ? QStringLiteral("color: #d04040; font-weight: bold;")
-                                       : QString{});
+        auto short_text =
+            state.uploads_blocked ? tr("Cloud: uploads suspended")
+            : attention           ? tr("Cloud: action needed")
+            : state.cloud == CloudStatus::Unavailable
+                ? tr("Cloud: offline, %1 pending").arg(state.pending)
+            : state.pending != 0 ? tr("Cloud: uploading, %1 remaining").arg(state.pending)
+            : state.checking || scan_needed || scan.isRunning() ? tr("Cloud: checking")
+                                                                : tr("Cloud: up to date");
+        const auto& limits = state.limits.limits;
+        const auto level = state.usage ? GetQuotaLevel(limits, *state.usage) : QuotaLevel::Normal;
+        if (state.usage) {
+            short_text += QStringLiteral(" (%1)").arg(Text::Size(*state.usage));
+        }
+        label->setText(short_text);
+        label->setToolTip(level == QuotaLevel::Normal
+                              ? text
+                              : text + QLatin1Char('\n') + Text::Quota(limits, *state.usage));
+        label->setStyleSheet(attention || level == QuotaLevel::Exceeded
+                                 ? QStringLiteral("color: #d04040; font-weight: bold;")
+                             : level == QuotaLevel::Reminder
+                                 ? QStringLiteral("color: #d0a000; font-weight: bold;")
+                                 : QString{});
     }
     emit Changed();
+    ShowStorageMessages();
+}
+
+void Controller::ShowStorageMessages() {
+    const auto manager = service->GetManager();
+    auto* const active = QApplication::activeModalWidget();
+    if (!manager || connecting || preparing || is_game_running() ||
+        (active && !qobject_cast<CloudSyncDialog*>(active))) {
+        return;
+    }
+    auto* const parent = active ? active : window;
+    const auto state = manager->GetState();
+    if (state.limits.known && !state.limits.defined && !std::exchange(quota_asked, true)) {
+        auto limits = state.limits.limits;
+        if (Text::Ask(parent, tr("Cloud Save Sync"),
+                      tr("Set a storage quota for the saves in the cloud?\n\nThe quota can be "
+                         "changed at any time in the synchronization settings."),
+                      QMessageBox::Yes | QMessageBox::No) == QMessageBox::Yes) {
+            QuotaDialog dialog{parent, limits};
+            if (dialog.exec() != QDialog::Accepted) {
+                // Asked again next time.
+                return;
+            }
+            limits = dialog.Result();
+        }
+        if (const auto status = manager->SetLimits(limits); status != Status::Success) {
+            QMessageBox::warning(
+                parent, tr("Cloud Save Sync"),
+                tr("The settings could not be saved.\n%1").arg(Text::Describe(status)));
+        }
+        return;
+    }
+    if (!state.usage) {
+        return;
+    }
+    const auto& limits = state.limits.limits;
+    const auto level = GetQuotaLevel(limits, *state.usage);
+    // Once each: the size may go back and forth around a limit.
+    if (level <= quota_level_shown) {
+        return;
+    }
+    quota_level_shown = level;
+    auto text = Text::Quota(limits, *state.usage);
+    if (level == QuotaLevel::Exceeded) {
+        text = tr("Storage quota exceeded.") + QLatin1Char('\n') + text + QStringLiteral("\n\n") +
+               (limits.block_uploads
+                    ? tr("Uploads to the cloud are suspended. New saves are stored on this "
+                         "computer only.")
+                    : tr("Uploads to the cloud continue."));
+    }
+    QMessageBox::warning(parent, tr("Cloud Save Sync"), text);
 }
 
 void Controller::OpenDialog() {
@@ -338,6 +410,15 @@ void Controller::Connect() {
         return;
     }
     StopScan();
+    connecting = true;
+    struct Done {
+        bool& connecting;
+        ~Done() {
+            connecting = false;
+        }
+    } done{connecting};
+    quota_asked = false;
+    quota_level_shown = {};
     const auto status = service->Enable(*dialog.Result());
     Update();
     if (status != ServiceStatus::Running) {
@@ -743,7 +824,12 @@ void Controller::WaitBeforeClosing() {
     if (scan_needed) {
         ScanSaves();
     }
-    const auto done = [&] { return !scan.isRunning() && manager->WaitForUploads(0ms); };
+    const auto done = [&] {
+        const auto state = manager->GetState();
+        // Nothing leaves while uploads are suspended.
+        return !scan.isRunning() &&
+               (manager->WaitForUploads(0ms) || (state.uploads_blocked && !state.checking));
+    };
     const bool scanning = scan.isRunning();
     if (done()) {
         return;

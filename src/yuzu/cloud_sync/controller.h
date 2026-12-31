@@ -79,6 +79,9 @@ private:
     /// another version of Eden. Waits for the end of the game if there is one.
     void ScanSaves();
     void StopScan();
+    /// Asks once whether a quota is wanted, and tells when it is almost or fully used. Does nothing
+    /// while that would be in the way.
+    void ShowStorageMessages();
     /// Catches what the game changed without opening its save as expected.
     void RecordLaunchedSaves();
     void Update();
@@ -108,6 +111,11 @@ private:
     bool unfollowed{};
     /// A launch is being prepared.
     bool preparing{};
+    /// The connection is being set up: its own windows come first.
+    bool connecting{};
+    bool quota_asked{};
+    /// The most serious level already announced.
+    CloudSync::QuotaLevel quota_level_shown{};
     /// Saves compared before the game that runs.
     std::vector<std::string> launched_saves;
     /// Saves whose damaged versions were already mentioned.

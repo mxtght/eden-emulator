@@ -185,14 +185,39 @@ QString Text::Date(std::int64_t seconds) {
     return QLocale().toString(QDateTime::fromSecsSinceEpoch(seconds), QLocale::ShortFormat);
 }
 
+QString Text::Size(std::uint64_t bytes) {
+    // Rounded down, like the part of the quota: 999.9 MB is not 1000 MB yet.
+    const auto format = [](std::uint64_t value, std::uint64_t unit) {
+        const auto tenths = value / (unit / 10);
+        return QLocale().toString(static_cast<double>(tenths) / 10.0, 'f',
+                                  tenths % 10 == 0 ? 0 : 1);
+    };
+    if (bytes >= Terabyte) {
+        return tr("%1 TB").arg(format(bytes, Terabyte));
+    }
+    if (bytes >= Gigabyte) {
+        return tr("%1 GB").arg(format(bytes, Gigabyte));
+    }
+    if (bytes != 0 && bytes < Megabyte / 10) {
+        return tr("less than %1 MB").arg(format(Megabyte / 10, Megabyte));
+    }
+    // Decimals only help for small ones.
+    return tr("%1 MB").arg(
+        format(bytes < 10 * Megabyte ? bytes : bytes / Megabyte * Megabyte, Megabyte));
+}
+
+QString Text::Quota(const Limits& limits, std::uint64_t used) {
+    return tr("%1% of the storage quota is used (%2 of %3).")
+        .arg(QString::number(GetQuotaPercent(limits, used)), Size(used), Size(limits.quota));
+}
+
 QString Text::Computer(const std::string& device, const std::string& own_device) {
     return device == own_device ? tr("This computer") : tr("Another computer");
 }
 
 QString Text::Version(const VersionInfo& version, const std::string& own_device) {
     return tr("%1 - %2 - %3", "date - computer - size")
-        .arg(Date(version.created), Computer(version.device, own_device),
-             QLocale().formattedDataSize(static_cast<qint64>(version.size)));
+        .arg(Date(version.created), Computer(version.device, own_device), Size(version.size));
 }
 
 QString Text::Save(CloudSync::Service& service, const std::string& save_key) {

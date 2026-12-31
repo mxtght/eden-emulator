@@ -4,6 +4,14 @@
 <context>
     <name>CloudSyncUi::CloudSyncDialog</name>
     <message>
+        <source>Storage</source>
+        <translation>Stockage</translation>
+    </message>
+    <message>
+        <source>Apply</source>
+        <translation>Appliquer</translation>
+    </message>
+    <message>
         <source>Connect...</source>
         <translation>Se connecter...</translation>
     </message>
@@ -34,6 +42,12 @@ Local and cloud saves are kept. The cloud credentials are removed from this comp
         <translation>Désactiver la synchronisation sur cet ordinateur ?
 
 Les sauvegardes locales et celles du cloud sont conservées. Les informations de connexion au cloud sont supprimées de cet ordinateur.</translation>
+    </message>
+    <message>
+        <source>The settings could not be saved.
+%1</source>
+        <translation>Les réglages n'ont pas pu être enregistrés.
+%1</translation>
     </message>
     <message>
         <source>Unavailable while a game is running.</source>
@@ -70,6 +84,22 @@ Les sauvegardes locales et celles du cloud sont conservées. Les informations de
     <message>
         <source>Pending versions: %1</source>
         <translation>Versions en attente d'envoi : %1</translation>
+    </message>
+    <message>
+        <source>not measured yet</source>
+        <translation>non mesuré</translation>
+    </message>
+    <message>
+        <source>Cloud storage used: %1</source>
+        <translation>Espace utilisé dans le cloud : %1</translation>
+    </message>
+    <message>
+        <source>%1 of %2 (%3%)</source>
+        <translation>%1 sur %2 (%3 %)</translation>
+    </message>
+    <message>
+        <source>Some cloud data is corrupted. Old versions are no longer deleted from the cloud.</source>
+        <translation>Certaines données du cloud sont corrompues. Les anciennes versions n'y sont plus supprimées.</translation>
     </message>
 </context>
 <context>
@@ -258,8 +288,8 @@ Utiliser ce dossier ?</translation>
 <context>
     <name>CloudSyncUi::Controller</name>
     <message>
-        <source>Cloud Save S&amp;ync...</source>
-        <translation>S&amp;ynchronisation des sauvegardes...</translation>
+        <source>Cloud Save S&amp;ync</source>
+        <translation>S&amp;ynchronisation des sauvegardes</translation>
     </message>
     <message>
         <source>Loading local saves...</source>
@@ -282,8 +312,16 @@ Utiliser ce dossier ?</translation>
         <translation>Le jeu en cours a été lancé sans synchronisation. Sa progression sera envoyée à son arrêt. Eden doit rester ouvert jusque-là.</translation>
     </message>
     <message>
+        <source>Storage quota exceeded. Uploads to the cloud are suspended. New saves are stored on this computer only.</source>
+        <translation>Quota de stockage dépassé. L'envoi vers le cloud est suspendu. Les nouvelles sauvegardes sont conservées sur cet ordinateur uniquement.</translation>
+    </message>
+    <message>
         <source>The following profiles are not linked to the cloud and their saves are not uploaded: %1. Use "Upload Now" to link them.</source>
         <translation>Les profils suivants ne sont pas associés au cloud et leurs sauvegardes ne sont pas envoyées : %1. Utiliser « Envoyer maintenant » pour les associer.</translation>
+    </message>
+    <message>
+        <source>Old versions cannot be deleted from the cloud. The access key must allow files to be deleted.</source>
+        <translation>Les anciennes versions ne peuvent pas être supprimées du cloud. La clé d'accès doit autoriser la suppression de fichiers.</translation>
     </message>
     <message>
         <source>Offline. Pending versions: %1</source>
@@ -306,16 +344,20 @@ Utiliser ce dossier ?</translation>
         <translation>Toutes les sauvegardes sont synchronisées.</translation>
     </message>
     <message>
+        <source>Cloud: uploads suspended</source>
+        <translation>Cloud : envoi suspendu</translation>
+    </message>
+    <message>
         <source>Cloud: action needed</source>
         <translation>Cloud : action requise</translation>
     </message>
     <message>
-        <source>Cloud: offline (%1 pending)</source>
-        <translation>Cloud : hors ligne (%1 en attente)</translation>
+        <source>Cloud: offline, %1 pending</source>
+        <translation>Cloud : hors ligne, %1 en attente</translation>
     </message>
     <message>
-        <source>Cloud: uploading (%1)</source>
-        <translation>Cloud : envoi en cours (%1)</translation>
+        <source>Cloud: uploading, %1 remaining</source>
+        <translation>Cloud : envoi, %1 en attente</translation>
     </message>
     <message>
         <source>Cloud: checking</source>
@@ -328,6 +370,32 @@ Utiliser ce dossier ?</translation>
     <message>
         <source>Cloud Save Sync</source>
         <translation>Synchronisation des sauvegardes</translation>
+    </message>
+    <message>
+        <source>Set a storage quota for the saves in the cloud?
+
+The quota can be changed at any time in the synchronization settings.</source>
+        <translation>Définir un quota de stockage pour les sauvegardes du cloud ?
+
+Le quota peut être modifié à tout moment dans les réglages de synchronisation.</translation>
+    </message>
+    <message>
+        <source>The settings could not be saved.
+%1</source>
+        <translation>Les réglages n'ont pas pu être enregistrés.
+%1</translation>
+    </message>
+    <message>
+        <source>Storage quota exceeded.</source>
+        <translation>Quota de stockage dépassé.</translation>
+    </message>
+    <message>
+        <source>Uploads to the cloud are suspended. New saves are stored on this computer only.</source>
+        <translation>L'envoi vers le cloud est suspendu. Les nouvelles sauvegardes sont conservées sur cet ordinateur uniquement.</translation>
+    </message>
+    <message>
+        <source>Uploads to the cloud continue.</source>
+        <translation>L'envoi vers le cloud continue.</translation>
     </message>
     <message>
         <source>Connection established. Some local saves could not be read: %1.
@@ -706,6 +774,60 @@ Dans le cas contraire, une nouvelle sélection sera nécessaire lorsque les deux
     </message>
 </context>
 <context>
+    <name>CloudSyncUi::QuotaDialog</name>
+    <message>
+        <source>Storage Quota</source>
+        <translation>Quota de stockage</translation>
+    </message>
+    <message>
+        <source>The quota covers the saves of all games and all computers in the cloud folder.</source>
+        <translation>Le quota porte sur les sauvegardes de tous les jeux et de tous les ordinateurs dans le dossier cloud.</translation>
+    </message>
+</context>
+<context>
+    <name>CloudSyncUi::StorageSettings</name>
+    <message>
+        <source>Storage quota</source>
+        <translation>Quota de stockage</translation>
+    </message>
+    <message>
+        <source>Reminder at</source>
+        <translation>Rappel à partir de</translation>
+    </message>
+    <message>
+        <source>Suspend uploads when the quota is exceeded</source>
+        <translation>Suspendre l'envoi en cas de dépassement du quota</translation>
+    </message>
+    <message>
+        <source>MB</source>
+        <translation>Mo</translation>
+    </message>
+    <message>
+        <source>GB</source>
+        <translation>Go</translation>
+    </message>
+    <message>
+        <source>TB</source>
+        <translation>To</translation>
+    </message>
+    <message>
+        <source>% of the quota</source>
+        <translation> % du quota</translation>
+    </message>
+    <message>
+        <source>Versions kept per save</source>
+        <translation>Versions conservées par sauvegarde</translation>
+    </message>
+    <message>
+        <source>Older versions are deleted from this computer and from the cloud. The current save and conflicting versions are always kept.</source>
+        <translation>Les versions plus anciennes sont supprimées de cet ordinateur et du cloud. La sauvegarde actuelle et les versions en conflit sont toujours conservées.</translation>
+    </message>
+    <message>
+        <source>These settings apply to all computers connected to this cloud folder.</source>
+        <translation>Ces réglages s'appliquent à tous les ordinateurs connectés à ce dossier cloud.</translation>
+    </message>
+</context>
+<context>
     <name>CloudSyncText</name>
     <message>
         <source>This save is empty.</source>
@@ -846,6 +968,26 @@ Dans le cas contraire, une nouvelle sélection sera nécessaire lorsque les deux
     <message>
         <source>Close</source>
         <translation>Fermer</translation>
+    </message>
+    <message>
+        <source>%1 TB</source>
+        <translation>%1 To</translation>
+    </message>
+    <message>
+        <source>%1 GB</source>
+        <translation>%1 Go</translation>
+    </message>
+    <message>
+        <source>less than %1 MB</source>
+        <translation>moins de %1 Mo</translation>
+    </message>
+    <message>
+        <source>%1 MB</source>
+        <translation>%1 Mo</translation>
+    </message>
+    <message>
+        <source>%1% of the storage quota is used (%2 of %3).</source>
+        <translation>%1 % du quota de stockage utilisé (%2 sur %3).</translation>
     </message>
     <message>
         <source>This computer</source>

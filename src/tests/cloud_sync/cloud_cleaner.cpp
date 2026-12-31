@@ -11,6 +11,7 @@
 #include <random>
 #include <string>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -185,12 +186,17 @@ TEST_CASE("CloudSync: a version sent while another computer cleans stays complet
         REQUIRE(two.Clean(2).cloud == CloudStatus::Success);
     }
     SECTION("Between two removals") {
+        bool sent = false;
         cloud.before_remove = [&] {
-            cloud.before_remove = nullptr;
+            if (std::exchange(sent, true)) {
+                return;
+            }
             again = one.Play("start");
             REQUIRE(one.Send().uploaded == 1);
         };
         REQUIRE(two.Clean(2).removed != 0);
+        REQUIRE(sent);
+        cloud.before_remove = nullptr;
     }
     REQUIRE(IsComplete(cloud, again));
     time.now += 11min;

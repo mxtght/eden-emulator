@@ -100,6 +100,9 @@ public:
     std::size_t page_size{1000};
     std::string capabilities{R"("listFiles","readFiles","writeFiles","listBuckets")"};
     std::string restricted_to;
+    /// Number and size of every copy, oldest first.
+    std::map<std::string, std::vector<std::pair<int, std::size_t>>, std::less<>> copies;
+    int last_copy{};
 
 protected:
     HttpResponse Answer(const HttpRequest& request) override {
@@ -269,10 +272,6 @@ private:
     static std::string CopyId(int number) {
         return std::format("f{:04}", number);
     }
-
-    /// Number and size of every copy, oldest first.
-    std::map<std::string, std::vector<std::pair<int, std::size_t>>, std::less<>> copies;
-    int last_copy{};
 };
 
 /// Identifiers are "root" and "id-<path>".

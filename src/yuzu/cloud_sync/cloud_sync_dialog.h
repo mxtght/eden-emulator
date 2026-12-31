@@ -10,6 +10,7 @@
 
 #include "cloud_sync/service.h"
 
+class QGroupBox;
 class QLabel;
 class QListWidget;
 class QPushButton;
@@ -18,6 +19,7 @@ class QTreeWidget;
 namespace CloudSyncUi {
 
 class Controller;
+class StorageSettings;
 
 /// State of the synchronization, and the way in to everything else.
 class CloudSyncDialog final : public QDialog {
@@ -28,14 +30,21 @@ public:
 
 private:
     void Refresh();
+    void ApplySettings();
 
     Controller& controller;
     QLabel* state;
     QLabel* details;
+    QGroupBox* storage;
+    StorageSettings* settings;
+    QPushButton* apply;
     QPushButton* connect_button;
     QPushButton* retry;
     QPushButton* history;
     QPushButton* disconnect_button;
+    /// Changed by the user, and not applied yet.
+    bool edited{};
+    CloudSync::Limits shown;
 };
 
 /// Every version of every save.

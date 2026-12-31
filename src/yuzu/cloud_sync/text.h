@@ -45,6 +45,10 @@ public:
 
     static QString Service(CloudSync::ServiceKind kind);
     static QString Date(std::int64_t seconds);
+    /// In MB, then GB, then TB, as cloud services count.
+    static QString Size(std::uint64_t bytes);
+    /// How much of the quota is used, with the sizes.
+    static QString Quota(const CloudSync::Limits& limits, std::uint64_t used);
     static QString Computer(const std::string& device, const std::string& own_device);
     /// Date, computer and size on one line.
     static QString Version(const CloudSync::VersionInfo& version, const std::string& own_device);

@@ -69,6 +69,9 @@ private:
 
     /// The mutex must be held, as below.
     [[nodiscard]] Status Save(const Stored& stored);
+    void Apply(const Stored& stored);
+    /// What the cloud holds applies even if it cannot be saved here: until the program is closed.
+    void SaveFromCloud(const Stored& stored);
     [[nodiscard]] Status SetLocked(const Limits& limits);
     /// Sends what was chosen here. Releases the lock meanwhile.
     [[nodiscard]] CloudStatus Send(CloudProvider& provider, const std::vector<std::string>& names,

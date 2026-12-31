@@ -981,7 +981,9 @@ TEST_CASE("CloudSync: nothing is removed while versions are hidden", "[cloud_syn
     for (int i = 0; i < 3; ++i) {
         const auto result = one.Clean(2);
         REQUIRE(result.cloud == CloudStatus::Success);
-        REQUIRE(result.suspended);
+        // Another computer may be about to send the first version.
+        REQUIRE(result.suspended == (received || i != 0));
+        REQUIRE(result.waiting);
         REQUIRE(result.missing.size() == (received ? 1 : 0));
         time.now += 11min;
     }
@@ -1090,4 +1092,68 @@ TEST_CASE("CloudSync: limits that never arrive are sent under one name", "[cloud
     REQUIRE(again.Synchronize(full) == CloudStatus::Success);
     REQUIRE_FALSE(again.HasUnsent());
     REQUIRE(cloud.objects.size() == 1);
+}
+
+TEST_CASE("CloudSync: files needed by a version of this computer stay in the cloud",
+          "[cloud_sync][cloud_perte]") {
+    // The version was received, then hidden by the service, and cannot be sent again: uploads are
+    // held by the quota, or the local copy of the file is damaged.
+    const bool damaged = GENERATE(false, true);
+    FakeCloud cloud;
+    FakeTime time;
+    Computer one{cloud, time};
+    const auto oldest = one.Play("0 hours");
+    for (int i = 1; i < 6; ++i) {
+        static_cast<void>(one.Play(std::format("{} hours", i)));
+    }
+    REQUIRE(one.Send().cloud == CloudStatus::Success);
+    const std::string other = "account-0-0100000000002000";
+    auto copy = *one.store.LoadVersion(SaveKey, oldest);
+    copy.save_key = other;
+    Hash id;
+    REQUIRE(one.store.AddVersion(copy, &id) == Status::Success);
+    // Another version of this save is still shown.
+    auto shown = *one.store.LoadVersion(SaveKey, one.store.ListHeads(SaveKey).front());
+    shown.save_key = other;
+    shown.parents.clear();
+    const auto text = Serialize(shown);
+    cloud.objects["keys/" + other] = other;
+    cloud.objects[std::format("saves/{}/{}", other, *HashBytes(text))] = text;
+    const auto file = *HashBytes("0 hours");
+    if (damaged) {
+        TemporarySave::WriteTo(one.save.StoreRoot() / "blobs" / file.substr(0, 2) / file,
+                               "damaged");
+    }
+    for (int i = 0; i < 3; ++i) {
+        REQUIRE(one.Clean(2).cloud == CloudStatus::Success);
+        time.now += 11min;
+    }
+    REQUIRE(cloud.objects.contains("blobs/" + file));
+    REQUIRE_FALSE(cloud.objects.contains("blobs/" + *HashBytes("1 hours")));
+}
+
+TEST_CASE("CloudSync: shared limits apply even when they cannot be saved",
+          "[cloud_sync][cloud_perte]") {
+    FakeCloud cloud;
+    TemporarySave files;
+    const auto file = files.root / "pc1";
+    SharedLimits one{file, "folder", "pc1"};
+    SharedLimits two{files.root / "pc2", "folder", "pc2"};
+    REQUIRE(one.Set({.keep = 10}) == Status::Success);
+    REQUIRE(one.Synchronize(cloud) == CloudStatus::Success);
+    REQUIRE(two.Synchronize(cloud) == CloudStatus::Success);
+    const bool quota_too = GENERATE(false, true);
+    // Chosen offline, before knowing what the other one chooses.
+    REQUIRE(one.Set({.keep = 10, .quota_enabled = true}) == Status::Success);
+    REQUIRE(two.Set({.keep = 50, .quota_enabled = quota_too}) == Status::Success);
+    REQUIRE(two.Synchronize(cloud) == CloudStatus::Success);
+    // Another program holds the file.
+    std::filesystem::remove(file);
+    std::filesystem::create_directories(file / "held");
+    REQUIRE(one.Synchronize(cloud) == CloudStatus::Success);
+    REQUIRE(one.Get().limits.keep == 50);
+    REQUIRE(one.Get().limits.quota_enabled);
+    REQUIRE_FALSE(one.HasUnsent());
+    REQUIRE(one.Synchronize(cloud) == CloudStatus::Success);
+    REQUIRE(one.Get().limits.keep == 50);
 }

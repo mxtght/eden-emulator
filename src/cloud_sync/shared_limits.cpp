@@ -99,13 +99,23 @@ Status SharedLimits::Save(const Stored& stored) {
     }
     const auto status = WriteFileAtomic(file, text);
     if (status == Status::Success) {
-        name = stored.name;
-        base_name = stored.base_name;
-        base = stored.base;
-        attempts = stored.attempts;
-        state = {.limits = stored.limits, .defined = true, .known = true};
+        Apply(stored);
     }
     return status;
+}
+
+void SharedLimits::Apply(const Stored& stored) {
+    name = stored.name;
+    base_name = stored.base_name;
+    base = stored.base;
+    attempts = stored.attempts;
+    state = {.limits = stored.limits, .defined = true, .known = true};
+}
+
+void SharedLimits::SaveFromCloud(const Stored& stored) {
+    if (Save(stored) != Status::Success) {
+        Apply(stored);
+    }
 }
 
 SharedLimitsState SharedLimits::Get() const {
@@ -183,7 +193,7 @@ CloudStatus SharedLimits::Send(CloudProvider& provider, const std::vector<std::s
             sent.limits = Merge(chosen.base, chosen.limits, *other.limits);
             if (sent.limits == *other.limits) {
                 sent.name = latest;
-                static_cast<void>(Save(sent));
+                SaveFromCloud(sent);
                 return CloudStatus::Success;
             }
         }
@@ -224,8 +234,7 @@ CloudStatus SharedLimits::Send(CloudProvider& provider, const std::vector<std::s
     const auto status = provider.Put(std::format("settings/{}", sent.name), Serialize(sent.limits));
     lock.lock();
     if (status == CloudStatus::Success && changes == before) {
-        // Sent again next time if it cannot be saved: harmless.
-        static_cast<void>(Save(sent));
+        SaveFromCloud(sent);
     }
     return status;
 }
@@ -262,15 +271,8 @@ CloudStatus SharedLimits::Synchronize(CloudProvider& provider) {
         state.unreadable = true;
         return CloudStatus::Success;
     }
-    if (Save({.name = latest,
-              .limits = *result.limits,
-              .base_name = {},
-              .base = {},
-              .attempts = {}}) != Status::Success) {
-        // Applies until the program is closed.
-        state = {.limits = *result.limits, .defined = true, .known = true};
-        name = latest;
-    }
+    SaveFromCloud(
+        {.name = latest, .limits = *result.limits, .base_name = {}, .base = {}, .attempts = {}});
     return CloudStatus::Success;
 }
 

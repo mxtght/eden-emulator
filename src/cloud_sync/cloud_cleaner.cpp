@@ -129,6 +129,18 @@ std::vector<CloudObject> CloudCleaner::FindUseless(const std::vector<Save>& save
                 }
             }
         }
+        // Also what only this computer knows to be needed: a version that is still to be sent, or
+        // that the cloud does not show any more. It may be unable to send these files again.
+        for (const auto& id : store.ListVersions(save.key)) {
+            if (archived.contains(id) || store.IsArchived(save.key, id)) {
+                continue;
+            }
+            if (const auto version = store.LoadVersion(save.key, id)) {
+                for (const auto& file : version->contents.files) {
+                    used.insert(file.digest.hash);
+                }
+            }
+        }
         // Every computer must drop the same ones, or two that hold the same versions could both go.
         // An included pack is always smaller.
         std::ranges::sort(packs, {}, [](const PackContents& pack) {
@@ -216,6 +228,7 @@ CloudCleaner::Result CloudCleaner::Run(std::size_t keep, const std::function<boo
         return result;
     }
     std::vector<Save> saves;
+    std::map<std::string, std::chrono::milliseconds> empty;
     for (std::size_t i = 0; i < keys.size(); ++i) {
         const bool announced = i < announced_count;
         auto& key = keys[i];
@@ -232,17 +245,29 @@ CloudCleaner::Result CloudCleaner::Run(std::size_t keep, const std::function<boo
         result.suspended = result.suspended || save.remote.damaged;
         // Neither are those of versions that the cloud does not show for now, or any more. A save
         // always keeps at least one version.
-        if (save.remote.missing || (announced && save.remote.versions.empty())) {
+        if (save.remote.missing) {
             hidden = true;
-            if (save.remote.missing) {
-                result.missing.push_back(save.key);
-            }
+            result.suspended = true;
+            result.missing.push_back(save.key);
+        } else if (announced && save.remote.versions.empty()) {
+            hidden = true;
+            const auto it = empty_since.find(save.key);
+            const auto since = it == empty_since.end() ? start : it->second;
+            empty.emplace(save.key, since);
+            result.suspended = result.suspended || start - since >= Safety::RemovalDelay;
+        }
+        // The same goes for a version of this computer whose description is damaged.
+        if (std::ranges::any_of(store.ListVersions(save.key),
+                                [&](const Hash& id) { return !store.LoadVersion(save.key, id); })) {
+            hidden = true;
+            result.suspended = true;
         }
         saves.push_back(std::move(save));
     }
+    empty_since = std::move(empty);
     if (hidden) {
         useless_since.clear();
-        result.suspended = true;
+        result.waiting = true;
         return result;
     }
     // After the versions: whatever they need was sent before them.

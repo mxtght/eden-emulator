@@ -69,6 +69,8 @@ private:
     const SafetyClock clock;
     /// Useless copies, and since when they are known to be. Forgotten when the program closes.
     std::map<std::string, std::chrono::milliseconds> useless_since;
+    /// Same, for saves of the cloud without any version. Another computer may be sending the first.
+    std::map<std::string, std::chrono::milliseconds> empty_since;
 };
 
 } // namespace CloudSync

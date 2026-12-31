@@ -35,6 +35,10 @@ VersionStore::VersionStore(fs::path root_, std::string cloud_folder_,
                            std::shared_ptr<ReceiptGuard> guard_)
     : root{LongPath(root_)}, cloud_folder{std::move(cloud_folder_)}, guard{std::move(guard_)} {}
 
+fs::path VersionStore::PacksPath(std::string_view save_key) const {
+    return SavePath(save_key) / "packs" / cloud_folder;
+}
+
 fs::path VersionStore::SentPath(std::string_view save_key) const {
     return SavePath(save_key) / "sent" / cloud_folder;
 }
@@ -151,7 +155,7 @@ std::optional<Version> VersionStore::LoadVersion(std::string_view save_key, cons
         return std::nullopt;
     }
     const auto packed = [&]() -> std::optional<Version> {
-        const auto* text = FindInPacks(save_key, id);
+        const auto* text = FindDescription(save_key, id);
         return text ? ParseVersion(*text) : std::nullopt;
     };
     if (auto version = packed()) {

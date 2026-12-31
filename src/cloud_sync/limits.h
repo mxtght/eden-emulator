@@ -34,6 +34,10 @@ struct Limits {
     bool operator==(const Limits&) const = default;
 };
 
+/// What to apply when someone went from one choice to another while the current one may have
+/// changed elsewhere: only what they changed. The settings of the quota go together.
+[[nodiscard]] Limits Merge(const Limits& from, const Limits& to, const Limits& current);
+
 enum class QuotaLevel { Normal, Reminder, Exceeded };
 
 [[nodiscard]] QuotaLevel GetQuotaLevel(const Limits& limits, std::uint64_t used);

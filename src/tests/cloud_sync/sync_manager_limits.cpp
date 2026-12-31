@@ -289,3 +289,209 @@ TEST_CASE("CloudSync: an exceeded quota holds the uploads", "[cloud_sync][cloud_
     REQUIRE(count_versions() == 2);
     REQUIRE_FALSE(manager.GetState().uploads_blocked);
 }
+
+TEST_CASE("CloudSync: a cleanup asks for the limits first", "[cloud_sync][cloud_perte]") {
+    FakeCloud cloud;
+    ManualClock clock;
+    TemporarySave one;
+    TemporarySave two;
+    auto options = Options(one, clock);
+    options.clean_delay = 1500ms;
+    SyncManager first{options, cloud, cloud};
+    REQUIRE(first.SetLimits({.keep = 3}) == Status::Success);
+    for (int i = 0; i < 3; ++i) {
+        Record(first, one, std::format("{} hours", i));
+    }
+    REQUIRE(first.WaitForUploads(Timeout));
+    std::this_thread::sleep_for(100ms);
+    // This one makes a cleanup necessary, later on.
+    Record(first, one, "3 hours");
+    REQUIRE(first.WaitForUploads(Timeout));
+
+    auto two_options = Options(two, clock, "pc2");
+    two_options.clean_delay = 1h;
+    SyncManager second{two_options, cloud, cloud};
+    REQUIRE(second.SetLimits({.keep = 50}) == Status::Success);
+    const auto plan = second.PrepareLaunch(SaveKey, two.Save());
+    REQUIRE(plan.action == LaunchAction::OfferRestore);
+    REQUIRE(second.Update(SaveKey, two.Save(), plan.versions.front()).local == Status::Success);
+    for (int i = 4; i < 12; ++i) {
+        Record(second, two, std::format("{} hours", i));
+    }
+    REQUIRE(second.WaitForUploads(Timeout));
+    std::vector<VersionInfo> before;
+    REQUIRE(second.GetHistory(SaveKey, &before) == CloudStatus::Success);
+    REQUIRE(before.size() >= 11);
+    REQUIRE(Eventually([&] { return first.GetState().limits.limits.keep == 50; }));
+    std::this_thread::sleep_for(200ms);
+    std::vector<VersionInfo> after;
+    REQUIRE(second.GetHistory(SaveKey, &after) == CloudStatus::Success);
+    REQUIRE(after.size() == before.size());
+}
+
+TEST_CASE("CloudSync: each cloud folder has its own history", "[cloud_sync][cloud_perte]") {
+    TemporarySave save;
+    ManualClock clock;
+    FakeCloud first;
+    FakeCloud second;
+    const auto options = Options(save, clock);
+    auto other_options = options;
+    other_options.cloud_folder = "other";
+
+    SECTION("Going back to a folder that keeps more") {
+        {
+            SyncManager manager{options, first, first};
+            REQUIRE(manager.SetLimits({.keep = 50}) == Status::Success);
+            for (int i = 0; i < 20; ++i) {
+                Record(manager, save, std::format("{} hours", i));
+            }
+            REQUIRE(manager.WaitForUploads(Timeout));
+        }
+        {
+            SyncManager manager{other_options, second, second};
+            REQUIRE(manager.WaitForUploads(Timeout));
+            // Nothing goes away before someone chooses.
+            std::this_thread::sleep_for(200ms);
+            REQUIRE(CountLocal(options) == 20);
+            REQUIRE(manager.SetLimits({.keep = 5}) == Status::Success);
+            REQUIRE(Eventually([&] { return CountLocal(options) == 5; }));
+            Record(manager, save, "20 hours");
+            REQUIRE(manager.WaitForUploads(Timeout));
+        }
+        SyncManager manager{options, first, first};
+        REQUIRE(manager.WaitForUploads(Timeout));
+        for (int i = 0; i < 5; ++i) {
+            clock.minutes += 11;
+            std::this_thread::sleep_for(50ms);
+        }
+        std::vector<VersionInfo> versions;
+        REQUIRE(manager.GetHistory(SaveKey, &versions) == CloudStatus::Success);
+        REQUIRE(versions.size() == 21);
+        REQUIRE(CountObjects(first, "blobs/") == 21);
+    }
+    SECTION("The current save was already old in the other folder") {
+        {
+            SyncManager manager{options, first, first};
+            Record(manager, save, "this computer");
+            REQUIRE(manager.WaitForUploads(Timeout));
+            TemporarySave two;
+            SyncManager other{Options(two, clock, "pc2"), first, first};
+            const auto plan = other.PrepareLaunch(SaveKey, two.Save());
+            REQUIRE(plan.action == LaunchAction::OfferRestore);
+            REQUIRE(other.Update(SaveKey, two.Save(), plan.versions.front()).local ==
+                    Status::Success);
+            for (int i = 0; i < 12; ++i) {
+                Record(other, two, std::format("{} hours", i));
+            }
+            REQUIRE(other.WaitForUploads(Timeout));
+            REQUIRE(CleansUntil(first, clock, 10));
+            REQUIRE(manager.PrepareLaunch(SaveKey, save.Save()).action == LaunchAction::Update);
+        }
+        SyncManager manager{other_options, second, second};
+        REQUIRE(manager.RecordSave(SaveKey, save.Save()) == Status::Unchanged);
+        REQUIRE(manager.WaitForUploads(Timeout));
+        TemporarySave three;
+        auto three_options = Options(three, clock, "pc3");
+        three_options.cloud_folder = "other";
+        SyncManager reader{three_options, second, second};
+        const auto plan = reader.PrepareLaunch(SaveKey, three.Save());
+        REQUIRE(plan.action == LaunchAction::OfferRestore);
+        REQUIRE(reader.Update(SaveKey, three.Save(), plan.versions.front()).local ==
+                Status::Success);
+        REQUIRE(ReadProgress(three.Save()) == "this computer");
+    }
+}
+
+TEST_CASE("CloudSync: a version being chosen is not removed", "[cloud_sync][cloud_perte]") {
+    TemporarySave save;
+    FakeCloud cloud;
+    ManualClock clock;
+    const auto options = Options(save, clock);
+    SyncManager manager{options, cloud, cloud};
+    REQUIRE(manager.SetLimits({.keep = 4}) == Status::Success);
+    REQUIRE(manager.WaitForUploads(Timeout));
+    SetFailing(cloud, true);
+    for (int i = 0; i < 4; ++i) {
+        Record(manager, save, std::format("{} hours", i));
+    }
+    std::vector<VersionInfo> versions;
+    static_cast<void>(manager.GetHistory(SaveKey, &versions));
+    REQUIRE(versions.size() == 4);
+    const auto chosen = versions.back().id;
+    {
+        const auto hold = manager.Hold(SaveKey, chosen);
+        Record(manager, save, "changed elsewhere");
+        std::this_thread::sleep_for(200ms);
+        REQUIRE(CountLocal(options) == 5);
+        REQUIRE(manager.Choose(SaveKey, save.Save(), chosen, {}).local == Status::Success);
+        REQUIRE(ReadProgress(save.Save()) == "0 hours");
+    }
+    // Not kept for ever.
+    REQUIRE(Eventually([&] { return CountLocal(options) == 4; }));
+}
+
+TEST_CASE("CloudSync: a forged pack removes no local version", "[cloud_sync][cloud_perte]") {
+    TemporarySave save;
+    FakeCloud cloud;
+    ManualClock clock;
+    const auto options = Options(save, clock);
+    SyncManager manager{options, cloud, cloud};
+    for (int i = 0; i < 5; ++i) {
+        Record(manager, save, std::format("{} hours", i));
+    }
+    REQUIRE(manager.WaitForUploads(Timeout));
+    {
+        std::scoped_lock lock{cloud.mutex};
+        Pack forged;
+        const auto prefix = std::format("saves/{}/", SaveKey);
+        for (const auto& [name, data] : cloud.objects) {
+            if (name.starts_with(prefix)) {
+                forged.versions.emplace(name.substr(prefix.size()), data);
+            }
+        }
+        const auto text = Serialize(forged);
+        cloud.objects[prefix + PackName(*HashBytes(text))] = text;
+    }
+    std::vector<VersionInfo> versions;
+    bool damaged = false;
+    REQUIRE(manager.GetHistory(SaveKey, &versions, &damaged) == CloudStatus::Success);
+    REQUIRE(damaged);
+    REQUIRE(versions.size() == 5);
+    manager.RetryUploads();
+    for (int i = 0; i < 3; ++i) {
+        clock.minutes += 11;
+        std::this_thread::sleep_for(50ms);
+    }
+    REQUIRE(CountLocal(options) == 5);
+    REQUIRE(CountObjects(cloud, "blobs/") == 5);
+    REQUIRE(Eventually([&] { return manager.GetState().cleaning == CleaningState::Suspended; }));
+}
+
+TEST_CASE("CloudSync: unreadable limits remove nothing", "[cloud_sync][cloud_perte]") {
+    TemporarySave save;
+    FakeCloud cloud;
+    ManualClock clock;
+    const auto options = Options(save, clock);
+    const bool known = GENERATE(false, true);
+    if (known) {
+        // What was chosen before does not count any more: more may have to be kept.
+        SyncManager manager{options, cloud, cloud};
+        REQUIRE(manager.SetLimits({.keep = 10}) == Status::Success);
+        REQUIRE(manager.WaitForUploads(Timeout));
+    }
+    cloud.objects["settings/" + LimitsName(3, "pc2")] = "damaged";
+    SyncManager manager{options, cloud, cloud};
+    for (int i = 0; i < 14; ++i) {
+        Record(manager, save, std::format("{} hours", i));
+    }
+    REQUIRE(manager.WaitForUploads(Timeout));
+    REQUIRE(Eventually([&] { return manager.GetState().cleaning == CleaningState::Suspended; }));
+    REQUIRE(manager.GetState().limits.unreadable);
+    REQUIRE(CountLocal(options) == 14);
+    REQUIRE(CountObjects(cloud, "blobs/") == 14);
+    const auto shown = manager.GetState().limits.limits;
+    REQUIRE(manager.ChangeLimits(shown, shown) == Status::Success);
+    REQUIRE(Eventually([&] { return CountLocal(options) == 10; }));
+    REQUIRE(CleansUntil(cloud, clock, 10));
+    REQUIRE_FALSE(manager.GetState().limits.unreadable);
+}

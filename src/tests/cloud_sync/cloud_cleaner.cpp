@@ -597,3 +597,352 @@ TEST_CASE("CloudSync: limits are shared by every computer", "[cloud_sync]") {
         REQUIRE(cloud.objects.size() == 1);
     }
 }
+
+TEST_CASE("CloudSync: a slow upload that was interrupted is sent again completely",
+          "[cloud_sync][cloud_perte]") {
+    const bool restarted = GENERATE(false, true);
+    const bool answer_lost = GENERATE(false, true);
+    INFO("restarted " << restarted << ", answer lost " << answer_lost);
+    FakeTime time;
+    FakeCloud cloud;
+    struct SlowCloud final : WrappedCloud {
+        using WrappedCloud::WrappedCloud;
+        CloudStatus Renew(std::string_view name, std::string_view data) override {
+            const auto status = cloud.Renew(name, data);
+            if (auto action = data == "large" ? std::exchange(on_large, nullptr) : nullptr) {
+                action();
+            }
+            return status;
+        }
+        CloudStatus Put(std::string_view name, std::string_view data) override {
+            const auto status = cloud.Put(name, data);
+            return name == lost_name ? CloudStatus::Unavailable : status;
+        }
+        std::function<void()> on_large;
+        std::string lost_name;
+    } slow{cloud};
+    Computer one{slow, time};
+    Computer two{cloud, time};
+    static_cast<void>(one.Play("start"));
+    for (int i = 0; i < 5; ++i) {
+        static_cast<void>(one.Play(std::format("{} hours", i)));
+    }
+    REQUIRE(one.Send().cloud == CloudStatus::Success);
+    one.save.Write("b.bin", "large");
+    const auto id = one.Play("start");
+    if (answer_lost) {
+        slow.lost_name = SaveDirectory + id;
+    }
+    slow.on_large = [&] {
+        REQUIRE(two.Clean(2).archived == 4);
+        time.now += 11min;
+        REQUIRE(two.Clean(2).removed != 0);
+    };
+    REQUIRE(one.Send().uploaded == 0);
+    REQUIRE_FALSE(IsComplete(cloud, id));
+    slow.lost_name.clear();
+    const auto send = [&] {
+        if (!restarted) {
+            return one.Send();
+        }
+        VersionStore store{one.save.StoreRoot(), "cloud"};
+        return CloudTransfer{store, slow, time.Clock()}.UploadPending(SaveKey);
+    };
+    for (int i = 0; i < 3; ++i) {
+        time.now += 5min;
+        REQUIRE(send().cloud == CloudStatus::Success);
+    }
+    REQUIRE(one.store.ListPending(SaveKey).empty());
+    REQUIRE(IsComplete(cloud, id));
+}
+
+TEST_CASE("CloudSync: a pack that names a version in use removes nothing",
+          "[cloud_sync][cloud_perte]") {
+    FakeCloud cloud;
+    FakeTime time;
+    Computer one{cloud, time};
+    std::vector<Hash> ids;
+    for (int i = 0; i < 4; ++i) {
+        ids.push_back(one.Play(std::format("{} hours", i)));
+    }
+    REQUIRE(one.Send().cloud == CloudStatus::Success);
+    Pack forged;
+    forged.versions.emplace(ids[3], cloud.objects.at(SaveDirectory + ids[3]));
+    const auto text = Serialize(forged);
+    cloud.objects[SaveDirectory + PackName(*HashBytes(text))] = text;
+
+    Computer two{cloud, time};
+    for (auto* computer : {&one, &two}) {
+        CloudTransfer::RemoteState remote;
+        REQUIRE(computer->transfer.FetchHistory(SaveKey, &remote) == CloudStatus::Success);
+        REQUIRE(remote.damaged);
+        REQUIRE(remote.heads == std::vector{ids[3]});
+        REQUIRE_FALSE(computer->store.IsArchived(SaveKey, ids[3]));
+        for (int i = 0; i < 3; ++i) {
+            const auto result = computer->Clean(2);
+            REQUIRE(result.suspended);
+            REQUIRE(result.removed == 0);
+            time.now += 11min;
+        }
+    }
+    REQUIRE(cloud.removed.empty());
+    // It is still sent when the cloud lost everything.
+    cloud.objects.clear();
+    REQUIRE(one.store.ForgetReceipts(SaveKey) == Status::Success);
+    REQUIRE(one.Send().cloud == CloudStatus::Success);
+    REQUIRE(IsComplete(cloud, ids[3]));
+}
+
+TEST_CASE("CloudSync: nothing is removed while a save is unknown", "[cloud_sync][cloud_perte]") {
+    FakeCloud cloud;
+    FakeTime time;
+    Computer one{cloud, time};
+    const auto oldest = one.Play("0 hours");
+    for (int i = 1; i < 6; ++i) {
+        static_cast<void>(one.Play(std::format("{} hours", i)));
+    }
+    REQUIRE(one.Send().cloud == CloudStatus::Success);
+    // Another save needs the same file.
+    const std::string other = "account-0-0100000000002000";
+    auto copy = *one.store.LoadVersion(SaveKey, oldest);
+    copy.save_key = other;
+    const auto text = Serialize(copy);
+    cloud.objects[std::format("saves/{}/{}", other, *HashBytes(text))] = text;
+    SECTION("Its key is lost") {}
+    SECTION("Its key cannot be read") {
+        cloud.objects["keys/unreadable"] = "?";
+    }
+    for (int i = 0; i < 3; ++i) {
+        const auto result = one.Clean(2);
+        REQUIRE(result.cloud == CloudStatus::Success);
+        REQUIRE(result.suspended);
+        time.now += 11min;
+    }
+    REQUIRE(cloud.removed.empty());
+    cloud.objects.erase("keys/unreadable");
+    cloud.objects["keys/" + other] = other;
+    REQUIRE_FALSE(one.Clean(2).suspended);
+    time.now += 11min;
+    REQUIRE(one.Clean(2).removed != 0);
+    REQUIRE(cloud.objects.contains("blobs/" + *HashBytes("0 hours")));
+    REQUIRE_FALSE(cloud.objects.contains("blobs/" + *HashBytes("1 hours")));
+}
+
+TEST_CASE("CloudSync: many saves are cleaned in a few calls", "[cloud_sync]") {
+    FakeTime time;
+    FakeCloud cloud;
+    struct SlowCloud final : WrappedCloud {
+        SlowCloud(CloudProvider& provider, FakeTime& time_) : WrappedCloud{provider}, time{time_} {}
+        CloudStatus ListObjects(std::string_view directory,
+                                std::vector<CloudObject>* out) override {
+            ++listings;
+            time.now += 1s;
+            return cloud.ListObjects(directory, out);
+        }
+        CloudStatus ListInside(std::string_view directory, const std::vector<std::string>& names,
+                               std::vector<std::vector<CloudObject>>* out,
+                               std::size_t* others) override {
+            ++listings;
+            time.now += 1s;
+            return cloud.ListInside(directory, names, out, others);
+        }
+        FakeTime& time;
+        int listings{};
+    } slow{cloud, time};
+    Computer one{slow, time};
+    for (int i = 0; i < 12; ++i) {
+        static_cast<void>(one.Play(std::format("{} hours", i)));
+    }
+    REQUIRE(one.Send().cloud == CloudStatus::Success);
+    for (int i = 0; i < 150; ++i) {
+        const auto key = std::format("account-0-01000000{:08x}", i + 0x2000);
+        cloud.objects["keys/" + key] = key;
+    }
+    slow.listings = 0;
+    REQUIRE(one.Clean(10).archived == 2);
+    time.now += 11min;
+    REQUIRE(one.Clean(10).removed == 4);
+    REQUIRE(slow.listings < 10);
+}
+
+TEST_CASE("CloudSync: a pack removed while it is read is not a damage", "[cloud_sync]") {
+    FakeTime time;
+    FakeCloud cloud;
+    struct BusyCloud final : WrappedCloud {
+        using WrappedCloud::WrappedCloud;
+        CloudStatus ListObjects(std::string_view directory,
+                                std::vector<CloudObject>* out) override {
+            const auto status = cloud.ListObjects(directory, out);
+            if (auto action = std::exchange(after_listing, nullptr)) {
+                action();
+            }
+            return status;
+        }
+        std::function<void()> after_listing;
+    } busy{cloud};
+    Computer one{cloud, time};
+    for (int i = 0; i < 11; ++i) {
+        static_cast<void>(one.Play(std::format("{} hours", i)));
+        static_cast<void>(one.Play(std::format("{} hours and a half", i)));
+        REQUIRE(one.Send().cloud == CloudStatus::Success);
+        REQUIRE(one.Clean(1).cloud == CloudStatus::Success);
+    }
+    time.now += 11min;
+    Computer two{busy, time};
+    busy.after_listing = [&] { REQUIRE(one.Clean(1).removed != 0); };
+    CloudTransfer::RemoteState remote;
+    REQUIRE(two.transfer.FetchHistory(SaveKey, &remote) == CloudStatus::Success);
+    REQUIRE_FALSE(remote.damaged);
+}
+
+TEST_CASE("CloudSync: an older copy stays when the latest one differs",
+          "[cloud_sync][cloud_perte]") {
+    FakeTime time;
+    FakeCloud cloud;
+    /// The latest copy of a file was cut short.
+    struct DamagedCloud final : WrappedCloud {
+        using WrappedCloud::WrappedCloud;
+        CloudStatus ListObjects(std::string_view directory,
+                                std::vector<CloudObject>* out) override {
+            const auto status = cloud.ListObjects(directory, out);
+            if (directory == "blobs" && !out->empty()) {
+                auto shorter = out->front();
+                shorter.copy = "1 cut";
+                --shorter.size;
+                out->insert(out->begin(), shorter);
+            }
+            return status;
+        }
+    } damaged{cloud};
+    Computer one{damaged, time};
+    static_cast<void>(one.Play("start"));
+    REQUIRE(one.Send().cloud == CloudStatus::Success);
+    for (int i = 0; i < 3; ++i) {
+        REQUIRE(one.Clean(10).removed == 0);
+        time.now += 11min;
+    }
+}
+
+TEST_CASE("CloudSync: a cleanup gives way before archiving", "[cloud_sync]") {
+    FakeTime time;
+    FakeCloud cloud;
+    Computer one{cloud, time};
+    for (int i = 0; i < 6; ++i) {
+        static_cast<void>(one.Play(std::format("{} hours", i)));
+    }
+    REQUIRE(one.Send().cloud == CloudStatus::Success);
+    SECTION("Something has to be sent, or the limit changed") {
+        int asked = 0;
+        const auto result = one.cleaner.Run(2, [&] { return ++asked > 1; });
+        REQUIRE(result.stopped);
+        REQUIRE(result.archived == 0);
+    }
+    SECTION("The computer slept: the limit may have changed") {
+        const auto result = one.cleaner.Run(2, [&] {
+            time.now += 3min;
+            return false;
+        });
+        REQUIRE(result.slow);
+        REQUIRE(result.archived == 0);
+    }
+}
+
+TEST_CASE("CloudSync: shared limits never go back", "[cloud_sync][cloud_perte]") {
+    FakeCloud cloud;
+    TemporarySave files;
+    const auto open = [&](std::string device, std::string folder = "folder") {
+        return SharedLimits{files.root / device, std::move(folder), device};
+    };
+    auto one = open("pc1");
+    auto two = open("pc2");
+    REQUIRE(one.Set({.keep = 5}) == Status::Success);
+    REQUIRE(one.Synchronize(cloud) == CloudStatus::Success);
+    REQUIRE(two.Synchronize(cloud) == CloudStatus::Success);
+    REQUIRE(two.Set({.keep = 50}) == Status::Success);
+    REQUIRE(two.Synchronize(cloud) == CloudStatus::Success);
+    REQUIRE(one.Synchronize(cloud) == CloudStatus::Success);
+    REQUIRE(one.Get().limits.keep == 50);
+    const auto latest = "settings/" + LimitsName(2, "pc2");
+    REQUIRE(cloud.objects.contains(latest));
+
+    SECTION("The latest choice is lost") {
+        cloud.objects.erase(latest);
+        REQUIRE(one.Synchronize(cloud) == CloudStatus::Success);
+        REQUIRE(one.Get().limits.keep == 50);
+        auto three = open("pc3");
+        REQUIRE(three.Synchronize(cloud) == CloudStatus::Success);
+        REQUIRE(three.Get().limits.keep == 50);
+    }
+    SECTION("The latest choice cannot be read") {
+        cloud.objects[latest] = "damaged";
+        auto three = open("pc3");
+        REQUIRE(three.Synchronize(cloud) == CloudStatus::Success);
+        REQUIRE(three.Get().unreadable);
+        // Choosing again is the way out.
+        REQUIRE(three.Set({.keep = 20}) == Status::Success);
+        REQUIRE(three.Get().unreadable);
+        REQUIRE(three.Synchronize(cloud) == CloudStatus::Success);
+        REQUIRE_FALSE(three.Get().unreadable);
+        REQUIRE(one.Synchronize(cloud) == CloudStatus::Success);
+        REQUIRE(one.Get().limits.keep == 20);
+    }
+    SECTION("A forged number does not hold the saves") {
+        cloud.objects["settings/4294967295-x"] = Serialize(Limits{.keep = 1});
+        REQUIRE(one.Set({.keep = 30}) == Status::Success);
+        REQUIRE(one.Synchronize(cloud) == CloudStatus::Success);
+        REQUIRE(one.Get().unreadable);
+    }
+    SECTION("Another folder keeps as many until someone chooses") {
+        FakeCloud other_cloud;
+        auto moved = open("pc1", "other");
+        REQUIRE_FALSE(moved.Get().known);
+        REQUIRE(moved.Synchronize(other_cloud) == CloudStatus::Success);
+        REQUIRE(moved.Get().known);
+        REQUIRE_FALSE(moved.Get().defined);
+        REQUIRE(moved.Get().limits.keep == 50);
+        REQUIRE(other_cloud.objects.empty());
+    }
+}
+
+TEST_CASE("CloudSync: only what was changed is shared", "[cloud_sync][cloud_perte]") {
+    const bool known = GENERATE(false, true);
+    FakeCloud cloud;
+    TemporarySave files;
+    SharedLimits one{files.root / "pc1", "folder", "pc1"};
+    SharedLimits two{files.root / "pc2", "folder", "pc2"};
+    REQUIRE(one.Synchronize(cloud) == CloudStatus::Success);
+    const auto shown = one.Get().limits;
+    REQUIRE(two.Synchronize(cloud) == CloudStatus::Success);
+    REQUIRE(two.Set({.keep = 50}) == Status::Success);
+    REQUIRE(two.Synchronize(cloud) == CloudStatus::Success);
+    auto chosen = shown;
+    if (known) {
+        // The answer comes after the choice of the other computer was received.
+        REQUIRE(one.Synchronize(cloud) == CloudStatus::Success);
+    }
+    SECTION("The question was answered with No") {
+        REQUIRE(one.Change(shown, chosen) == Status::Success);
+        REQUIRE(one.HasUnsent() == !known);
+        REQUIRE(one.Synchronize(cloud) == CloudStatus::Success);
+        REQUIRE(one.Get().limits == Limits{.keep = 50});
+        REQUIRE(cloud.objects.size() == 1);
+    }
+    SECTION("A quota was set, and the program closed before it was sent") {
+        chosen.quota_enabled = true;
+        REQUIRE(one.Change(shown, chosen) == Status::Success);
+        SharedLimits again{files.root / "pc1", "folder", "pc1"};
+        REQUIRE(again.HasUnsent());
+        REQUIRE(again.Synchronize(cloud) == CloudStatus::Success);
+        REQUIRE(again.Get().limits.keep == 50);
+        REQUIRE(again.Get().limits.quota_enabled);
+        REQUIRE(two.Synchronize(cloud) == CloudStatus::Success);
+        REQUIRE(two.Get().limits == again.Get().limits);
+    }
+    SECTION("Both changed the retention: the last one wins") {
+        chosen.keep = 7;
+        REQUIRE(one.Change(shown, chosen) == Status::Success);
+        REQUIRE(one.Synchronize(cloud) == CloudStatus::Success);
+        REQUIRE(two.Synchronize(cloud) == CloudStatus::Success);
+        REQUIRE(two.Get().limits.keep == 7);
+    }
+}

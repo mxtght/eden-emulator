@@ -40,8 +40,9 @@ public:
     };
     [[nodiscard]] CloudStatus List(std::string_view directory, std::vector<Entry>* out_entries);
 
-    /// Every copy of what a directory holds. With nested, also of what its directories hold.
-    [[nodiscard]] CloudStatus ListCopies(std::string_view directory, bool nested,
+    /// Every copy of what a directory holds. With nested, also of what its directories hold. With
+    /// hidden, also those that can no longer be read but still take space.
+    [[nodiscard]] CloudStatus ListCopies(std::string_view directory, bool nested, bool with_hidden,
                                          std::vector<CloudObject>* out_objects);
     /// copy comes from ListCopies.
     [[nodiscard]] CloudStatus Remove(std::string_view copy);
@@ -86,6 +87,10 @@ public:
                                           std::vector<CloudObject>* out_objects) override;
     [[nodiscard]] CloudStatus Remove(const CloudObject& object) override;
     [[nodiscard]] CloudStatus MeasureUsage(std::uint64_t* out_size) override;
+    [[nodiscard]] CloudStatus ListInside(std::string_view directory,
+                                         const std::vector<std::string>& names,
+                                         std::vector<std::vector<CloudObject>>* out_objects,
+                                         std::size_t* out_others) override;
 
 private:
     std::mutex mutex;

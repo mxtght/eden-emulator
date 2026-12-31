@@ -82,6 +82,8 @@ private:
     /// Asks once whether a quota is wanted, and tells when it is almost or fully used. Does nothing
     /// while that would be in the way.
     void ShowStorageMessages();
+    void AskForQuota(CloudSync::SyncManager& manager, const CloudSync::Limits& shown,
+                     QWidget* parent);
     /// Catches what the game changed without opening its save as expected.
     void RecordLaunchedSaves();
     void Update();

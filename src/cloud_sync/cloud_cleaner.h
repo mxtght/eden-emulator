@@ -35,8 +35,10 @@ public:
         bool suspended{};
         /// Copies are waiting for their removal.
         bool waiting{};
-        /// should_stop returned true before the end.
+        /// should_stop returned true before the end, or something changed meanwhile.
         bool stopped{};
+        /// The service took too long to answer for what it said to be relied on.
+        bool slow{};
         std::size_t saves{};
         std::size_t archived{};
         std::size_t removed{};

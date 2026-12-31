@@ -13,6 +13,9 @@ namespace CloudSync {
 
 namespace {
 
+/// What the packs of a save may take. Hundreds of thousands of versions fit.
+constexpr std::uint64_t MaxPacksSize = 256 * 1024 * 1024;
+
 std::string BlobName(const Hash& hash) {
     return std::format("blobs/{}", hash);
 }
@@ -64,7 +67,13 @@ std::optional<std::chrono::milliseconds> CloudTransfer::FindInCloud(std::string_
         return std::nullopt;
     }
     looked.insert_or_assign(std::string{save_key}, start);
+    // One that this computer still has to send proves nothing: it may have become visible after
+    // some of its files were removed, and then the program was closed or the answer got lost.
+    const auto pending = store.ListPending(save_key);
     for (const auto& id : remote.versions) {
+        if (std::ranges::contains(pending, id)) {
+            continue;
+        }
         if (const auto version = store.LoadVersion(save_key, id)) {
             for (const auto& file : version->contents.files) {
                 seen_blobs.insert_or_assign(file.digest.hash, start);
@@ -74,12 +83,37 @@ std::optional<std::chrono::milliseconds> CloudTransfer::FindInCloud(std::string_
     return find();
 }
 
+std::unordered_map<Hash, std::string> CloudTransfer::FindUndescribed(
+    std::string_view save_key, const std::optional<std::string>& mark) const {
+    auto pruned = store.ReadPruned(save_key);
+    const auto known = described.find(save_key);
+    std::erase_if(pruned, [&](const auto& version) {
+        return store.HasReceipt(save_key, version.first) ||
+               (known != described.end() && mark == known->second.mark &&
+                known->second.versions.contains(version.first));
+    });
+    return pruned;
+}
+
 void CloudTransfer::SendPacks(std::string_view save_key, std::string_view mark,
                               UploadResult& result) {
-    auto pruned = store.ReadPruned(save_key);
-    // The cloud knows the others: they are archived there when it is time.
-    std::erase_if(pruned,
-                  [&](const auto& version) { return store.HasReceipt(save_key, version.first); });
+    auto pruned = FindUndescribed(save_key, std::string{mark});
+    if (!pruned.empty()) {
+        // A pack would archive those that the cloud still offers, maybe because its limit is
+        // higher.
+        RemoteState remote;
+        result.cloud = FetchHistory(save_key, &remote);
+        if (result.cloud != CloudStatus::Success) {
+            return;
+        }
+        auto& known = described[std::string{save_key}];
+        if (known.mark != mark) {
+            known = {.mark = std::string{mark}, .versions = {}};
+        }
+        known.versions.insert(remote.versions.begin(), remote.versions.end());
+        // Others may also have archived some.
+        pruned = FindUndescribed(save_key, std::string{mark});
+    }
     for (const auto& pack : SplitIntoPacks(std::move(pruned))) {
         const auto text = Serialize(pack);
         const auto hash = HashBytes(text);
@@ -145,8 +179,7 @@ CloudTransfer::UploadResult CloudTransfer::UploadPending(std::string_view save_k
     const auto pending = store.ListPending(save_key);
     const auto waits = [&](const Hash& id) { return !store.HasReceipt(save_key, id); };
     if (pending.empty() && std::ranges::none_of(store.ListPacks(save_key), waits) &&
-        std::ranges::none_of(store.ReadPruned(save_key), waits,
-                             [](const auto& version) { return version.first; })) {
+        FindUndescribed(save_key, mark).empty()) {
         return result;
     }
     if (!mark) {
@@ -257,17 +290,53 @@ CloudTransfer::UploadResult CloudTransfer::UploadPending(std::string_view save_k
     return result;
 }
 
-CloudStatus CloudTransfer::ListSaves(std::vector<std::string>* out_keys) {
+CloudStatus CloudTransfer::ListSaves(std::vector<std::string>* out_keys, bool* out_damaged) {
     std::vector<std::string> names;
     if (const auto status = provider.List("keys", &names); status != CloudStatus::Success) {
         return status;
     }
-    std::erase_if(names, [](const std::string& name) { return !IsSaveKey(name); });
+    const auto damaged =
+        std::erase_if(names, [](const std::string& name) { return !IsSaveKey(name); });
+    if (out_damaged) {
+        *out_damaged = damaged != 0;
+    }
     *out_keys = std::move(names);
     return CloudStatus::Success;
 }
 
-CloudStatus CloudTransfer::FetchHistory(std::string_view save_key, RemoteState* out_state) {
+CloudStatus CloudTransfer::FetchHistory(std::string_view save_key, RemoteState* out_state,
+                                        const std::vector<CloudObject>* listed) {
+    for (int attempt = 0;; ++attempt) {
+        RemoteState state;
+        if (const auto status = FetchOnce(save_key, attempt == 0 ? listed : nullptr, &state);
+            status != CloudStatus::Success) {
+            return status;
+        }
+        if (state.damaged && attempt < 2) {
+            // Another computer may have removed something between the listing and the reading.
+            std::vector<CloudObject> now;
+            if (const auto status = provider.ListObjects(std::format("saves/{}", save_key), &now);
+                status != CloudStatus::Success) {
+                return status;
+            }
+            std::unordered_set<std::string_view> names;
+            for (const auto& object : now) {
+                names.insert(object.name);
+            }
+            if (std::ranges::any_of(state.objects, [&](const CloudObject& object) {
+                    return !names.contains(object.name);
+                })) {
+                continue;
+            }
+        }
+        *out_state = std::move(state);
+        return CloudStatus::Success;
+    }
+}
+
+CloudStatus CloudTransfer::FetchOnce(std::string_view save_key,
+                                     const std::vector<CloudObject>* listed,
+                                     RemoteState* out_state) {
     // Read first: a version sent during the listing must not look lost.
     auto received = store.ListVersions(save_key);
     std::erase_if(received, [&](const Hash& id) { return !store.HasReceipt(save_key, id); });
@@ -276,16 +345,22 @@ CloudStatus CloudTransfer::FetchHistory(std::string_view save_key, RemoteState* 
                   [&](const Hash& hash) { return !store.HasReceipt(save_key, hash); });
     const auto mark = store.ReceiptMark(save_key);
     RemoteState state;
-    if (const auto status = provider.ListObjects(std::format("saves/{}", save_key), &state.objects);
-        status != CloudStatus::Success) {
+    if (listed) {
+        state.objects = *listed;
+    } else if (const auto status =
+                   provider.ListObjects(std::format("saves/{}", save_key), &state.objects);
+               status != CloudStatus::Success) {
         return status;
     }
     std::set<std::string> names;
+    std::uint64_t packs_size = 0;
     for (const auto& object : state.objects) {
-        names.insert(object.name);
+        if (names.insert(object.name).second && ReadPackName(object.name)) {
+            packs_size += object.size;
+        }
     }
     // First, to know which versions no longer count.
-    bool packs_damaged = false;
+    bool packs_damaged = packs_size > MaxPacksSize;
     std::unordered_set<Hash> archived;
     for (const auto& name : names) {
         const auto hash = ReadPackName(name);
@@ -293,7 +368,7 @@ CloudStatus CloudTransfer::FetchHistory(std::string_view save_key, RemoteState* 
             continue;
         }
         auto versions = store.ReadPack(save_key, *hash);
-        if (versions.empty()) {
+        if (versions.empty() && packs_size <= MaxPacksSize) {
             std::string text;
             const auto status =
                 provider.Get(std::format("saves/{}/{}", save_key, name), MaxVersionSize, &text);
@@ -304,10 +379,10 @@ CloudStatus CloudTransfer::FetchHistory(std::string_view save_key, RemoteState* 
                 store.AddPack(save_key, *hash, text) == Status::Success) {
                 versions = store.ReadPack(save_key, *hash);
             }
-            if (versions.empty()) {
-                packs_damaged = true;
-                continue;
-            }
+        }
+        if (versions.empty()) {
+            packs_damaged = true;
+            continue;
         }
         if (mark && !store.HasReceipt(save_key, *hash)) {
             // Without it, the pack is merely sent again.
@@ -365,6 +440,14 @@ CloudStatus CloudTransfer::FetchHistory(std::string_view save_key, RemoteState* 
             continue;
         }
         state.versions.push_back(id);
+    }
+    // Only a version that another one replaces is ever archived. This pack is wrong or forged: what
+    // it names is still offered, and nothing may be removed because of it.
+    for (const auto& id : archived) {
+        if (names.contains(id) && !store.IsArchived(save_key, id)) {
+            state.damaged = true;
+            state.versions.push_back(id);
+        }
     }
     // Also through the versions that were removed.
     state.heads = Ancestry{

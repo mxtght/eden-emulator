@@ -98,6 +98,14 @@ Les sauvegardes locales et celles du cloud sont conservées. Les informations de
         <translation>%1 sur %2 (%3 %)</translation>
     </message>
     <message>
+        <source>The shared settings are corrupted. Old versions are no longer deleted. Apply the settings again to replace them.</source>
+        <translation>Les réglages communs sont corrompus. Les anciennes versions ne sont plus supprimées. Appliquer à nouveau les réglages pour les remplacer.</translation>
+    </message>
+    <message>
+        <source>Old versions cannot be deleted from the cloud. The access key must allow files to be deleted.</source>
+        <translation>Les anciennes versions ne peuvent pas être supprimées du cloud. La clé d'accès doit autoriser la suppression de fichiers.</translation>
+    </message>
+    <message>
         <source>Some cloud data is corrupted. Old versions are no longer deleted from the cloud.</source>
         <translation>Certaines données du cloud sont corrompues. Les anciennes versions n'y sont plus supprimées.</translation>
     </message>
@@ -648,11 +656,11 @@ Les versions présentes uniquement dans le cloud peuvent être absentes de la li
         <source>Restore this version?
 %1
 
-It will replace the current save on all synchronized computers. The current save remains available in the history.</source>
+It will replace the current save on all synchronized computers. The current save remains in the history, within the retention limit.</source>
         <translation>Restaurer cette version ?
 %1
 
-Elle remplacera la sauvegarde actuelle sur tous les ordinateurs synchronisés. La sauvegarde actuelle reste disponible dans l'historique.</translation>
+Elle remplacera la sauvegarde actuelle sur tous les ordinateurs synchronisés. La sauvegarde actuelle reste dans l'historique, dans la limite de conservation.</translation>
     </message>
     <message>
         <source>Export the Current Save...</source>
@@ -716,12 +724,12 @@ Elle remplacera la sauvegarde actuelle sur tous les ordinateurs synchronisés. L
     <message>
         <source>Set the local save as the current version in the cloud?
 
-It will be used by the other synchronized computers. The most recent save remains available in the history.
+It will be used by the other synchronized computers. The most recent save remains in the history, within the retention limit.
 
 Otherwise, a new selection will be required once both saves have changed.</source>
         <translation>Définir la sauvegarde locale comme version actuelle dans le cloud ?
 
-Elle sera utilisée par les autres ordinateurs synchronisés. La sauvegarde la plus récente reste disponible dans l'historique.
+Elle sera utilisée par les autres ordinateurs synchronisés. La sauvegarde la plus récente reste dans l'historique, dans la limite de conservation.
 
 Dans le cas contraire, une nouvelle sélection sera nécessaire lorsque les deux sauvegardes auront évolué.</translation>
     </message>
@@ -746,8 +754,8 @@ Dans le cas contraire, une nouvelle sélection sera nécessaire lorsque les deux
         <translation>%1 : plusieurs sauvegardes sont en conflit.</translation>
     </message>
     <message>
-        <source>Select the save to use. The other saves remain available in the history.</source>
-        <translation>Sélectionner la sauvegarde à utiliser. Les autres restent disponibles dans l'historique.</translation>
+        <source>Select the save to use. The other saves become old versions, which are deleted beyond the retention limit.</source>
+        <translation>Sélectionner la sauvegarde à utiliser. Les autres deviennent d'anciennes versions, supprimées au-delà de la limite de conservation.</translation>
     </message>
     <message>
         <source>The local save is replaced unless it is selected. Export it first if a separate copy is needed.</source>
@@ -817,6 +825,10 @@ Dans le cas contraire, une nouvelle sélection sera nécessaire lorsque les deux
     <message>
         <source>Versions kept per save</source>
         <translation>Versions conservées par sauvegarde</translation>
+    </message>
+    <message>
+        <source>Unit</source>
+        <translation>Unité</translation>
     </message>
     <message>
         <source>Older versions are deleted from this computer and from the cloud. The current save and conflicting versions are always kept.</source>

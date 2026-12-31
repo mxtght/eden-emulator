@@ -9,6 +9,7 @@
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
+#include <QEvent>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QSignalBlocker>
@@ -54,6 +55,15 @@ StorageSettings::StorageSettings(bool with_retention)
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins({});
     auto* keep_title = new QLabel(tr("Versions kept per save"));
+    keep_title->setBuddy(keep);
+    keep->setAccessibleName(keep_title->text());
+    quota->setAccessibleName(quota_enabled->text());
+    unit->setAccessibleName(tr("Unit"));
+    reminder->setAccessibleName(reminder_enabled->text());
+    for (auto* field : std::initializer_list<QWidget*>{keep, quota, unit, reminder}) {
+        field->setFocusPolicy(Qt::StrongFocus);
+        field->installEventFilter(this);
+    }
     auto* keep_note = new QLabel(
         tr("Older versions are deleted from this computer and from the cloud. The current save and "
            "conflicting versions are always kept."));
@@ -92,6 +102,14 @@ StorageSettings::StorageSettings(bool with_retention)
     connect(reminder, &QSpinBox::valueChanged, this, edited);
     connect(unit, &QComboBox::currentIndexChanged, this, edited);
     Load({});
+}
+
+bool StorageSettings::eventFilter(QObject* field, QEvent* event) {
+    if (event->type() == QEvent::Wheel && !static_cast<QWidget*>(field)->hasFocus()) {
+        event->ignore();
+        return true;
+    }
+    return QWidget::eventFilter(field, event);
 }
 
 void StorageSettings::Load(const Limits& limits) {

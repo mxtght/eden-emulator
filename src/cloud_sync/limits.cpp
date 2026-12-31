@@ -16,6 +16,14 @@ constexpr std::size_t NumberSize = 10;
 
 } // Anonymous namespace
 
+Limits Merge(const Limits& from, const Limits& to, const Limits& current) {
+    auto quota_only = to;
+    quota_only.keep = from.keep;
+    auto merged = quota_only == from ? current : to;
+    merged.keep = to.keep == from.keep ? current.keep : to.keep;
+    return merged;
+}
+
 QuotaLevel GetQuotaLevel(const Limits& limits, std::uint64_t used) {
     if (!limits.quota_enabled) {
         return QuotaLevel::Normal;

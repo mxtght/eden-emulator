@@ -70,6 +70,10 @@ public:
                                           std::vector<CloudObject>* out_objects) override;
     [[nodiscard]] CloudStatus Remove(const CloudObject& object) override;
     [[nodiscard]] CloudStatus MeasureUsage(std::uint64_t* out_size) override;
+    [[nodiscard]] CloudStatus ListInside(std::string_view directory,
+                                         const std::vector<std::string>& names,
+                                         std::vector<std::vector<CloudObject>>* out_objects,
+                                         std::size_t* out_others) override;
 
 private:
     [[nodiscard]] std::optional<std::string> HideDirectory(std::string_view directory) const;

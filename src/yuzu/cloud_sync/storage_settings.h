@@ -31,6 +31,8 @@ signals:
     void Edited();
 
 private:
+    /// The wheel scrolls the page unless the field was selected.
+    bool eventFilter(QObject* field, QEvent* event) override;
     void UpdateFields();
 
     CloudSync::Limits loaded;

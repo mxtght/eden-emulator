@@ -346,7 +346,29 @@ void Controller::Update() {
                                  : QString{});
     }
     emit Changed();
-    ShowStorageMessages();
+    // Not from here: a message would hold the timer, and what is shown behind it.
+    QMetaObject::invokeMethod(this, &Controller::ShowStorageMessages, Qt::QueuedConnection);
+}
+
+void Controller::AskForQuota(SyncManager& manager, const Limits& shown, QWidget* parent) {
+    auto chosen = shown;
+    if (Text::Ask(parent, tr("Cloud Save Sync"),
+                  tr("Set a storage quota for the saves in the cloud?\n\nThe quota can be "
+                     "changed at any time in the synchronization settings."),
+                  QMessageBox::Yes | QMessageBox::No) == QMessageBox::Yes) {
+        QuotaDialog dialog{parent, shown};
+        if (dialog.exec() != QDialog::Accepted) {
+            // Asked again next time.
+            return;
+        }
+        chosen = dialog.Result();
+    }
+    // Another computer may have answered meanwhile: only what was changed here applies.
+    if (const auto status = manager.ChangeLimits(shown, chosen); status != Status::Success) {
+        QMessageBox::warning(
+            parent, tr("Cloud Save Sync"),
+            tr("The settings could not be saved.\n%1").arg(Text::Describe(status)));
+    }
 }
 
 void Controller::ShowStorageMessages() {
@@ -359,23 +381,7 @@ void Controller::ShowStorageMessages() {
     auto* const parent = active ? active : window;
     const auto state = manager->GetState();
     if (state.limits.known && !state.limits.defined && !std::exchange(quota_asked, true)) {
-        auto limits = state.limits.limits;
-        if (Text::Ask(parent, tr("Cloud Save Sync"),
-                      tr("Set a storage quota for the saves in the cloud?\n\nThe quota can be "
-                         "changed at any time in the synchronization settings."),
-                      QMessageBox::Yes | QMessageBox::No) == QMessageBox::Yes) {
-            QuotaDialog dialog{parent, limits};
-            if (dialog.exec() != QDialog::Accepted) {
-                // Asked again next time.
-                return;
-            }
-            limits = dialog.Result();
-        }
-        if (const auto status = manager->SetLimits(limits); status != Status::Success) {
-            QMessageBox::warning(
-                parent, tr("Cloud Save Sync"),
-                tr("The settings could not be saved.\n%1").arg(Text::Describe(status)));
-        }
+        AskForQuota(*manager, state.limits.limits, parent);
         return;
     }
     if (!state.usage) {
@@ -805,6 +811,8 @@ void Controller::OnGameStopped() {
     unfollowed = false;
     // Also reads the other saves if they have to be.
     Update();
+    // At once: Eden may be closing.
+    ShowStorageMessages();
     const auto unlinked = service->TakeUnlinkedProfiles();
     if (!unlinked.empty()) {
         QMessageBox::warning(

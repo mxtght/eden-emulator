@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -57,6 +58,14 @@ public:
     /// Same as List, with every copy of each object, the most recent one first.
     [[nodiscard]] virtual CloudStatus ListObjects(std::string_view directory,
                                                   std::vector<CloudObject>* out_objects) = 0;
+
+    /// Same, inside each of these directories of directory, in the same order. out_others counts
+    /// the other directories that hold something. Much cheaper than one listing for each with some
+    /// services.
+    [[nodiscard]] virtual CloudStatus ListInside(std::string_view directory,
+                                                 const std::vector<std::string>& names,
+                                                 std::vector<std::vector<CloudObject>>* out_objects,
+                                                 std::size_t* out_others) = 0;
 
     /// Removes one copy, and never a newer one. Success when it is already gone.
     [[nodiscard]] virtual CloudStatus Remove(const CloudObject& object) = 0;

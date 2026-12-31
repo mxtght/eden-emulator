@@ -46,7 +46,9 @@ public:
     /// Uploads every pending version of a save, oldest first.
     [[nodiscard]] UploadResult UploadPending(std::string_view save_key);
 
-    [[nodiscard]] CloudStatus ListSaves(std::vector<std::string>* out_keys);
+    /// damaged tells that some of them could not be read.
+    [[nodiscard]] CloudStatus ListSaves(std::vector<std::string>* out_keys,
+                                        bool* out_damaged = nullptr);
 
     struct RemoteState {
         /// Remote versions no other remote version descends from.
@@ -56,14 +58,17 @@ public:
         std::vector<Hash> packs;
         /// Everything the directory of the save holds.
         std::vector<CloudObject> objects;
-        /// Some remote versions are damaged. The others are still usable.
+        /// Some remote versions are damaged, or archived although nothing replaces them. The others
+        /// are still usable.
         bool damaged{};
         /// The cloud no longer has versions it had received.
         bool missing{};
     };
 
     /// Learns the remote history, without downloading any save.
-    [[nodiscard]] CloudStatus FetchHistory(std::string_view save_key, RemoteState* out_state);
+    /// listed: what the directory of the save was just seen to hold, if it was.
+    [[nodiscard]] CloudStatus FetchHistory(std::string_view save_key, RemoteState* out_state,
+                                           const std::vector<CloudObject>* listed = nullptr);
 
     struct DownloadResult {
         CloudStatus cloud{CloudStatus::Success};
@@ -77,6 +82,12 @@ public:
     [[nodiscard]] DownloadResult Download(std::string_view save_key, const Hash& id);
 
 private:
+    [[nodiscard]] CloudStatus FetchOnce(std::string_view save_key,
+                                        const std::vector<CloudObject>* listed,
+                                        RemoteState* out_state);
+    /// Removed versions that the cloud may know nothing of.
+    [[nodiscard]] std::unordered_map<Hash, std::string> FindUndescribed(
+        std::string_view save_key, const std::optional<std::string>& mark) const;
     /// Files that versions with a receipt brought to the cloud, or were received with.
     [[nodiscard]] std::unordered_set<Hash> SentBlobs(std::string_view save_key) const;
 
@@ -100,6 +111,12 @@ private:
     /// Versions that took so long to send that their files have to be checked, and when they became
     /// visible.
     std::unordered_map<Hash, std::chrono::milliseconds> late;
+    /// Removed versions the cloud was seen to have anyway, unless receipts were forgotten since.
+    struct Described {
+        std::string mark;
+        std::unordered_set<Hash> versions;
+    };
+    std::map<std::string, Described, std::less<>> described;
     /// Saves whose key is known to be in the cloud.
     std::set<std::string, std::less<>> announced;
 };

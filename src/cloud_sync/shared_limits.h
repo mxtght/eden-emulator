@@ -20,6 +20,9 @@ struct SharedLimitsState {
     bool defined{};
     /// The cloud was asked at least once, so that defined can be trusted.
     bool known{};
+    /// The latest choice cannot be read, or cannot be replaced: nothing may be removed, since more
+    /// versions may have to be kept. Choosing again is the way out.
+    bool unreadable{};
 
     bool operator==(const SharedLimitsState&) const = default;
 };
@@ -34,9 +37,13 @@ public:
 
     /// Applies here at once, and is sent by the next Synchronize.
     [[nodiscard]] Status Set(const Limits& limits);
+    /// Same, but only for what differs between the two: another computer may have changed the rest
+    /// since the first one was shown.
+    [[nodiscard]] Status Change(const Limits& from, const Limits& to);
     [[nodiscard]] bool HasUnsent() const;
 
-    /// Sends what was chosen here, or takes the latest choice of another computer.
+    /// Sends what was chosen here, or takes the latest choice of another computer. Never goes back
+    /// to an earlier one.
     [[nodiscard]] CloudStatus Synchronize(CloudProvider& provider);
 
 private:
@@ -44,10 +51,17 @@ private:
         /// Name of the object it comes from. Empty until it is sent.
         std::string name;
         Limits limits;
+        /// Until it is sent: what it replaces.
+        std::string base_name;
+        Limits base;
     };
 
     /// The mutex must be held, as below.
     [[nodiscard]] Status Save(const Stored& stored);
+    [[nodiscard]] Status SetLocked(const Limits& limits);
+    /// Sends what was chosen here. Releases the lock meanwhile.
+    [[nodiscard]] CloudStatus Send(CloudProvider& provider, const std::string& latest,
+                                   std::unique_lock<std::mutex>& lock);
     void Load();
 
     const std::filesystem::path file;
@@ -57,6 +71,8 @@ private:
     mutable std::mutex mutex;
     SharedLimitsState state;
     std::string name;
+    std::string base_name;
+    Limits base;
     /// Increases at each Set, to notice those made during a Synchronize.
     std::uint64_t changes{};
 };

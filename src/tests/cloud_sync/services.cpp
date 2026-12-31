@@ -140,6 +140,47 @@ TEST_CASE("CloudSync: services remove one copy only", "[cloud_sync][cloud_perte]
     }
 }
 
+TEST_CASE("CloudSync: services list several saves at once", "[cloud_sync][cloud_perte]") {
+    const bool onedrive = GENERATE(false, true);
+    const bool encrypted = GENERATE(false, true);
+    INFO("OneDrive: " << onedrive << ", encrypted: " << encrypted);
+    Service service{onedrive};
+    service.SetPageSize(2);
+    std::optional<EncryptedProvider> wrapped;
+    if (encrypted) {
+        const auto keys = FolderKeys::Derive(std::string(32, 'k'));
+        REQUIRE(keys);
+        wrapped.emplace(*service.provider, *keys);
+    }
+    CloudProvider& cloud = encrypted ? *wrapped : *service.provider;
+    std::vector<std::vector<CloudObject>> found;
+    std::size_t others = 9;
+    REQUIRE(cloud.ListInside("saves", {"one"}, &found, &others) == CloudStatus::Success);
+    REQUIRE(others == 0);
+    REQUIRE(found.size() == 1);
+    REQUIRE(found[0].empty());
+    for (const std::string name : {"one/a", "one/b", "one/c", "two/d", "three/e"}) {
+        REQUIRE(cloud.Put("saves/" + name, name) == CloudStatus::Success);
+    }
+    REQUIRE(cloud.Renew("saves/one/a", "one/a") == CloudStatus::Success);
+    REQUIRE(cloud.Put("blobs/f", "f") == CloudStatus::Success);
+    REQUIRE(cloud.ListInside("saves", {"two", "none", "one"}, &found, &others) ==
+            CloudStatus::Success);
+    REQUIRE(others == 1);
+    REQUIRE(found.size() == 3);
+    REQUIRE(found[0].size() == 1);
+    REQUIRE(found[0][0].name == "d");
+    REQUIRE(found[1].empty());
+    std::vector<CloudObject> expected;
+    REQUIRE(cloud.ListObjects("saves/one", &expected) == CloudStatus::Success);
+    REQUIRE(found[2].size() == expected.size());
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+        REQUIRE(found[2][i].name == expected[i].name);
+        REQUIRE(found[2][i].copy == expected[i].copy);
+        REQUIRE(found[2][i].size == expected[i].size);
+    }
+}
+
 TEST_CASE("CloudSync: large files are stored again too", "[cloud_sync][cloud_perte]") {
     Service service{true};
     const std::string large(11 * 1024 * 1024, 'x');

@@ -94,9 +94,11 @@ public:
     /// Removes versions, but not what is known of them. Nothing may be using them. Their files stay
     /// until RemoveUnusedBlobs.
     [[nodiscard]] Status Prune(std::string_view save_key, const std::vector<Hash>& versions);
-    /// Serialized versions whose files were removed here, and that no pack holds.
+    /// Serialized versions whose files were removed here, and that no pack of this cloud folder
+    /// holds.
     [[nodiscard]] std::unordered_map<Hash, std::string> ReadPruned(std::string_view save_key) const;
-    /// Whether a pack holds this version: it is no longer offered, nor sent.
+    /// Whether a pack holds this version, and a known one replaces it: it is no longer offered, nor
+    /// sent. A pack that names the current save, or a side of a conflict, is wrong or forged.
     [[nodiscard]] bool IsArchived(std::string_view save_key, const Hash& id) const;
     /// guard->files must be held exclusively.
     [[nodiscard]] Status RemoveUnusedBlobs();
@@ -152,6 +154,8 @@ private:
     std::filesystem::path BlobPath(const Hash& hash) const;
     std::filesystem::path SavePath(std::string_view save_key) const;
     std::filesystem::path SentPath(std::string_view save_key) const;
+    /// Packs belong to a cloud folder: another one may still offer the same versions.
+    std::filesystem::path PacksPath(std::string_view save_key) const;
     std::filesystem::path MarkPath(std::string_view save_key) const;
     /// guard->mutex must be held.
     std::optional<std::string> ReadMark(std::string_view save_key) const;
@@ -167,13 +171,28 @@ private:
     using Packs = std::map<Hash, std::unordered_map<Hash, std::string>>;
     /// Reads the packs that another instance added.
     Packs& LoadPacks(std::string_view save_key) const;
+    /// Whether a known version directly descends from this one.
+    [[nodiscard]] bool IsReplaced(std::string_view save_key, const Hash& id) const;
     [[nodiscard]] const std::string* FindInPacks(std::string_view save_key, const Hash& id) const;
+    /// Also in the packs of the other cloud folders.
+    [[nodiscard]] const std::string* FindDescription(std::string_view save_key,
+                                                     const Hash& id) const;
     /// What a directory of a save holds, sorted.
     [[nodiscard]] std::vector<Hash> ListHashes(std::string_view save_key,
-                                               std::string_view directory) const;
+                                               const std::filesystem::path& directory) const;
 
     /// Packs are read once: finding a version among thousands must not read the disk each time.
     mutable std::map<std::string, Packs, std::less<>> packs;
+
+    /// What the packs of the other cloud folders describe. They no longer change.
+    mutable std::map<std::string, std::unordered_map<Hash, std::string>, std::less<>> foreign;
+
+    struct Descent {
+        /// Descriptions already read, and the versions they come from. Neither ever changes.
+        std::unordered_set<Hash> read;
+        std::unordered_set<Hash> replaced;
+    };
+    mutable std::map<std::string, Descent, std::less<>> descents;
 };
 
 } // namespace CloudSync

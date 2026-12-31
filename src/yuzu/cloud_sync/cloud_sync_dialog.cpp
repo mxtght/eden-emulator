@@ -46,7 +46,8 @@ CloudSyncDialog::CloudSyncDialog(QWidget* parent, Controller& controller_)
     auto* storage_layout = new QVBoxLayout(storage);
     storage_layout->addWidget(settings);
     storage_layout->addWidget(apply, 0, Qt::AlignRight);
-    apply->setAutoDefault(false);
+    // The Enter key in a field must not close the window and lose what was typed.
+    apply->setDefault(true);
     auto* actions = new QHBoxLayout;
     for (auto* button : {connect_button, retry, history, disconnect_button}) {
         button->setAutoDefault(false);
@@ -75,7 +76,7 @@ CloudSyncDialog::CloudSyncDialog(QWidget* parent, Controller& controller_)
     });
     connect(settings, &StorageSettings::Edited, this, [this] {
         edited = settings->Read() != shown;
-        apply->setEnabled(edited);
+        apply->setEnabled(edited || unreadable);
     });
     connect(apply, &QPushButton::clicked, this, &CloudSyncDialog::ApplySettings);
     connect(retry, &QPushButton::clicked, this, [this] { controller.SendEverything(); });
@@ -103,7 +104,8 @@ void CloudSyncDialog::ApplySettings() {
     if (!manager) {
         return;
     }
-    if (const auto status = manager->SetLimits(settings->Read()); status != Status::Success) {
+    if (const auto status = manager->ChangeLimits(shown, settings->Read());
+        status != Status::Success) {
         QMessageBox::warning(
             this, windowTitle(),
             tr("The settings could not be saved.\n%1").arg(Text::Describe(status)));
@@ -155,18 +157,32 @@ void CloudSyncDialog::Refresh() {
                                     .arg(used, Text::Size(limits.quota),
                                          QString::number(GetQuotaPercent(limits, *current.usage)))
                               : used);
-        if (current.cleaning == CleaningState::Suspended) {
+        unreadable = current.limits.unreadable;
+        if (unreadable) {
+            lines << tr("The shared settings are corrupted. Old versions are no longer deleted. "
+                        "Apply the settings again to replace them.");
+        } else if (current.cleaning == CleaningState::Refused) {
+            lines << tr("Old versions cannot be deleted from the cloud. The access key must allow "
+                        "files to be deleted.");
+        } else if (current.cleaning == CleaningState::Suspended) {
             lines << tr("Some cloud data is corrupted. Old versions are no longer deleted from the "
                         "cloud.");
         }
-        if (!edited) {
-            // Another computer may have changed them.
-            if (shown != limits) {
-                shown = limits;
-                settings->Load(shown);
-            }
-            apply->setEnabled(false);
+        if (shown != limits) {
+            // Another computer changed them. What is being changed here stays.
+            const auto fields = edited ? Merge(shown, settings->Read(), limits) : limits;
+            shown = limits;
+            settings->Load(fields);
+            edited = settings->Read() != shown;
         }
+        // Nothing can be read from the cloud yet: applying could undo what others chose.
+        settings->setEnabled(current.limits.known || unreadable);
+        apply->setEnabled(settings->isEnabled() && (edited || unreadable));
+    } else {
+        // The next connection may have other settings.
+        edited = false;
+        shown = {};
+        settings->Load(shown);
     }
     details->setText(lines.join(QLatin1Char('\n')));
 }
@@ -319,9 +335,14 @@ void HistoryDialog::Restore() {
     const auto directory = ::Service::FileSystem::GetSyncedSavePath(*QtCommon::vfs, *id);
     // Another program may have changed the save since: what is about to be replaced has to be
     // known, and offered for export.
+    std::shared_ptr<void> hold;
     const auto recorded = RunTask(
         this, tr("Loading local saves..."), {}, [] {},
-        [&] { return manager->RecordSave(key, directory); });
+        [&] {
+            // Recording the current save must not push the chosen one out.
+            hold = manager->Hold(key, chosen);
+            return manager->RecordSave(key, directory);
+        });
     if (recorded != Status::Success && recorded != Status::Unchanged &&
         recorded != Status::EmptySave) {
         QMessageBox::warning(this, windowTitle(),
@@ -340,7 +361,7 @@ void HistoryDialog::Restore() {
     QMessageBox question{
         QMessageBox::Question, windowTitle(),
         tr("Restore this version?\n%1\n\nIt will replace the current save on all synchronized "
-           "computers. The current save remains available in the history.")
+           "computers. The current save remains in the history, within the retention limit.")
             .arg(Text::Version(version, service.GetDevice())),
         QMessageBox::Yes | QMessageBox::No, this};
     question.setTextFormat(Qt::PlainText);

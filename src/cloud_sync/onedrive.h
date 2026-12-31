@@ -80,6 +80,8 @@ public:
         std::string id;
         std::string name;
         bool is_directory{};
+        /// An empty directory.
+        bool is_empty{};
         std::uint64_t size{};
         /// Changes when the file is stored again.
         std::string tag;
@@ -124,6 +126,10 @@ public:
                                           std::vector<CloudObject>* out_objects) override;
     [[nodiscard]] CloudStatus Remove(const CloudObject& object) override;
     [[nodiscard]] CloudStatus MeasureUsage(std::uint64_t* out_size) override;
+    [[nodiscard]] CloudStatus ListInside(std::string_view directory,
+                                         const std::vector<std::string>& names,
+                                         std::vector<std::vector<CloudObject>>* out_objects,
+                                         std::size_t* out_others) override;
 
 private:
     std::mutex mutex;

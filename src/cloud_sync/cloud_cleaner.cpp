@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <format>
+#include <map>
 #include <set>
 #include <unordered_map>
 #include <utility>
@@ -145,23 +146,26 @@ std::vector<CloudObject> CloudCleaner::FindUseless(const std::vector<Save>& save
                 included.insert(pack->hash);
             }
         }
-        std::set<std::string_view> seen;
+        std::map<std::string_view, std::uint64_t> seen;
         for (const auto& object : save.remote.objects) {
-            const bool newest = seen.insert(object.name).second;
+            const auto [latest, newest] = seen.emplace(object.name, object.size);
             const auto pack = ReadPackName(object.name);
             const bool replaced =
                 pack ? included.contains(*pack)
                      : IsHash(object.name) && archived.contains(object.name) && save.complete;
-            if (replaced || (!newest && (pack || IsHash(object.name)))) {
+            // Copies of the same thing have the same size. Otherwise the latest one is damaged.
+            const bool copy = !newest && latest->second == object.size;
+            if (replaced || (copy && (pack || IsHash(object.name)))) {
                 useless.push_back(object);
             }
         }
     }
-    std::set<std::string_view> seen;
+    std::map<std::string_view, std::uint64_t> seen;
     for (const auto& blob : blobs) {
-        const bool newest = seen.insert(blob.name).second;
+        const auto [latest, newest] = seen.emplace(blob.name, blob.size);
         const bool needed = used.contains(blob.name) || !archived_blobs.contains(blob.name);
-        if (!needed || (!newest && used.contains(blob.name))) {
+        const bool copy = !newest && latest->second == blob.size;
+        if (!needed || (copy && used.contains(blob.name))) {
             useless.push_back(blob);
         }
     }
@@ -172,7 +176,8 @@ CloudCleaner::Result CloudCleaner::Run(std::size_t keep, const std::function<boo
     Result result;
     const auto start = clock();
     std::vector<std::string> keys;
-    result.cloud = transfer.ListSaves(&keys);
+    bool unknown = false;
+    result.cloud = transfer.ListSaves(&keys, &unknown);
     if (result.cloud != CloudStatus::Success) {
         return result;
     }
@@ -182,14 +187,41 @@ CloudCleaner::Result CloudCleaner::Run(std::size_t keep, const std::function<boo
         }
     }
     result.saves = keys.size();
+    std::vector<std::vector<CloudObject>> listed;
+    std::size_t others = 0;
+    result.cloud = provider.ListInside("saves", keys, &listed, &others);
+    if (result.cloud != CloudStatus::Success) {
+        return result;
+    }
+    if (others != 0) {
+        // Another computer may have just started a save: its key always comes first.
+        std::vector<std::string> now;
+        result.cloud = transfer.ListSaves(&now, &unknown);
+        if (result.cloud != CloudStatus::Success) {
+            return result;
+        }
+        if (std::ranges::any_of(
+                now, [&](const std::string& key) { return !std::ranges::contains(keys, key); })) {
+            result.stopped = true;
+            return result;
+        }
+        unknown = true;
+    }
+    if (unknown) {
+        // The versions of a save whose key is lost may need any file.
+        useless_since.clear();
+        result.suspended = true;
+        return result;
+    }
     std::vector<Save> saves;
-    for (auto& key : keys) {
+    for (std::size_t i = 0; i < keys.size(); ++i) {
+        auto& key = keys[i];
         if (should_stop()) {
             result.stopped = true;
             return result;
         }
         Save save{.key = std::move(key), .remote = {}};
-        result.cloud = transfer.FetchHistory(save.key, &save.remote);
+        result.cloud = transfer.FetchHistory(save.key, &save.remote, &listed[i]);
         if (result.cloud != CloudStatus::Success) {
             return result;
         }
@@ -217,6 +249,15 @@ CloudCleaner::Result CloudCleaner::Run(std::size_t keep, const std::function<boo
         }
         if (save.remote.damaged) {
             continue;
+        }
+        if (clock() - start >= Safety::SurveyLimit) {
+            // This computer may have slept: another one may have chosen to keep more since.
+            result.slow = true;
+            return result;
+        }
+        if (should_stop()) {
+            result.stopped = true;
+            return result;
         }
         if (!save.complete) {
             result.suspended = true;
@@ -246,7 +287,11 @@ CloudCleaner::Result CloudCleaner::Run(std::size_t keep, const std::function<boo
         if (start - useless_since.at(object.copy) < Safety::RemovalDelay) {
             continue;
         }
-        if (clock() - start >= Safety::SurveyLimit || should_stop()) {
+        if (clock() - start >= Safety::SurveyLimit) {
+            result.slow = true;
+            break;
+        }
+        if (should_stop()) {
             result.stopped = true;
             break;
         }

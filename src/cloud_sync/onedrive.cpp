@@ -436,6 +436,7 @@ CloudStatus OneDriveClient::List(std::string_view root, std::string_view path,
             out_entries->push_back({.id = std::move(*id),
                                     .name = std::move(*name),
                                     .is_directory = item["folder"].IsObject(),
+                                    .is_empty = item["folder"]["childCount"].Unsigned() == 0,
                                     .size = item["size"].Unsigned().value_or(0),
                                     .tag = item["eTag"].String().value_or("")});
         }
@@ -541,6 +542,39 @@ CloudStatus OneDriveProvider::Remove(const CloudObject& object) {
     return separator == std::string_view::npos
                ? CloudStatus::Rejected
                : client.Remove(copy.substr(0, separator), copy.substr(separator + 1));
+}
+
+CloudStatus OneDriveProvider::ListInside(std::string_view directory,
+                                         const std::vector<std::string>& names,
+                                         std::vector<std::vector<CloudObject>>* out_objects,
+                                         std::size_t* out_others) {
+    std::vector<OneDriveClient::Entry> entries;
+    {
+        std::scoped_lock lock{mutex};
+        if (const auto status = client.List(root, directory, &entries);
+            status != CloudStatus::Success) {
+            return status;
+        }
+    }
+    out_objects->assign(names.size(), {});
+    *out_others = 0;
+    for (const auto& entry : entries) {
+        if (!entry.is_directory || entry.is_empty) {
+            continue;
+        }
+        const auto name = std::ranges::find(names, entry.name);
+        if (name == names.end()) {
+            ++*out_others;
+            continue;
+        }
+        // One at a time: an upload may be waiting for its turn.
+        const auto status = ListObjects(std::format("{}/{}", directory, entry.name),
+                                        &(*out_objects)[name - names.begin()]);
+        if (status != CloudStatus::Success) {
+            return status;
+        }
+    }
+    return CloudStatus::Success;
 }
 
 CloudStatus OneDriveProvider::MeasureUsage(std::uint64_t* out_size) {

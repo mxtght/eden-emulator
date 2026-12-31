@@ -13,9 +13,11 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "cloud_sync/cloud_provider.h"
@@ -243,6 +245,10 @@ public:
                                      const std::filesystem::path& directory, const Hash& chosen,
                                      std::vector<Hash> replaced);
 
+    /// Keeps a version on this computer, whatever its age, until the result is destroyed. It must
+    /// not outlive the manager. To be used while the user decides about it.
+    [[nodiscard]] std::shared_ptr<void> Hold(std::string_view save_key, const Hash& version);
+
     /// Every save known here or in the cloud. The local ones are listed whatever the result is.
     [[nodiscard]] CloudStatus ListSaves(std::vector<std::string>* out_keys);
 
@@ -266,6 +272,8 @@ public:
     /// Applies to every computer that uses this cloud folder. Versions over a lower limit are
     /// removed at once.
     [[nodiscard]] Status SetLimits(const Limits& limits);
+    /// Same, but only for what the user changed in the limits that were shown.
+    [[nodiscard]] Status ChangeLimits(const Limits& shown, const Limits& chosen);
 
     /// Waits until everything is in the cloud. Returns false after the timeout, or at once when
     /// uploads are blocked.
@@ -277,6 +285,7 @@ private:
     /// Removes the versions over the limit from this computer. Gives up when that would make
     /// anything else wait: false if it has to be tried again.
     [[nodiscard]] bool PruneLocal();
+    [[nodiscard]] Status ApplyLimits(Status status);
     /// Records a session if nothing changes meanwhile. sessions_mutex must not be held.
     Status Record(SaveSession& session, std::uint64_t generation, Origin origin);
     /// Asks the cloud about a save. Sends again what it lost.
@@ -314,6 +323,8 @@ private:
     SharedLimits limits;
     /// Files of removed versions could not be removed yet. Protected by store_mutex.
     bool blobs_left{};
+    /// See Hold. Protected by store_mutex.
+    std::multiset<std::pair<std::string, Hash>> held;
 
     mutable std::mutex sessions_mutex;
     std::vector<std::string> unrecovered;

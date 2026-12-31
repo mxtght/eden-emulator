@@ -15,15 +15,31 @@ VersionStore::Packs& VersionStore::LoadPacks(std::string_view save_key) const {
     auto it = packs.find(save_key);
     if (it == packs.end()) {
         it = packs.emplace(std::string{save_key}, Packs{}).first;
+        auto& others = foreign[std::string{save_key}];
+        const auto own = PacksPath(save_key);
+        const auto folders = ListDirectory(own.parent_path());
+        for (const auto& folder : folders.value_or(std::vector<fs::path>{})) {
+            if (folder.filename() == own.filename()) {
+                continue;
+            }
+            for (const auto& path : ListDirectory(folder).value_or(std::vector<fs::path>{})) {
+                const auto text = ReadSmallFile(path, MaxVersionSize);
+                if (text && HashBytes(*text) == PathToUtf8(path.filename())) {
+                    if (auto pack = ParsePack(save_key, *text)) {
+                        others.merge(pack->versions);
+                    }
+                }
+            }
+        }
     }
-    const auto present = ListHashes(save_key, "packs");
+    const auto present = ListHashes(save_key, fs::path{"packs"} / cloud_folder);
     std::erase_if(it->second,
                   [&](const auto& pack) { return !std::ranges::contains(present, pack.first); });
     for (const auto& hash : present) {
         if (it->second.contains(hash)) {
             continue;
         }
-        const auto text = ReadSmallFile(SavePath(save_key) / "packs" / hash, MaxVersionSize);
+        const auto text = ReadSmallFile(PacksPath(save_key) / hash, MaxVersionSize);
         auto pack = text && HashBytes(*text) == hash ? ParsePack(save_key, *text) : std::nullopt;
         // A damaged one is read again next time: another program may only be holding it.
         if (pack) {
@@ -44,6 +60,18 @@ const std::string* VersionStore::FindInPacks(std::string_view save_key, const Ha
     return nullptr;
 }
 
+const std::string* VersionStore::FindDescription(std::string_view save_key, const Hash& id) const {
+    if (const auto* text = FindInPacks(save_key, id)) {
+        return text;
+    }
+    if (const auto it = foreign.find(save_key); it != foreign.end()) {
+        if (const auto found = it->second.find(id); found != it->second.end()) {
+            return &found->second;
+        }
+    }
+    return nullptr;
+}
+
 Status VersionStore::AddPack(std::string_view save_key, const Hash& hash, std::string_view text) {
     if (!IsSaveKey(save_key) || text.size() > MaxVersionSize || HashBytes(text) != hash) {
         return Status::Corrupted;
@@ -52,7 +80,7 @@ Status VersionStore::AddPack(std::string_view save_key, const Hash& hash, std::s
     if (!pack) {
         return Status::Corrupted;
     }
-    if (const auto status = WriteFileAtomic(SavePath(save_key) / "packs" / hash, text);
+    if (const auto status = WriteFileAtomic(PacksPath(save_key) / hash, text);
         status != Status::Success) {
         return status;
     }
@@ -69,7 +97,7 @@ Status VersionStore::AddPack(std::string_view save_key, const Hash& hash, std::s
 }
 
 std::vector<Hash> VersionStore::ListPacks(std::string_view save_key) const {
-    return ListHashes(save_key, "packs");
+    return ListHashes(save_key, fs::path{"packs"} / cloud_folder);
 }
 
 std::unordered_map<Hash, std::string> VersionStore::ReadPack(std::string_view save_key,
@@ -84,7 +112,7 @@ std::unordered_map<Hash, std::string> VersionStore::ReadPack(std::string_view sa
 
 void VersionStore::RemovePack(std::string_view save_key, const Hash& hash) {
     if (IsSaveKey(save_key) && IsHash(hash)) {
-        static_cast<void>(RemoveTree(SavePath(save_key) / "packs" / hash));
+        static_cast<void>(RemoveTree(PacksPath(save_key) / hash));
         static_cast<void>(RemoveTree(SentPath(save_key) / hash));
     }
 }
@@ -96,7 +124,7 @@ Status VersionStore::Prune(std::string_view save_key, const std::vector<Hash>& v
             return Status::Corrupted;
         }
         // First: losing it would make its descendants look unrelated to older saves.
-        if (!FindInPacks(save_key, id)) {
+        if (!FindDescription(save_key, id)) {
             if (const auto status =
                     WriteFileAtomic(SavePath(save_key) / "pruned" / id, Serialize(*version));
                 status != Status::Success) {
@@ -112,9 +140,15 @@ Status VersionStore::Prune(std::string_view save_key, const std::vector<Hash>& v
 
 std::unordered_map<Hash, std::string> VersionStore::ReadPruned(std::string_view save_key) const {
     std::unordered_map<Hash, std::string> found;
-    const auto ids = ListHashes(save_key, "pruned");
-    if (!ids.empty()) {
-        LoadPacks(save_key);
+    if (!IsSaveKey(save_key)) {
+        return found;
+    }
+    auto ids = ListHashes(save_key, "pruned");
+    LoadPacks(save_key);
+    if (const auto it = foreign.find(save_key); it != foreign.end()) {
+        for (const auto& [id, text] : it->second) {
+            ids.push_back(id);
+        }
     }
     const auto present = ListVersions(save_key);
     for (const auto& id : ids) {
@@ -134,7 +168,48 @@ bool VersionStore::IsArchived(std::string_view save_key, const Hash& id) const {
         return false;
     }
     LoadPacks(save_key);
-    return FindInPacks(save_key, id) != nullptr;
+    return FindInPacks(save_key, id) != nullptr && IsReplaced(save_key, id);
+}
+
+bool VersionStore::IsReplaced(std::string_view save_key, const Hash& id) const {
+    auto it = descents.find(save_key);
+    if (it == descents.end()) {
+        it = descents.emplace(std::string{save_key}, Descent{}).first;
+    }
+    auto& [read, replaced] = it->second;
+    if (replaced.contains(id)) {
+        return true;
+    }
+    const auto add = [&](const Hash& child, const std::optional<Version>& version) {
+        if (version) {
+            read.insert(child);
+            replaced.insert(version->parents.begin(), version->parents.end());
+        }
+    };
+    if (const auto others = foreign.find(save_key); others != foreign.end()) {
+        for (const auto& [child, text] : others->second) {
+            if (!read.contains(child)) {
+                add(child, ParseVersion(text));
+            }
+        }
+    }
+    if (const auto known = packs.find(save_key); known != packs.end()) {
+        for (const auto& [hash, versions] : known->second) {
+            for (const auto& [child, text] : versions) {
+                if (!read.contains(child)) {
+                    add(child, ParseVersion(text));
+                }
+            }
+        }
+    }
+    for (const auto* const directory : {"versions", "history", "pruned"}) {
+        for (const auto& child : ListHashes(save_key, directory)) {
+            if (!read.contains(child)) {
+                add(child, LoadVersion(save_key, child));
+            }
+        }
+    }
+    return replaced.contains(id);
 }
 
 Status VersionStore::RemoveUnusedBlobs() {
@@ -185,7 +260,7 @@ Status VersionStore::RemoveUnusedBlobs() {
 }
 
 std::vector<Hash> VersionStore::ListHashes(std::string_view save_key,
-                                           std::string_view directory) const {
+                                           const fs::path& directory) const {
     std::vector<Hash> names;
     if (!IsSaveKey(save_key)) {
         return names;

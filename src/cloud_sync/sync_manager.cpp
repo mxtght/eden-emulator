@@ -321,7 +321,8 @@ void SyncManager::UploadLoop(std::stop_token stop) {
         }
         const auto shared = limits.Get();
         // Also without network. Not before knowing what the other computers want to keep.
-        const bool pruned = !shared.known || PruneLocal();
+        const bool settled = shared.known && !shared.unreadable;
+        const bool pruned = !settled || PruneLocal();
         if (total.cloud == CloudStatus::Success && SteadyClock::now() >= next_measure) {
             // Not knowing the size is no reason not to send.
             if (std::uint64_t size{}; uploads.MeasureUsage(&size) == CloudStatus::Success) {
@@ -354,7 +355,8 @@ void SyncManager::UploadLoop(std::stop_token stop) {
         std::unique_lock lock{state_mutex};
         state.pending = pending;
         state.cloud = total.cloud;
-        state.limits = shared;
+        // They may have changed during the uploads.
+        state.limits = limits.Get();
         state.usage = usage;
         state.uploads_blocked = blocked;
         if (total.uploaded != 0) {
@@ -374,16 +376,22 @@ void SyncManager::UploadLoop(std::stop_token stop) {
         state.checking = upload_requests != request;
         uploads_changed.notify_all();
         // Not after a failure: the network would only make the next upload wait.
-        if (total.cloud == CloudStatus::Success && shared.known && next_clean &&
+        if (total.cloud == CloudStatus::Success && next_clean &&
             SteadyClock::now() >= *next_clean && !new_request()) {
             lock.unlock();
-            const auto result = cleaner.Run(shared.limits.keep, [&] {
-                std::scoped_lock state_lock{state_mutex};
-                return stop.stop_requested() || new_request();
-            });
-            if (result.archived != 0) {
-                // They go away here too.
-                static_cast<void>(PruneLocal());
+            CloudCleaner::Result result;
+            // Right before: another computer may have chosen to keep more.
+            result.cloud = limits.Synchronize(uploads);
+            const auto current = limits.Get();
+            if (result.cloud == CloudStatus::Success) {
+                if (!current.known || current.unreadable) {
+                    result.suspended = true;
+                } else {
+                    result = cleaner.Run(current.limits.keep, [&] {
+                        std::scoped_lock state_lock{state_mutex};
+                        return stop.stop_requested() || new_request();
+                    });
+                }
             }
             std::uint64_t size{};
             const bool measured = (result.archived != 0 || result.removed != 0) &&
@@ -395,12 +403,17 @@ void SyncManager::UploadLoop(std::stop_token stop) {
             next_clean.reset();
             if (result.stopped) {
                 next_clean = last_clean + options.resume_clean_delay;
-            } else if (result.waiting || result.cloud != CloudStatus::Success) {
+            } else if (result.refused) {
+                // Trying again takes many calls. The user may ask for it.
+                next_clean = last_clean + clean_delay * 36;
+            } else if (result.waiting || result.slow || result.cloud != CloudStatus::Success ||
+                       current.unreadable) {
                 next_clean = last_clean + clean_delay;
             }
-            // The next one also takes what other computers changed.
+            // The next upload also takes what other computers changed.
             limits_checked = false;
             lock.lock();
+            state.limits = limits.Get();
             if (measured) {
                 usage = size;
                 state.usage = usage;
@@ -409,7 +422,7 @@ void SyncManager::UploadLoop(std::stop_token stop) {
                 state.cleaning = CleaningState::Refused;
             } else if (result.suspended) {
                 state.cleaning = CleaningState::Suspended;
-            } else if (result.cloud == CloudStatus::Success && !result.stopped) {
+            } else if (result.cloud == CloudStatus::Success && !result.stopped && !result.slow) {
                 state.cleaning = CleaningState::Normal;
             }
             uploads_changed.notify_all();
@@ -464,7 +477,8 @@ bool SyncManager::PruneLocal() {
                       .Expired(keep);
         auto old = versions;
         std::erase_if(old, [&](const Hash& id) {
-            return !std::ranges::contains(expired, id) && !store.IsArchived(save_key, id);
+            // Never because of a pack: it comes from the cloud.
+            return !std::ranges::contains(expired, id);
         });
         if (old.empty() || IsUnrecovered(save_key) || restorer.IsInterrupted(save_key)) {
             continue;
@@ -476,7 +490,9 @@ bool SyncManager::PruneLocal() {
                 return false;
             }
         }
-        std::erase_if(old, [&](const Hash& id) { return heads->contains(id); });
+        std::erase_if(old, [&](const Hash& id) {
+            return heads->contains(id) || held.contains({save_key, id});
+        });
         if (!old.empty()) {
             complete = store.Prune(save_key, old) == Status::Success && complete;
             removed = true;
@@ -490,8 +506,28 @@ bool SyncManager::PruneLocal() {
     return complete && !blobs_left;
 }
 
+std::shared_ptr<void> SyncManager::Hold(std::string_view save_key, const Hash& version) {
+    std::pair entry{std::string{save_key}, version};
+    std::scoped_lock lock{store_mutex};
+    held.insert(entry);
+    return {nullptr, [this, entry = std::move(entry)](std::nullptr_t) {
+                {
+                    std::scoped_lock store_lock{store_mutex};
+                    held.erase(held.find(entry));
+                }
+                WakeUploads(0);
+            }};
+}
+
 Status SyncManager::SetLimits(const Limits& new_limits) {
-    const auto status = limits.Set(new_limits);
+    return ApplyLimits(limits.Set(new_limits));
+}
+
+Status SyncManager::ChangeLimits(const Limits& shown, const Limits& chosen) {
+    return ApplyLimits(limits.Change(shown, chosen));
+}
+
+Status SyncManager::ApplyLimits(Status status) {
     if (status == Status::Success) {
         {
             std::scoped_lock lock{state_mutex};
@@ -871,7 +907,6 @@ CloudStatus SyncManager::GetHistory(std::string_view save_key,
     }
 
     // Those about to be removed are not offered any more, except the one in use.
-    std::erase_if(all, [&](const Hash& id) { return id != head && view.IsArchived(save_key, id); });
     const Ancestry ancestry{{all.begin(), all.end()},
                             [&](const Hash& id) { return view.LoadVersion(save_key, id); }};
     for (const auto& id : ancestry.Expired(limits.Get().limits.keep)) {

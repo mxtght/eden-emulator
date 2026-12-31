@@ -9,6 +9,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -70,6 +71,37 @@ public:
                     {name, std::to_string(*number) + ' ' + full, object->second.size()});
             }
         }
+        return CloudStatus::Success;
+    }
+
+    CloudStatus ListInside(std::string_view directory, const std::vector<std::string>& names,
+                           std::vector<std::vector<CloudObject>>* out_objects,
+                           std::size_t* out_others) override {
+        std::set<std::string> others;
+        {
+            std::scoped_lock lock{mutex};
+            if (const auto failure = NextCall()) {
+                return *failure;
+            }
+            const auto prefix = std::string{directory} + '/';
+            for (const auto& [name, data] : objects) {
+                const auto end = name.find('/', prefix.size());
+                if (name.starts_with(prefix) && end != std::string::npos) {
+                    others.insert(name.substr(prefix.size(), end - prefix.size()));
+                }
+            }
+        }
+        out_objects->assign(names.size(), {});
+        for (std::size_t i = 0; i < names.size(); ++i) {
+            if (others.erase(names[i]) != 0) {
+                const auto status =
+                    ListObjects(std::string{directory} + '/' + names[i], &(*out_objects)[i]);
+                if (status != CloudStatus::Success) {
+                    return status;
+                }
+            }
+        }
+        *out_others = others.size();
         return CloudStatus::Success;
     }
 
@@ -206,6 +238,11 @@ public:
     }
     CloudStatus ListObjects(std::string_view directory, std::vector<CloudObject>* out) override {
         return cloud.ListObjects(directory, out);
+    }
+    CloudStatus ListInside(std::string_view directory, const std::vector<std::string>& names,
+                           std::vector<std::vector<CloudObject>>* out_objects,
+                           std::size_t* out_others) override {
+        return cloud.ListInside(directory, names, out_objects, out_others);
     }
     CloudStatus Remove(const CloudObject& object) override {
         return cloud.Remove(object);

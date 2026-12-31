@@ -44,6 +44,8 @@ private:
     QPushButton* disconnect_button;
     /// Changed by the user, and not applied yet.
     bool edited{};
+    /// Those of the cloud: applying replaces them.
+    bool unreadable{};
     CloudSync::Limits shown;
 };
 

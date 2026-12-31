@@ -71,14 +71,16 @@ Décision du propriétaire du 31 décembre 2026 : 10 versions par sauvegarde, no
 
 **Ordre d'une suppression dans le cloud**
 
-1. Relevé complet du dossier. Les versions au-delà de la limite sont inscrites dans une archive, relue pour contrôle. Une version archivée n'est plus jamais proposée : c'est définitif.
+1. Relevé complet du dossier. Les versions au-delà de la limite sont inscrites dans une archive, relue pour contrôle. Une version archivée n'est plus jamais proposée : c'est définitif. Une archive ne vaut que pour une version qu'une autre connue remplace, et pour son dossier cloud. Les réglages communs sont relus juste avant.
 2. Au moins 10 minutes plus tard, nouveau relevé. Les fichiers qui ne servent plus qu'à des versions archivées, et dont l'exemplaire est le même qu'au premier relevé, sont supprimés.
 
-**Pourquoi c'est sûr à plusieurs.** Un PC qui envoie ne réutilise un fichier déjà présent que si une version non archivée s'en sert, d'après une liste de moins d'une minute. Sinon il le renvoie (`Renew`), ce qui crée un nouvel exemplaire que la suppression ne vise pas. Si plus de 5 minutes séparent cette liste de la publication (réseau lent, mise en veille), l'envoi n'est pas confirmé : au moins 4 minutes plus tard, le PC contrôle que les fichiers sont là et renvoie ceux qui manquent. Une suppression ne démarre jamais plus de 2 minutes après le début de son relevé. Ces durées sont dans `safety_clock.h`. Les durées sont mesurées par chaque PC avec son chronomètre, jamais avec l'heure.
+**Pourquoi c'est sûr à plusieurs.** Un PC qui envoie ne réutilise un fichier déjà présent que si une version non archivée s'en sert, d'après une liste de moins d'une minute. Une version que ce PC doit encore envoyer ne compte pas : elle est peut-être incomplète. Sinon il le renvoie (`Renew`), ce qui crée un nouvel exemplaire que la suppression ne vise pas. Si plus de 5 minutes séparent cette liste de la publication (réseau lent, mise en veille), l'envoi n'est pas confirmé : au moins 4 minutes plus tard, le PC contrôle que les fichiers sont là et renvoie ceux qui manquent. Une suppression ne démarre jamais plus de 2 minutes après le début de son relevé. Ces durées sont dans `safety_clock.h`. Les durées sont mesurées par chaque PC avec son chronomètre, jamais avec l'heure.
 
-**Suspension.** Aucune suppression si une version ou une archive est illisible. Aucune pour une sauvegarde dont la dernière version a perdu un fichier : les plus anciennes sont alors tout ce qui reste. La fenêtre l'affiche. Un fichier qu'aucune version connue n'explique n'est jamais supprimé.
+**Suspension.** Aucune suppression si une version ou une archive est illisible, si une archive nomme une version que rien ne remplace, si une sauvegarde du cloud est inconnue, ou si les derniers réglages communs sont illisibles. Aucune pour une sauvegarde dont la dernière version a perdu un fichier : les plus anciennes sont alors tout ce qui reste. La fenêtre l'affiche. Un fichier qu'aucune version connue n'explique n'est jamais supprimé.
 
-**Sur le PC.** La même limite s'applique, y compris aux versions non envoyées. Leur description est envoyée dans une archive, pour que l'ascendance reste complète.
+**Sur le PC.** La même limite s'applique, y compris aux versions non envoyées. Leur description est envoyée dans une archive, pour que l'ascendance reste complète. Seul ce compte supprime sur le PC, jamais une archive venue du cloud. La version en cours de restauration est gardée.
+
+**Réglages communs.** Un PC n'envoie que ce que l'utilisateur a modifié, fusionné avec le dernier choix des autres ; les réglages du quota vont ensemble. Jamais de retour à un numéro inférieur. Dans un dossier neuf, la limite précédente du PC s'applique jusqu'au premier choix.
 
 ### Quota
 

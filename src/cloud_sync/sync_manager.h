@@ -13,14 +13,18 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "cloud_sync/cloud_provider.h"
 #include "cloud_sync/cloud_transfer.h"
 #include "cloud_sync/restorer.h"
+#include "cloud_sync/safety_clock.h"
+#include "cloud_sync/shared_limits.h"
 #include "cloud_sync/snapshot.h"
 #include "cloud_sync/version_store.h"
 
@@ -77,6 +81,16 @@ private:
     int missed_commits{};
 };
 
+enum class CleaningState {
+    Normal,
+    /// The service refuses to remove anything, usually because the key does not allow it.
+    Refused,
+    /// Something in the cloud is damaged or missing: the old versions may be needed.
+    Suspended,
+    /// The service took too long to answer for anything to be removed safely.
+    Slow,
+};
+
 struct SyncState {
     /// Versions that only exist on this computer, as far as is known.
     std::size_t pending{};
@@ -93,6 +107,14 @@ struct SyncState {
     std::chrono::microseconds longest_wait{};
     /// Time between the last commit and the moment the cloud had everything.
     std::optional<std::chrono::milliseconds> last_delay;
+    SharedLimitsState limits;
+    /// Size of everything in the cloud folder. Empty until it was measured.
+    std::optional<std::uint64_t> usage;
+    /// The quota is exceeded, and the user wants nothing to be sent then.
+    bool uploads_blocked{};
+    CleaningState cleaning{};
+    /// A version of this computer cannot be read: the files of the old ones stay.
+    bool local_cleaning_blocked{};
 };
 
 enum class LaunchAction {
@@ -156,6 +178,11 @@ struct SyncOptions {
     std::chrono::milliseconds idle_delay{5000};
     std::chrono::milliseconds first_retry{5000};
     std::chrono::milliseconds last_retry{300000};
+    /// Between two cleanups of the cloud, or two measures of its size. Each lists the whole folder.
+    std::chrono::milliseconds clean_delay{Safety::RemovalDelay};
+    /// Before a cleanup that made way for an upload goes on.
+    std::chrono::milliseconds resume_clean_delay{60000};
+    SafetyClock safety_clock{&SafetyNow};
     /// Commits in a row the background may miss before the game waits for its snapshot.
     int max_missed_commits{3};
     /// Tells whether the cloud folder is still the right one. May be empty. The argument is true
@@ -222,10 +249,14 @@ public:
                                      const std::filesystem::path& directory, const Hash& chosen,
                                      std::vector<Hash> replaced);
 
+    /// Keeps a version on this computer, whatever its age, until the result is destroyed. It must
+    /// not outlive the manager. To be used while the user decides about it.
+    [[nodiscard]] std::shared_ptr<void> Hold(std::string_view save_key, const Hash& version);
+
     /// Every save known here or in the cloud. The local ones are listed whatever the result is.
     [[nodiscard]] CloudStatus ListSaves(std::vector<std::string>* out_keys);
 
-    /// Every version of a save, most recent first. The local ones and those the
+    /// The versions of a save within the limit, most recent first. The local ones and those the
     /// cloud showed before are listed whatever the result is. out_damaged tells whether some
     /// versions of the cloud cannot be read. The current version is the one of this directory.
     [[nodiscard]] CloudStatus GetHistory(std::string_view save_key,
@@ -242,12 +273,23 @@ public:
     /// Tries again now, for instance after new credentials were entered.
     void RetryUploads();
 
-    /// Waits until everything is in the cloud. Returns false after the timeout.
+    /// Applies to every computer that uses this cloud folder. Versions over a lower limit are
+    /// removed at once.
+    [[nodiscard]] Status SetLimits(const Limits& limits);
+    /// Same, but only for what the user changed in the limits that were shown.
+    [[nodiscard]] Status ChangeLimits(const Limits& shown, const Limits& chosen);
+
+    /// Waits until everything is in the cloud. Returns false after the timeout, or at once when
+    /// uploads are blocked.
     [[nodiscard]] bool WaitForUploads(std::chrono::milliseconds timeout);
 
 private:
     void SnapshotLoop(std::stop_token stop);
     void UploadLoop(std::stop_token stop);
+    /// Removes the versions over the limit from this computer. Gives up when that would make
+    /// anything else wait: false if it has to be tried again.
+    [[nodiscard]] bool PruneLocal();
+    [[nodiscard]] Status ApplyLimits(Status status);
     /// Records a session if nothing changes meanwhile. sessions_mutex must not be held.
     Status Record(SaveSession& session, std::uint64_t generation, Origin origin);
     /// Asks the cloud about a save. Sends again what it lost.
@@ -282,6 +324,11 @@ private:
     const std::shared_ptr<ReceiptGuard> receipt_guard{std::make_shared<ReceiptGuard>()};
     VersionStore store;
     Restorer restorer;
+    SharedLimits limits;
+    /// Files of removed versions could not be removed yet. Protected by store_mutex.
+    bool blobs_left{};
+    /// See Hold. Protected by store_mutex.
+    std::multiset<std::pair<std::string, Hash>> held;
 
     mutable std::mutex sessions_mutex;
     std::vector<std::string> unrecovered;
@@ -301,6 +348,8 @@ private:
     /// Increases whenever there may be something to upload.
     std::uint64_t upload_requests{1};
     std::uint64_t uploads_done{};
+    /// Increases when the user wants the limits to be looked at again.
+    std::uint64_t limit_requests{};
     /// When the oldest progress that is not in the cloud was committed.
     std::optional<std::chrono::steady_clock::time_point> pending_since;
 

@@ -64,6 +64,8 @@ public:
     }
     /// One line on what is happening, and whether the user has to act.
     [[nodiscard]] QString StateText(bool* out_needs_attention = nullptr) const;
+    /// Why the space of old versions is not freed. Empty when it is.
+    [[nodiscard]] static QString StorageProblem(const CloudSync::SyncState& state);
 
 signals:
     void Changed();
@@ -79,6 +81,11 @@ private:
     /// another version of Eden. Waits for the end of the game if there is one.
     void ScanSaves();
     void StopScan();
+    /// Asks once whether a quota is wanted, and tells when it is almost or fully used. Does nothing
+    /// while that would be in the way.
+    void ShowStorageMessages();
+    void AskForQuota(CloudSync::SyncManager& manager, const CloudSync::Limits& shown,
+                     QWidget* parent);
     /// Catches what the game changed without opening its save as expected.
     void RecordLaunchedSaves();
     void Update();
@@ -108,6 +115,12 @@ private:
     bool unfollowed{};
     /// A launch is being prepared.
     bool preparing{};
+    /// The connection is being set up: its own windows come first.
+    bool connecting{};
+    bool quota_asked{};
+    /// The most serious level already announced, with these settings.
+    CloudSync::QuotaLevel quota_level_shown{};
+    CloudSync::Limits quota_shown_for;
     /// Saves compared before the game that runs.
     std::vector<std::string> launched_saves;
     /// Saves whose damaged versions were already mentioned.

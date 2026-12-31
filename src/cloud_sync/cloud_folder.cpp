@@ -194,6 +194,64 @@ CloudStatus EncryptedProvider::Put(std::string_view name, std::string_view data)
     return provider.Put(*hidden, *sealed);
 }
 
+CloudStatus EncryptedProvider::Renew(std::string_view name, std::string_view data) {
+    const auto hidden = HideName(name);
+    const auto sealed = Seal(keys.ContentKey(), data, name);
+    if (!hidden || !sealed) {
+        return CloudStatus::Rejected;
+    }
+    return provider.Renew(*hidden, *sealed);
+}
+
+CloudStatus EncryptedProvider::ListObjects(std::string_view directory,
+                                           std::vector<CloudObject>* out_objects) {
+    const auto hidden = HideDirectory(directory);
+    if (!hidden) {
+        return CloudStatus::Rejected;
+    }
+    const auto status = provider.ListObjects(*hidden, out_objects);
+    if (status == CloudStatus::Success) {
+        for (auto& object : *out_objects) {
+            // As in List.
+            object.name = keys.DecryptName(directory, object.name).value_or(object.name);
+        }
+    }
+    return status;
+}
+
+CloudStatus EncryptedProvider::Remove(const CloudObject& object) {
+    return provider.Remove(object);
+}
+
+CloudStatus EncryptedProvider::ListInside(std::string_view directory,
+                                          const std::vector<std::string>& names,
+                                          std::vector<std::vector<CloudObject>>* out_objects,
+                                          std::size_t* out_others) {
+    std::vector<std::string> hidden;
+    for (const auto& name : names) {
+        auto hidden_name = keys.HideDirectory(name);
+        if (!hidden_name) {
+            return CloudStatus::Rejected;
+        }
+        hidden.push_back(std::move(*hidden_name));
+    }
+    const auto status = provider.ListInside(directory, hidden, out_objects, out_others);
+    if (status == CloudStatus::Success) {
+        for (std::size_t i = 0; i < names.size(); ++i) {
+            const auto inside = std::format("{}/{}", directory, names[i]);
+            for (auto& object : (*out_objects)[i]) {
+                // As in List.
+                object.name = keys.DecryptName(inside, object.name).value_or(object.name);
+            }
+        }
+    }
+    return status;
+}
+
+CloudStatus EncryptedProvider::MeasureUsage(std::uint64_t* out_size) {
+    return provider.MeasureUsage(out_size);
+}
+
 CloudStatus EncryptedProvider::Get(std::string_view name, std::uint64_t max_size,
                                    std::string* out_data) {
     const auto hidden = HideName(name);

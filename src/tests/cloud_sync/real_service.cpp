@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -12,6 +13,8 @@
 #include <optional>
 #include <random>
 #include <string>
+#include <string_view>
+#include <thread>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -58,9 +61,124 @@ std::map<std::string, std::string> ReadAll(const std::filesystem::path& director
     return files;
 }
 
+/// Only removes what it has just stored.
+void CheckRemoval(CloudProvider& cloud) {
+    std::uint64_t before{};
+    REQUIRE(cloud.MeasureUsage(&before) == CloudStatus::Success);
+    const std::string old_data(1000, 'a');
+    REQUIRE(cloud.Put("blobs/essai-1", old_data) == CloudStatus::Success);
+    REQUIRE(cloud.Put("blobs/essai-2", old_data) == CloudStatus::Success);
+    std::vector<CloudObject> objects;
+    REQUIRE(cloud.ListObjects("blobs", &objects) == CloudStatus::Success);
+    REQUIRE(objects.size() == 2);
+    std::ranges::sort(objects, {}, &CloudObject::name);
+    REQUIRE(objects[0].name == "essai-1");
+    REQUIRE(objects[0].size >= 1000);
+    std::uint64_t full{};
+    REQUIRE(cloud.MeasureUsage(&full) == CloudStatus::Success);
+    REQUIRE(full == before + objects[0].size + objects[1].size);
+
+    std::string data;
+    REQUIRE(cloud.Remove(objects[1]) == CloudStatus::Success);
+    REQUIRE(cloud.Remove(objects[1]) == CloudStatus::Success);
+    REQUIRE(cloud.Get("blobs/essai-2", 1000, &data) == CloudStatus::NotFound);
+    // Stored again after the listing: it must outlive the removal of the older copy.
+    REQUIRE(cloud.Renew("blobs/essai-1", old_data) == CloudStatus::Success);
+    REQUIRE(cloud.Remove(objects[0]) == CloudStatus::Success);
+    REQUIRE(cloud.Get("blobs/essai-1", 1000, &data) == CloudStatus::Success);
+    REQUIRE(data == old_data);
+    REQUIRE(cloud.ListObjects("blobs", &objects) == CloudStatus::Success);
+    REQUIRE(objects.size() == 1);
+    REQUIRE(cloud.Remove(objects[0]) == CloudStatus::Success);
+    REQUIRE(cloud.MeasureUsage(&full) == CloudStatus::Success);
+    REQUIRE(full == before);
+}
+
+std::size_t CountBlobs(CloudProvider& cloud) {
+    std::vector<CloudObject> objects;
+    REQUIRE(cloud.ListObjects("blobs", &objects) == CloudStatus::Success);
+    return objects.size();
+}
+
+/// The whole cleanup, on a folder made for this trial. Only the clock is fake: the files are kept
+/// for ten minutes otherwise.
+void CheckCleaning(CloudProvider& cloud, const std::string& folder) {
+    constexpr std::string_view Key = "account-0-0100000000001234";
+    constexpr Limits Chosen{.keep = 3, .quota_enabled = true};
+    const auto blobs_before = CountBlobs(cloud);
+    std::uint64_t size_before{};
+    REQUIRE(cloud.MeasureUsage(&size_before) == CloudStatus::Success);
+    std::atomic<int> minutes{100};
+    const auto options = [&](const TemporarySave& save, const char* device) {
+        SyncOptions result;
+        result.root = save.root / "sync";
+        result.work_root = save.root / "work";
+        result.device = device;
+        result.cloud_folder = folder;
+        result.first_retry = 1s;
+        result.last_retry = 5s;
+        result.clean_delay = 2s;
+        result.resume_clean_delay = 200ms;
+        result.safety_clock = [&minutes] { return std::chrono::minutes{minutes.load()}; };
+        return result;
+    };
+    const auto eventually = [](const auto& condition) {
+        const auto end = std::chrono::steady_clock::now() + 90s;
+        while (std::chrono::steady_clock::now() < end) {
+            if (condition()) {
+                return true;
+            }
+            std::this_thread::sleep_for(500ms);
+        }
+        return false;
+    };
+    TemporarySave first;
+    {
+        SyncManager one{options(first, "pc3"), cloud, cloud};
+        REQUIRE(one.SetLimits(Chosen) == Status::Success);
+        for (int i = 0; i < 6; ++i) {
+            first.Write("main.bin", std::format("{} hours", i) + std::string(100'000, 'x'));
+            REQUIRE(one.RecordSave(Key, first.Save()) == Status::Success);
+            REQUIRE(one.WaitForUploads(60s));
+        }
+        REQUIRE(eventually([&] {
+            minutes += 11;
+            return CountBlobs(cloud) == blobs_before + 3;
+        }));
+        REQUIRE(one.GetState().cleaning == CleaningState::Normal);
+        const bool applied = one.GetState().limits.limits == Chosen;
+        REQUIRE(applied);
+        // Six versions of 100 kB were sent, three are left.
+        std::uint64_t size{};
+        REQUIRE(cloud.MeasureUsage(&size) == CloudStatus::Success);
+        REQUIRE(size > size_before + 300'000);
+        REQUIRE(size < size_before + 400'000);
+        REQUIRE(eventually([&] { return one.GetState().usage == size; }));
+    }
+    // Another computer gets the settings and the versions that are left, whole.
+    TemporarySave second;
+    SyncManager two{options(second, "pc4"), cloud, cloud};
+    REQUIRE(eventually([&] { return two.GetState().limits.known; }));
+    REQUIRE(two.GetState().limits.limits.keep == 3);
+    std::vector<VersionInfo> history;
+    REQUIRE(two.GetHistory(Key, &history, nullptr, second.Save()) == CloudStatus::Success);
+    REQUIRE(history.size() == 3);
+    const auto plan = two.PrepareLaunch(Key, second.Save());
+    REQUIRE_FALSE(plan.damaged);
+    REQUIRE(plan.action == LaunchAction::OfferRestore);
+    REQUIRE(two.Update(Key, second.Save(), plan.versions.at(0)).local == Status::Success);
+    const bool latest = ReadAll(second.Save()) == ReadAll(first.Save());
+    REQUIRE(latest);
+    REQUIRE(two.Choose(Key, second.Save(), history.back().id, {history.front().id}).local ==
+            Status::Success);
+    const bool oldest = ReadAll(second.Save()).at("main.bin").starts_with("3 hours");
+    REQUIRE(oldest);
+    REQUIRE(two.WaitForUploads(60s));
+}
+
 } // Anonymous namespace
 
-/// Never runs by itself: needs a key limited to a bucket made for tests. Nothing is deleted there.
+/// Never runs by itself: needs a key limited to a bucket made for tests.
 TEST_CASE("CloudSync: a real Backblaze bucket gives back identical files", "[.][cloud_sync_real]") {
     const auto id = ReadEnvironment("EDEN_ESSAI_B2_KEY_ID");
     const auto secret = ReadEnvironment("EDEN_ESSAI_B2_APPLICATION_KEY");
@@ -103,6 +221,7 @@ TEST_CASE("CloudSync: a real Backblaze bucket gives back identical files", "[.][
         hidden = std::make_unique<EncryptedProvider>(raw, *keys);
     }
     CloudProvider& cloud = encrypted ? *hidden : raw;
+    CheckRemoval(cloud);
 
     const auto options = [&](const TemporarySave& save, std::string device) {
         return SyncOptions{.root = save.root / "sync",
@@ -173,6 +292,7 @@ TEST_CASE("CloudSync: a real Backblaze bucket gives back identical files", "[.][
     const bool older = ReadAll(second.Save()) == expected;
     REQUIRE(older);
     REQUIRE(two.WaitForUploads(60s));
+    CheckCleaning(cloud, info.id);
 }
 
 /// Never runs by itself either: needs the data of a trial Eden, connected to an account made for

@@ -30,6 +30,7 @@ using namespace std::chrono_literals;
 using CloudSync::Test::FakeCloud;
 using CloudSync::Test::SaveKey;
 using CloudSync::Test::TemporarySave;
+using CloudSync::Test::WrappedCloud;
 
 namespace fs = std::filesystem;
 
@@ -620,12 +621,9 @@ TEST_CASE("CloudSync: an error is over once the save is read at launch", "[cloud
 namespace {
 
 /// Answers when told to.
-class SlowCloud final : public CloudProvider {
+class SlowCloud final : public WrappedCloud {
 public:
-    explicit SlowCloud(FakeCloud& cloud_) : cloud{cloud_} {}
-    CloudStatus Put(std::string_view name, std::string_view data) override {
-        return cloud.Put(name, data);
-    }
+    using WrappedCloud::WrappedCloud;
     CloudStatus Get(std::string_view name, std::uint64_t size, std::string* out) override {
         Wait();
         return cloud.Get(name, size, out);
@@ -633,6 +631,10 @@ public:
     CloudStatus List(std::string_view directory, std::vector<std::string>* out) override {
         Wait();
         return cloud.List(directory, out);
+    }
+    CloudStatus ListObjects(std::string_view directory, std::vector<CloudObject>* out) override {
+        Wait();
+        return cloud.ListObjects(directory, out);
     }
 
     std::atomic<bool> held{};
@@ -645,7 +647,6 @@ private:
             std::this_thread::sleep_for(1ms);
         }
     }
-    FakeCloud& cloud;
 };
 
 } // Anonymous namespace
@@ -815,6 +816,7 @@ TEST_CASE("CloudSync: a long history stays quick to show", "[cloud_sync]") {
         REQUIRE(store.ListPending(SaveKey).size() == Count);
     }
     SyncManager manager{options, cloud, cloud};
+    REQUIRE(manager.SetLimits({.keep = Limits::MaxKeep}) == Status::Success);
     std::vector<VersionInfo> versions;
     const auto start = std::chrono::steady_clock::now();
     static_cast<void>(manager.GetHistory(SaveKey, &versions));
@@ -1328,7 +1330,9 @@ TEST_CASE("CloudSync: a save made of files already here is kept after an update"
 TEST_CASE("CloudSync: what the cloud loses during an upload is sent again",
           "[cloud_sync][cloud_perte]") {
     /// Waits before it accepts some objects.
-    struct SlowCloud final : CloudProvider {
+    FakeCloud inner;
+    struct SlowCloud final : WrappedCloud {
+        using WrappedCloud::WrappedCloud;
         CloudStatus Put(std::string_view name, std::string_view data) override {
             if (name.starts_with(slow)) {
                 waiting = true;
@@ -1338,22 +1342,15 @@ TEST_CASE("CloudSync: what the cloud loses during an upload is sent again",
             }
             return cloud.Put(name, data);
         }
-        CloudStatus Get(std::string_view name, std::uint64_t max_size, std::string* data) override {
-            return cloud.Get(name, max_size, data);
-        }
-        CloudStatus List(std::string_view directory, std::vector<std::string>* names) override {
-            return cloud.List(directory, names);
-        }
-        FakeCloud cloud;
         std::string slow;
         std::atomic<bool> held{};
         std::atomic<bool> waiting{};
-    } cloud;
+    } cloud{inner};
     cloud.slow = GENERATE("blobs/", "saves/");
     TemporarySave save;
     save.Write("a.bin", "10 hours");
     save.Write("b.bin", "settings");
-    SyncManager manager{Options(save), cloud, cloud.cloud};
+    SyncManager manager{Options(save), cloud, inner};
     REQUIRE(manager.RecordSave(SaveKey, save.Save()) == Status::Success);
     REQUIRE(manager.WaitForUploads(Timeout));
     cloud.waiting = false;
@@ -1362,8 +1359,8 @@ TEST_CASE("CloudSync: what the cloud loses during an upload is sent again",
     const auto recorded = manager.RecordSave(SaveKey, save.Save());
     const bool waited = Eventually([&] { return cloud.waiting.load(); });
     {
-        std::scoped_lock lock{cloud.cloud.mutex};
-        cloud.cloud.objects.clear();
+        std::scoped_lock lock{inner.mutex};
+        inner.objects.clear();
     }
     const auto action = manager.PrepareLaunch(SaveKey, save.Save()).action;
     cloud.held = false;
@@ -1374,8 +1371,8 @@ TEST_CASE("CloudSync: what the cloud loses during an upload is sent again",
     REQUIRE(manager.GetState().local == Status::Success);
     for (const auto* data : {"10 hours", "20 hours", "settings"}) {
         const auto name = std::format("blobs/{}", *HashBytes(data));
-        std::scoped_lock lock{cloud.cloud.mutex};
-        REQUIRE(cloud.cloud.objects.contains(name));
+        std::scoped_lock lock{inner.mutex};
+        REQUIRE(inner.objects.contains(name));
     }
 }
 
@@ -1934,7 +1931,9 @@ TEST_CASE("CloudSync: any use of several computers", "[cloud_sync][cloud_perte]"
 TEST_CASE("CloudSync: a brief failure after a long game is retried at once",
           "[cloud_sync][cloud_perte]") {
     /// The game saves again during each upload. In the end, one call fails.
-    struct BusyCloud final : CloudProvider {
+    FakeCloud inner;
+    struct BusyCloud final : WrappedCloud {
+        using WrappedCloud::WrappedCloud;
         CloudStatus Put(std::string_view name, std::string_view data) override {
             if (name.starts_with("saves/") && left > 0) {
                 play(--left);
@@ -1946,17 +1945,10 @@ TEST_CASE("CloudSync: a brief failure after a long game is retried at once",
             }
             return cloud.Put(name, data);
         }
-        CloudStatus Get(std::string_view name, std::uint64_t max_size, std::string* data) override {
-            return cloud.Get(name, max_size, data);
-        }
-        CloudStatus List(std::string_view directory, std::vector<std::string>* names) override {
-            return cloud.List(directory, names);
-        }
-        FakeCloud cloud;
         std::function<void(int)> play;
         std::atomic<int> left{10};
         std::atomic<bool> fail{};
-    } cloud;
+    } cloud{inner};
     TemporarySave save;
     auto options = Options(save);
     options.last_retry = 1h;
@@ -1971,5 +1963,5 @@ TEST_CASE("CloudSync: a brief failure after a long game is retried at once",
     const auto failed = std::chrono::steady_clock::now();
     REQUIRE(manager.WaitForUploads(Timeout));
     REQUIRE(std::chrono::steady_clock::now() - failed < 2s);
-    REQUIRE(CloudHistory(cloud.cloud, "a.bin").size() == 11);
+    REQUIRE(CloudHistory(inner, "a.bin").size() == 11);
 }

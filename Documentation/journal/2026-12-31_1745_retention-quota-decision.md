@@ -1,0 +1,22 @@
+# Rétention et quota : demande du propriétaire et conception
+
+- **Contexte** : toutes les versions étaient gardées sans limite. Demande reformulée puis validée par le propriétaire (« go »).
+- **But** : limiter le nombre de versions, montrer la place prise, prévenir et bloquer selon un quota.
+- **Demande validée**
+  - Menu « Synchronisation des sauvegardes », sans points à la fin.
+  - 10 dernières sauvegardes par jeu, nombre modifiable. Suppression sur le PC et dans le cloud, sauf la version actuelle et les versions en conflit. Ni sauvegarde quotidienne en plus, ni confirmation.
+  - Place utilisée en Mo, puis Go à partir de 1 Go, puis To à partir de 1 To.
+  - Quota désactivé par défaut, 10 Go proposés. Rappel à 80 % et blocage de l'envoi activés avec le quota, chacun désactivable.
+  - Question posée une fois après la connexion, ou au prochain lancement si le PC est déjà connecté.
+  - Au lancement d'Eden, message avec le pourcentage réel et la taille. Après la partie si un jeu est lancé directement.
+  - Barre du bas : taille entre parenthèses, jaune au seuil de rappel, rouge au-delà du quota.
+  - Réglages communs à tous les PC du même dossier.
+- **Risques signalés au propriétaire** : 10 versions couvrent parfois moins de 15 minutes de jeu ; première suppression sans confirmation ni retour ; une version non envoyée peut être supprimée au-delà de la limite.
+- **Conception retenue** : voir « Rétention » et « Quota » dans `conception-cloud-sync.md`. Points principaux : archives d'historique avant toute suppression, deux relevés séparés d'au moins 10 minutes, suppression par exemplaire.
+- **Pistes écartées**
+  - Supprimer aussi les descriptions : l'ascendance serait perdue, d'où de faux conflits.
+  - Garder une description par fichier : un nouveau PC aurait des milliers de fichiers à lire, au-delà des appels gratuits quotidiens de Backblaze.
+  - Se fier à la date des fichiers du cloud : dépend des horloges.
+- **Fichiers touchés** : conception, règles internes.
+- **Doutes** : comportement réel de Backblaze et de OneDrive à la suppression, à essayer avec l'accès de test.
+- **Suite** : développement avec tests de perte à plusieurs PC.

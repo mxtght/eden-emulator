@@ -100,6 +100,9 @@ public:
     std::size_t page_size{1000};
     std::string capabilities{R"("listFiles","readFiles","writeFiles","listBuckets")"};
     std::string restricted_to;
+    /// Number and size of every copy, oldest first.
+    std::map<std::string, std::vector<std::pair<int, std::size_t>>, std::less<>> copies;
+    int last_copy{};
 
 protected:
     HttpResponse Answer(const HttpRequest& request) override {
@@ -127,7 +130,9 @@ protected:
             if (sha1 != *Sha1Hex(request.body)) {
                 return {.status = 400};
             }
-            files[PercentDecode(HeaderOf(request, "X-Bz-File-Name"))] = request.body;
+            const auto name = PercentDecode(HeaderOf(request, "X-Bz-File-Name"));
+            files[name] = request.body;
+            copies[name].emplace_back(++last_copy, request.body.size());
             return {.status = 200, .body = std::format(R"({{"contentSha1":"{}"}})", sha1)};
         }
         if (authorization != expected) {
@@ -163,6 +168,14 @@ protected:
             return it == files.end() ? HttpResponse{.status = 404}
                                      : HttpResponse{.status = 200, .body = it->second};
         }
+        constexpr std::string_view Copies =
+            "https://api1.backblazeb2.com/b2api/v4/b2_list_file_versions?";
+        if (url.starts_with(Copies)) {
+            return ListCopies(url.substr(Copies.size()));
+        }
+        if (url == "https://api1.backblazeb2.com/b2api/v4/b2_delete_file_version") {
+            return RemoveCopy(request.body);
+        }
         constexpr std::string_view List =
             "https://api1.backblazeb2.com/b2api/v4/b2_list_file_names?";
         if (url.starts_with(List)) {
@@ -196,6 +209,68 @@ protected:
                     .body = std::format(R"({{"files":[{}],"nextFileName":{}}})", list, next)};
         }
         return {.status = 400};
+    }
+
+private:
+    HttpResponse RemoveCopy(std::string_view body) {
+        if (!capabilities.contains("deleteFiles")) {
+            return {.status = 401, .body = R"({"code":"unauthorized"})"};
+        }
+        const JsonDocument asked{body};
+        const auto name = asked.Root()["fileName"].String().value_or("");
+        const auto id = asked.Root()["fileId"].String().value_or("");
+        auto& stored = copies[name];
+        if (std::erase_if(stored, [&id](const auto& copy) { return CopyId(copy.first) == id; }) ==
+            0) {
+            return {.status = 400, .body = R"({"code":"file_not_present"})"};
+        }
+        if (stored.empty()) {
+            files.erase(name);
+        }
+        return {.status = 200, .body = "{}"};
+    }
+
+    HttpResponse ListCopies(std::string_view query) {
+        if (query.ends_with('=') || query.contains("=&")) {
+            return {.status = 400};
+        }
+        const auto prefix = Field(query, "prefix");
+        const auto start_name = Field(query, "startFileName");
+        const auto start_id = Field(query, "startFileId");
+        const bool nested = Field(query, "delimiter").empty();
+        std::string list;
+        std::size_t count = 0;
+        bool started = start_name.empty();
+        for (const auto& [name, stored] : copies) {
+            if (!name.starts_with(prefix) ||
+                (!nested && name.find('/', prefix.size()) != std::string::npos)) {
+                continue;
+            }
+            // The most recent one comes first.
+            for (auto it = stored.rbegin(); it != stored.rend(); ++it) {
+                const auto id = CopyId(it->first);
+                started = started || (name == start_name && id == start_id);
+                if (!started) {
+                    continue;
+                }
+                if (count++ == page_size) {
+                    return {.status = 200,
+                            .body = std::format(
+                                R"({{"files":[{}],"nextFileName":{},"nextFileId":"{}"}})", list,
+                                JsonString(name), id)};
+                }
+                list += std::format(
+                    R"({}{{"fileName":{},"fileId":"{}","action":"upload","contentLength":{}}})",
+                    list.empty() ? "" : ",", JsonString(name), id, it->second);
+            }
+        }
+        return {.status = 200,
+                .body =
+                    std::format(R"({{"files":[{}],"nextFileName":null,"nextFileId":null}})", list)};
+    }
+
+    static std::string CopyId(int number) {
+        return std::format("f{:04}", number);
     }
 };
 
@@ -261,8 +336,25 @@ protected:
             action = end == std::string::npos ? "" : address.substr(end + 2);
         }
         const auto base = id == "root" ? std::string{} : id.substr(3);
+        if (request.method == "DELETE") {
+            if (!files.contains(base)) {
+                return {.status = 404};
+            }
+            if (HeaderOf(request, "If-Match") != Tag(base)) {
+                return {.status = 412};
+            }
+            files.erase(base);
+            return {.status = 204};
+        }
         if (!IsFolder(base)) {
             return {.status = 404};
+        }
+        if (parameters == "$select=size") {
+            std::size_t size = 0;
+            for (const auto& [name, data] : files) {
+                size += name.starts_with(base) ? data.size() : 0;
+            }
+            return Stored(200, size);
         }
         const auto full = path.empty() ? base : base.empty() ? path : base + '/' + path;
 
@@ -295,11 +387,14 @@ protected:
             if (!IsFolder(parent)) {
                 return {.status = 409, .body = R"({"error":{"code":"conflict"}})"};
             }
-            if (files.contains(full)) {
+            const bool replace = parameters.contains("=replace") ||
+                                 (action != "content" && request.body.contains("replace"));
+            if (files.contains(full) && !replace) {
                 return Exists();
             }
             if (action == "content") {
                 files[full] = request.body;
+                ++tags[full];
                 return Stored(201, request.body.size());
             }
             parts.clear();
@@ -336,6 +431,7 @@ private:
                                                            : HttpResponse{.status = 400};
         }
         files[path] = parts;
+        ++tags[path];
         return Stored(201, parts.size());
     }
 
@@ -366,14 +462,23 @@ private:
                                        "?$skiptoken=" + it->first);
                 break;
             }
-            list += std::format(
-                R"({}{{"id":{},"name":{}{}}})", list.empty() ? "" : ",",
-                JsonString("id-" + (directory.empty() ? "" : directory + '/') + it->first),
-                JsonString(it->first), it->second ? R"(,"folder":{})" : "");
+            const auto path = (directory.empty() ? "" : directory + '/') + it->first;
+            const auto file = files.find(path);
+            list +=
+                std::format(R"({}{{"id":{},"name":{},"size":{},"eTag":"{}"{}}})",
+                            list.empty() ? "" : ",", JsonString("id-" + path),
+                            JsonString(it->first), file == files.end() ? 0 : file->second.size(),
+                            Tag(path), it->second ? R"(,"folder":{})" : "");
         }
         return {.status = 200, .body = std::format(R"({{"value":[{}]{}}})", list, next)};
     }
 
+    std::string Tag(const std::string& path) {
+        return std::format("tag-{}", tags[path]);
+    }
+
+    /// How many times each file was stored.
+    std::map<std::string, int, std::less<>> tags;
     std::string parts;
 };
 

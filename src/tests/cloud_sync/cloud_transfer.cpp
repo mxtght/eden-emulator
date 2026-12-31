@@ -109,7 +109,8 @@ TEST_CASE("CloudSync: an interrupted upload resumes", "[cloud_sync][cloud_perte]
     for (int attempt = 0; status != CloudStatus::Success; ++attempt) {
         REQUIRE(attempt < 100);
         VersionStore store{save.StoreRoot(), "cloud"};
-        cloud.calls_before_failure = attempt % 5;
+        // The last version takes five: its save, a look at the cloud, two new files, itself.
+        cloud.calls_before_failure = attempt % 6;
         status = CloudTransfer{store, cloud}.UploadPending(SaveKey).cloud;
         RequireCompleteCloud(cloud);
     }

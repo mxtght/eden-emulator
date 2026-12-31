@@ -27,7 +27,7 @@ Une sauvegarde est une suite de **versions immuables**, comme des commits Git.
 - Une version contient la liste des fichiers (chemin, taille, SHA-256), son ou ses parents, l'appareil et un numéro d'ordre. Son identifiant est l'empreinte de ce contenu.
 - « Plus récent » veut dire « descend de », jamais « a une heure plus grande ». L'heure est seulement affichée.
 - Deux versions dont aucune ne descend de l'autre forment un **conflit**. Les deux sont gardées et l'utilisateur choisit. Son choix crée une version qui a les deux pour parents.
-- On ajoute, on n'écrase et on n'efface jamais. L'interface du service cloud n'a **pas de fonction de suppression**.
+- On n'écrase jamais. Seule la **rétention** supprime, voir plus bas : ni une sauvegarde locale vide, ni une corruption n'efface une version du cloud.
 - Une sauvegarde locale vide ou disparue ne crée pas de version : rien n'est propagé, et la restauration est proposée.
 
 ## Composants
@@ -40,7 +40,9 @@ Une sauvegarde est une suite de **versions immuables**, comme des commits Git.
 | `CompareProgress` (`version.h`) | Même comparaison, qui reconnaît aussi une sauvegarde enregistrée séparément par plusieurs PC. |
 | `Restorer` | Remplace un dossier de sauvegarde, avec reprise après coupure. |
 | `CloudTransfer` | Envoie et récupère les versions. La file d'attente est l'ensemble des versions sans reçu, donc elle survit à une panne. |
-| `CloudProvider` | Interface : `Put`, `Get`, `List`. Un service = une classe. |
+| `CloudCleaner` | Archive puis supprime les anciennes versions du cloud. Seul endroit qui supprime. |
+| `SharedLimits` | Réglages communs à tous les PC du dossier, gardés aussi en local. |
+| `CloudProvider` | Interface : envoyer, lire, lister, mesurer, retirer un exemplaire précis. Un service = une classe. |
 | `SyncManager` | Coordonne, et expose l'état à l'interface graphique. |
 
 Le code va dans `src/cloud_sync/`, bibliothèque séparée qui ne dépend d'aucune partie d'Eden. Les fichiers d'Eden ne reçoivent que de courts appels.
@@ -52,6 +54,8 @@ Le code va dans `src/cloud_sync/`, bibliothèque séparée qui ne dépend d'aucu
 | `eden-cloud-sync.txt` | Identifiant du dossier, format, clé chiffrée si le chiffrement est choisi |
 | `blobs/<empreinte>` | Contenu d'un fichier de sauvegarde |
 | `saves/<sauvegarde>/<empreinte>` | Une version |
+| `saves/<sauvegarde>/pack-<empreinte>` | Archive d'historique : description des versions supprimées, sans leurs fichiers |
+| `settings/<numéro>-<appareil>` | Réglages communs : rétention, quota, rappel, blocage. Le plus grand numéro fait foi |
 | `keys/<sauvegarde>` | Liste des sauvegardes. Nécessaire car les noms chiffrés de `saves/` ne se déchiffrent pas |
 | `profiles/<identifiant>` | Nom d'un profil, pour le relier au profil local d'un autre PC |
 
@@ -59,9 +63,34 @@ Une sauvegarde se nomme `<profil du cloud>-<jeu>`, ou `device-<jeu>` si elle est
 
 Sur le PC, `cloud_sync/store/directories/` retient quelle version de quelle sauvegarde chaque dossier contenait. Ce qui suit dans ce dossier en descend. Si le dossier contenait autre chose (autre profil, autre emplacement dans les réglages, dossier vide au lancement), sa progression est séparée : l'utilisateur choisit.
 
+### Rétention
+
+Décision du propriétaire du 31 décembre 2026 : 10 versions par sauvegarde, nombre modifiable, sans confirmation. Toujours gardées : les versions que rien ne remplace (version actuelle, versions en conflit) et, sur chaque PC, celle que contient le dossier de sauvegarde.
+
+**Pourquoi des archives.** Comparer deux PC demande toute l'ascendance. Supprimer la description d'une version ferait passer un vieux PC pour un conflit. Les descriptions, environ 500 octets chacune, sont donc regroupées dans des archives. Un nouveau PC lit une archive au lieu de milliers de fichiers.
+
+**Ordre d'une suppression dans le cloud**
+
+1. Relevé complet du dossier. Les versions au-delà de la limite sont inscrites dans une archive, relue pour contrôle. Une version archivée n'est plus jamais proposée : c'est définitif. Une archive ne vaut que pour une version qu'une autre connue remplace, et pour son dossier cloud. Les réglages communs sont relus juste avant.
+2. Au moins 10 minutes plus tard, nouveau relevé. Les fichiers qui ne servent plus qu'à des versions archivées, et dont l'exemplaire est le même qu'au premier relevé, sont supprimés.
+
+**Pourquoi c'est sûr à plusieurs.** Un PC qui envoie ne réutilise un fichier déjà présent que si une version non archivée s'en sert, d'après une liste de moins d'une minute. Une version que ce PC doit encore envoyer ne compte pas : elle est peut-être incomplète. Sinon il le renvoie (`Renew`), ce qui crée un nouvel exemplaire que la suppression ne vise pas. Si plus de 5 minutes séparent cette liste de la publication (réseau lent, mise en veille), l'envoi n'est pas confirmé : au moins 4 minutes plus tard, le PC contrôle que les fichiers sont là et renvoie ceux qui manquent. Une suppression ne démarre jamais plus de 2 minutes après le début de son relevé. Ces durées sont dans `safety_clock.h`. Les durées sont mesurées par chaque PC avec son chronomètre, jamais avec l'heure.
+
+**Suspension.** Aucune suppression si une version ou une archive est illisible, si une archive nomme une version que rien ne remplace, si une sauvegarde du cloud est inconnue ou n'a plus aucune version visible, si une version reçue par le cloud n'y est plus montrée, ou si les derniers réglages communs sont illisibles. Aucune pour une sauvegarde dont la dernière version a perdu un fichier : les plus anciennes sont alors tout ce qui reste. La fenêtre l'affiche, comme un service trop lent ou une version illisible sur le PC. Un fichier qu'aucune version connue n'explique n'est jamais supprimé, ni un fichier dont a besoin une version non archivée connue de ce PC, même s'il n'en a que la description, quoi que montre le cloud : personne ne pourra peut-être le renvoyer. Une sauvegarde annoncée sans version peut être un premier envoi en cours : nouvel essai, et message seulement après 10 minutes.
+
+**Sur le PC.** La même limite s'applique, y compris aux versions non envoyées. Leur description est envoyée dans une archive, pour que l'ascendance reste complète. Seul ce compte supprime sur le PC, jamais une archive venue du cloud. La version en cours de restauration est gardée.
+
+**Réglages communs.** Un PC n'envoie que ce que l'utilisateur a modifié, fusionné avec le dernier choix des autres ; les réglages du quota vont ensemble. Chaque envoi est noté avant de partir : si sa réponse se perd et que l'utilisateur change d'avis, ce PC reconnaît son propre envoi et le dernier choix gagne. Tant que l'envoi ne peut pas être noté sur le disque, il n'a pas lieu : sans trace, il reviendrait comme un nouveau choix après une relance. Les sauvegardes partent quand même, mais aucun nettoyage du cloud n'a lieu tant qu'un choix n'est pas envoyé. Jamais de retour à un numéro inférieur. Dans un dossier neuf, la limite précédente du PC s'applique jusqu'au premier choix.
+
+### Quota
+
+La place est la somme des tailles relevées dans le dossier Eden, tous PC et tous jeux confondus. Quota désactivé par défaut ; à l'activation : 10 Go, rappel à 80 %, blocage de l'envoi. Tant que l'envoi est bloqué, les versions restent en attente sur le PC. 1 Go = 1 000 Mo, comme chez les services.
+
 ### Interface
 
 `src/yuzu/cloud_sync/` : menu « Outils », état dans la barre du bas, fenêtres de connexion, de choix au lancement et d'historique. Traduction française à part (`translations/`), car `dist/languages` est généré par Eden.
+
+Réglages dans la fenêtre de synchronisation (`StorageSettings`, repris dans `QuotaDialog`). Après la connexion, ou une fois au lancement si le dossier n'a pas de réglages, Eden demande s'il faut un quota ; « Non » est enregistré, annuler repose la question au lancement suivant. Rappel et dépassement : un message par niveau et par session, à nouveau si les réglages changent, jamais pendant un jeu. Barre du bas : place utilisée, jaune au rappel, rouge au dépassement.
 
 À la première connexion, toutes les sauvegardes du PC sont enregistrées et envoyées, sans attendre que chaque jeu soit lancé.
 

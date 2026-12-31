@@ -82,7 +82,8 @@ LaunchDialog::LaunchDialog(QWidget* parent, CloudSync::Service& service, SyncMan
                     Text::Ask(this, windowTitle(),
                               tr("Set the local save as the current version in the cloud?\n\nIt "
                                  "will be used by the other synchronized computers. The most "
-                                 "recent save remains available in the history.\n\nOtherwise, a "
+                                 "recent save remains in the history, within the retention "
+                                 "limit.\n\nOtherwise, a "
                                  "new selection will be required once both saves have changed."),
                               QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel);
                 if (answer == QMessageBox::Cancel) {
@@ -109,7 +110,9 @@ LaunchDialog::LaunchDialog(QWidget* parent, CloudSync::Service& service, SyncMan
     }
     default:
         add_text(tr("%1: several conflicting saves were found.").arg(name));
-        add_text(tr("Select the save to use. The other saves remain available in the history."));
+        add_text(
+            tr("Select the save to use. The other saves become old versions, which are deleted "
+               "beyond the retention limit."));
         if (plan.local && !std::ranges::contains(plan.versions, *plan.local)) {
             add_text(tr("Local save: %1").arg(describe(*plan.local)));
         }

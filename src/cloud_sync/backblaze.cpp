@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <array>
 #include <format>
+#include <map>
+#include <set>
 #include <utility>
 
 #include "cloud_sync/backblaze.h"
@@ -288,6 +290,98 @@ CloudStatus BackblazeClient::List(std::string_view directory, std::vector<Entry>
     }
 }
 
+CloudStatus BackblazeClient::ListCopies(std::string_view directory, bool nested, bool with_hidden,
+                                        std::vector<CloudObject>* out_objects) {
+    const auto location = ParseDirectory(directory);
+    if (!location) {
+        return CloudStatus::Rejected;
+    }
+    out_objects->clear();
+    std::string start_name;
+    std::string start_id;
+    // The copies of a name come most recent first. Those behind a mark that hides it cannot be
+    // read, but still take space.
+    std::string hidden;
+    while (true) {
+        std::vector<std::pair<std::string_view, std::string_view>> fields{
+            {"bucketId", location->bucket_id}, {"maxFileCount", "1000"}};
+        if (!nested) {
+            fields.emplace_back("delimiter", "/");
+        }
+        // The service refuses empty values.
+        if (!location->path.empty()) {
+            fields.emplace_back("prefix", location->path);
+        }
+        if (!start_name.empty()) {
+            fields.emplace_back("startFileName", start_name);
+        }
+        if (!start_id.empty()) {
+            fields.emplace_back("startFileId", start_id);
+        }
+        HttpResponse response;
+        const auto status =
+            Call({.method = "GET", .url = "/b2api/v4/b2_list_file_versions?" + FormEncode(fields)},
+                 false, &response);
+        if (status != CloudStatus::Success) {
+            return status == CloudStatus::NotFound ? CloudStatus::Rejected : status;
+        }
+        const JsonDocument json{response.body};
+        const auto files = json.Root()["files"];
+        if (response.too_large || !files.IsArray()) {
+            return CloudStatus::Unavailable;
+        }
+        for (const auto& file : files.Items()) {
+            const auto name = file["fileName"].String();
+            const auto action = file["action"].String();
+            if (!name || !action || !name->starts_with(location->path)) {
+                return CloudStatus::Unavailable;
+            }
+            if (*action == "hide") {
+                hidden = *name;
+            }
+            if (*action != "upload" || (!with_hidden && *name == hidden)) {
+                continue;
+            }
+            const auto id = file["fileId"].String();
+            const auto size = file["contentLength"].Unsigned();
+            if (!id || !size) {
+                return CloudStatus::Unavailable;
+            }
+            out_objects->push_back({.name = name->substr(location->path.size()),
+                                    .copy = std::format("{}\n{}", *id, *name),
+                                    .size = *size});
+        }
+        const auto next_name = json.Root()["nextFileName"].String();
+        if (!next_name) {
+            return CloudStatus::Success;
+        }
+        auto next_id = json.Root()["nextFileId"].String().value_or("");
+        if (*next_name < start_name || (*next_name == start_name && next_id == start_id)) {
+            // Would never end.
+            return CloudStatus::Unavailable;
+        }
+        start_name = *next_name;
+        start_id = std::move(next_id);
+    }
+}
+
+CloudStatus BackblazeClient::Remove(std::string_view copy) {
+    const auto separator = copy.find('\n');
+    if (separator == 0 || separator == std::string_view::npos) {
+        return CloudStatus::Rejected;
+    }
+    HttpResponse response;
+    const auto status = Call({.method = "POST",
+                              .url = "/b2api/v4/b2_delete_file_version",
+                              .headers = {},
+                              .body = std::format("{{\"fileId\":{},\"fileName\":{}}}",
+                                                  JsonString(copy.substr(0, separator)),
+                                                  JsonString(copy.substr(separator + 1)))},
+                             false, &response);
+    const JsonDocument json{response.body};
+    return json.Root()["code"].String() == "file_not_present" ? CloudStatus::Success : status;
+}
+
 CloudStatus BackblazeClient::ListBuckets(std::vector<CloudDirectory>* out) {
     if (token.empty()) {
         if (const auto status = Authorize(); status != CloudStatus::Success) {
@@ -363,6 +457,72 @@ CloudStatus BackblazeProvider::List(std::string_view directory,
         }
     }
     return CloudStatus::Success;
+}
+
+CloudStatus BackblazeProvider::Renew(std::string_view name, std::string_view data) {
+    // Every upload makes another copy.
+    return Put(name, data);
+}
+
+CloudStatus BackblazeProvider::ListObjects(std::string_view directory,
+                                           std::vector<CloudObject>* out_objects) {
+    std::scoped_lock lock{mutex};
+    return client.ListCopies(std::format("{}{}/", root, directory), false, false, out_objects);
+}
+
+CloudStatus BackblazeProvider::ListInside(std::string_view directory,
+                                          const std::vector<std::string>& names,
+                                          std::vector<std::vector<CloudObject>>* out_objects,
+                                          std::size_t* out_others) {
+    std::vector<CloudObject> all;
+    {
+        std::scoped_lock lock{mutex};
+        if (const auto status =
+                client.ListCopies(std::format("{}{}/", root, directory), true, false, &all);
+            status != CloudStatus::Success) {
+            return status;
+        }
+    }
+    std::map<std::string_view, std::size_t> positions;
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        positions.emplace(names[i], i);
+    }
+    out_objects->assign(names.size(), {});
+    std::set<std::string> others;
+    for (auto& object : all) {
+        const auto separator = object.name.find('/');
+        if (separator == std::string::npos) {
+            continue;
+        }
+        const auto it = positions.find(std::string_view{object.name}.substr(0, separator));
+        if (it == positions.end()) {
+            others.insert(object.name.substr(0, separator));
+        } else if (object.name.find('/', separator + 1) == std::string::npos) {
+            auto& objects = (*out_objects)[it->second];
+            object.name.erase(0, separator + 1);
+            objects.push_back(std::move(object));
+        }
+    }
+    *out_others = others.size();
+    return CloudStatus::Success;
+}
+
+CloudStatus BackblazeProvider::Remove(const CloudObject& object) {
+    std::scoped_lock lock{mutex};
+    return client.Remove(object.copy);
+}
+
+CloudStatus BackblazeProvider::MeasureUsage(std::uint64_t* out_size) {
+    std::scoped_lock lock{mutex};
+    std::vector<CloudObject> objects;
+    const auto status = client.ListCopies(root, true, true, &objects);
+    if (status == CloudStatus::Success) {
+        *out_size = 0;
+        for (const auto& object : objects) {
+            *out_size += object.size;
+        }
+    }
+    return status;
 }
 
 BackblazeBrowser::BackblazeBrowser(HttpTransport& transport, BackblazeKey key)

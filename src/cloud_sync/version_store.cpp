@@ -35,6 +35,10 @@ VersionStore::VersionStore(fs::path root_, std::string cloud_folder_,
                            std::shared_ptr<ReceiptGuard> guard_)
     : root{LongPath(root_)}, cloud_folder{std::move(cloud_folder_)}, guard{std::move(guard_)} {}
 
+fs::path VersionStore::PacksPath(std::string_view save_key) const {
+    return SavePath(save_key) / "packs" / cloud_folder;
+}
+
 fs::path VersionStore::SentPath(std::string_view save_key) const {
     return SavePath(save_key) / "sent" / cloud_folder;
 }
@@ -150,14 +154,23 @@ std::optional<Version> VersionStore::LoadVersion(std::string_view save_key, cons
     if (!IsSaveKey(save_key) || !IsHash(id)) {
         return std::nullopt;
     }
-    for (const auto* directory : {"versions", "history"}) {
+    const auto packed = [&]() -> std::optional<Version> {
+        const auto* text = FindDescription(save_key, id);
+        return text ? ParseVersion(*text) : std::nullopt;
+    };
+    if (auto version = packed()) {
+        return version;
+    }
+    for (const auto* directory : {"versions", "pruned", "history"}) {
         const auto text = ReadSmallFile(SavePath(save_key) / directory / id, MaxVersionSize);
         if (text && HashBytes(*text) == id) {
             auto version = ParseVersion(*text);
             return version && version->save_key == save_key ? version : std::nullopt;
         }
     }
-    return std::nullopt;
+    // Another instance may have packed it meanwhile.
+    LoadPacks(save_key);
+    return packed();
 }
 
 Status VersionStore::VerifyVersion(std::string_view save_key, const Hash& id) const {
@@ -258,14 +271,15 @@ bool VersionStore::HasReceipt(std::string_view save_key, const Hash& id) const {
 
 std::size_t VersionStore::CountPending(std::string_view save_key) const {
     const auto versions = ListVersions(save_key);
-    return static_cast<std::size_t>(
-        std::ranges::count_if(versions, [&](const Hash& id) { return !HasReceipt(save_key, id); }));
+    return static_cast<std::size_t>(std::ranges::count_if(versions, [&](const Hash& id) {
+        return !HasReceipt(save_key, id) && !IsArchived(save_key, id);
+    }));
 }
 
 std::vector<Hash> VersionStore::ListPending(std::string_view save_key) const {
     ParentsOf waiting;
     for (const auto& id : ListVersions(save_key)) {
-        if (!HasReceipt(save_key, id)) {
+        if (!HasReceipt(save_key, id) && !IsArchived(save_key, id)) {
             const auto version = LoadVersion(save_key, id);
             waiting.emplace(id, version ? version->parents : std::vector<Hash>{});
         }
@@ -274,33 +288,15 @@ std::vector<Hash> VersionStore::ListPending(std::string_view save_key) const {
 }
 
 std::vector<Hash> VersionStore::ListVersions(std::string_view save_key) const {
-    std::vector<Hash> versions;
-    if (!IsSaveKey(save_key)) {
-        return versions;
-    }
-    if (const auto entries = ListDirectory(SavePath(save_key) / "versions")) {
-        for (const auto& entry : *entries) {
-            // Skips the temporary files a crash may leave behind.
-            if (auto name = PathToUtf8(entry.filename()); IsHash(name)) {
-                versions.push_back(std::move(name));
-            }
-        }
-    }
-    std::ranges::sort(versions);
-    return versions;
+    return ListHashes(save_key, "versions");
 }
 
 std::vector<Hash> VersionStore::ListHeads(std::string_view save_key) const {
-    std::vector<Hash> heads;
-    std::unordered_set<Hash> replaced;
-    for (const auto& id : ListVersions(save_key)) {
-        if (const auto version = LoadVersion(save_key, id)) {
-            heads.push_back(id);
-            replaced.insert(version->parents.begin(), version->parents.end());
-        }
-    }
-    std::erase_if(heads, [&replaced](const Hash& id) { return replaced.contains(id); });
-    return heads;
+    auto versions = ListVersions(save_key);
+    const auto load = [&](const Hash& id) { return LoadVersion(save_key, id); };
+    std::erase_if(versions, [&](const Hash& id) { return !load(id); });
+    // Also through the versions that were removed: what they replaced is still older.
+    return Ancestry{versions, load}.Heads();
 }
 
 fs::path VersionStore::HeadPath(const fs::path& directory) const {

@@ -19,7 +19,7 @@ struct BackblazeKey {
     std::string secret;
 };
 
-/// Client of the Backblaze B2 native API. It never asks to delete, hide or replace anything.
+/// Client of the Backblaze B2 native API. Uploading a name again keeps the older copies.
 ///
 /// Directory identifiers are "<bucket id>/<bucket name>/<path>/".
 class BackblazeClient {
@@ -39,6 +39,13 @@ public:
         bool is_directory{};
     };
     [[nodiscard]] CloudStatus List(std::string_view directory, std::vector<Entry>* out_entries);
+
+    /// Every copy of what a directory holds. With nested, also of what its directories hold. With
+    /// hidden, also those that can no longer be read but still take space.
+    [[nodiscard]] CloudStatus ListCopies(std::string_view directory, bool nested, bool with_hidden,
+                                         std::vector<CloudObject>* out_objects);
+    /// copy comes from ListCopies.
+    [[nodiscard]] CloudStatus Remove(std::string_view copy);
     /// Leaves out the public ones: anyone could read the saves.
     [[nodiscard]] CloudStatus ListBuckets(std::vector<CloudDirectory>* out);
 
@@ -75,6 +82,15 @@ public:
                                   std::string* out_data) override;
     [[nodiscard]] CloudStatus List(std::string_view directory,
                                    std::vector<std::string>* out_names) override;
+    [[nodiscard]] CloudStatus Renew(std::string_view name, std::string_view data) override;
+    [[nodiscard]] CloudStatus ListObjects(std::string_view directory,
+                                          std::vector<CloudObject>* out_objects) override;
+    [[nodiscard]] CloudStatus Remove(const CloudObject& object) override;
+    [[nodiscard]] CloudStatus MeasureUsage(std::uint64_t* out_size) override;
+    [[nodiscard]] CloudStatus ListInside(std::string_view directory,
+                                         const std::vector<std::string>& names,
+                                         std::vector<std::vector<CloudObject>>* out_objects,
+                                         std::size_t* out_others) override;
 
 private:
     std::mutex mutex;

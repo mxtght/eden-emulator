@@ -218,6 +218,8 @@ add_executable(yuzu
     cloud_sync/launch_dialog.cpp
     cloud_sync/launch_dialog.h
     cloud_sync/scrolling_page.h
+    cloud_sync/storage_settings.cpp
+    cloud_sync/storage_settings.h
     cloud_sync/task.h
     cloud_sync/text.cpp
     cloud_sync/text.h

@@ -5,7 +5,9 @@
 #include <utility>
 
 #include <QDialogButtonBox>
+#include <QGroupBox>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QListWidget>
 #include <QMessageBox>
@@ -18,6 +20,7 @@
 #include "yuzu/cloud_sync/cloud_sync_dialog.h"
 #include "yuzu/cloud_sync/controller.h"
 #include "yuzu/cloud_sync/scrolling_page.h"
+#include "yuzu/cloud_sync/storage_settings.h"
 #include "yuzu/cloud_sync/task.h"
 #include "yuzu/cloud_sync/text.h"
 
@@ -27,7 +30,9 @@ using namespace CloudSync;
 
 CloudSyncDialog::CloudSyncDialog(QWidget* parent, Controller& controller_)
     : QDialog(parent), controller{controller_}, state{new QLabel}, details{new QLabel},
-      connect_button{new QPushButton(tr("Connect..."))}, retry{new QPushButton(tr("Upload Now"))},
+      storage{new QGroupBox(tr("Storage"))}, settings{new StorageSettings{true}},
+      apply{new QPushButton(tr("Apply"))}, connect_button{new QPushButton(tr("Connect..."))},
+      retry{new QPushButton(tr("Upload Now"))},
       history{new QPushButton(tr("Saves and History..."))},
       disconnect_button{new QPushButton(tr("Disconnect..."))} {
     setWindowTitle(tr("Cloud Save Sync"));
@@ -39,6 +44,9 @@ CloudSyncDialog::CloudSyncDialog(QWidget* parent, Controller& controller_)
     state->setTextFormat(Qt::PlainText);
     details->setWordWrap(true);
     details->setTextFormat(Qt::PlainText);
+    auto* storage_layout = new QVBoxLayout(storage);
+    storage_layout->addWidget(settings);
+    storage_layout->addWidget(apply, 0, Qt::AlignRight);
     auto* actions = new QHBoxLayout;
     for (auto* button : {connect_button, retry, history, disconnect_button}) {
         button->setAutoDefault(false);
@@ -53,6 +61,7 @@ CloudSyncDialog::CloudSyncDialog(QWidget* parent, Controller& controller_)
     texts->addWidget(introduction);
     texts->addWidget(state);
     texts->addWidget(details);
+    texts->addWidget(storage);
     texts->addStretch();
     layout->addWidget(new ScrollingPage(texts, 460));
     layout->addLayout(actions);
@@ -64,6 +73,11 @@ CloudSyncDialog::CloudSyncDialog(QWidget* parent, Controller& controller_)
         controller.Connect();
         Refresh();
     });
+    connect(settings, &StorageSettings::Edited, this, [this] {
+        edited = settings->Read() != shown;
+        apply->setEnabled(edited || unreadable);
+    });
+    connect(apply, &QPushButton::clicked, this, &CloudSyncDialog::ApplySettings);
     connect(retry, &QPushButton::clicked, this, [this] { controller.SendEverything(); });
     connect(history, &QPushButton::clicked, this, [this] {
         HistoryDialog dialog{this, controller};
@@ -80,7 +94,44 @@ CloudSyncDialog::CloudSyncDialog(QWidget* parent, Controller& controller_)
             Refresh();
         }
     });
+    // See keyPressEvent.
+    for (auto* button : findChildren<QPushButton*>()) {
+        button->setAutoDefault(false);
+    }
     Text::WidenButtons(this);
+    Refresh();
+}
+
+void CloudSyncDialog::keyPressEvent(QKeyEvent* event) {
+    if (event->key() != Qt::Key_Return && event->key() != Qt::Key_Enter) {
+        QDialog::keyPressEvent(event);
+        return;
+    }
+    // With a default button, Enter could apply what the user gave up by going to another button, or
+    // close the window and lose what was typed.
+    auto* button = qobject_cast<QPushButton*>(focusWidget());
+    if (!button && settings->isAncestorOf(focusWidget())) {
+        button = apply;
+    }
+    if (button) {
+        button->click();
+    }
+    event->accept();
+}
+
+void CloudSyncDialog::ApplySettings() {
+    const auto manager = controller.GetService().GetManager();
+    if (!manager) {
+        return;
+    }
+    if (const auto status = manager->ChangeLimits(shown, settings->Read());
+        status != Status::Success) {
+        QMessageBox::warning(
+            this, windowTitle(),
+            tr("The settings could not be saved.\n%1").arg(Text::Describe(status)));
+        return;
+    }
+    edited = false;
     Refresh();
 }
 
@@ -94,6 +145,7 @@ void CloudSyncDialog::Refresh() {
     disconnect_button->setVisible(controller.IsEnabled());
     retry->setVisible(manager != nullptr);
     history->setVisible(manager != nullptr);
+    storage->setVisible(manager != nullptr);
     connect_button->setEnabled(!playing);
     disconnect_button->setEnabled(!playing);
     connect_button->setToolTip(playing ? tr("Unavailable while a game is running.") : QString{});
@@ -117,6 +169,39 @@ void CloudSyncDialog::Refresh() {
                          .arg(static_cast<double>(current.last_delay->count()) / 1000.0, 0, 'f', 1);
         }
         lines << tr("Pending versions: %1").arg(current.pending);
+        const auto& limits = current.limits.limits;
+        const auto used = current.usage ? Text::Size(*current.usage) : tr("not measured yet");
+        lines << tr("Cloud storage used: %1")
+                     .arg(current.usage && limits.quota_enabled
+                              ? tr("%1 of %2 (%3%)")
+                                    .arg(used, Text::Size(limits.quota),
+                                         QString::number(GetQuotaPercent(limits, *current.usage)))
+                              : used);
+        unreadable = current.limits.unreadable;
+        // The state above may be about something more urgent.
+        if (const auto problem = Controller::StorageProblem(current);
+            !problem.isEmpty() && problem != state->text()) {
+            lines << problem;
+        }
+        if (current.cleaning == CleaningState::Slow) {
+            lines << tr(
+                "The cloud service responds too slowly. Old versions could not be deleted.");
+        }
+        if (shown != limits) {
+            // Another computer changed them. What is being changed here stays.
+            const auto fields = edited ? Merge(shown, settings->Read(), limits) : limits;
+            shown = limits;
+            settings->Load(fields);
+            edited = settings->Read() != shown;
+        }
+        // Nothing can be read from the cloud yet: applying could undo what others chose.
+        settings->setEnabled(current.limits.known || unreadable);
+        apply->setEnabled(settings->isEnabled() && (edited || unreadable));
+    } else {
+        // The next connection may have other settings.
+        edited = false;
+        shown = {};
+        settings->Load(shown);
     }
     details->setText(lines.join(QLatin1Char('\n')));
 }
@@ -222,8 +307,7 @@ void HistoryDialog::LoadVersions() {
                                                                         : tr("This computer only");
         list->addTopLevelItem(new QTreeWidgetItem(
             {Text::Date(version.created), version.current ? tr("Current") : QString{},
-             Text::Computer(version.device, service.GetDevice()), place,
-             QLocale().formattedDataSize(static_cast<qint64>(version.size)),
+             Text::Computer(version.device, service.GetDevice()), place, Text::Size(version.size),
              Text::Describe(version.origin)}));
     }
     for (int column = 0; column < list->columnCount(); ++column) {
@@ -270,9 +354,14 @@ void HistoryDialog::Restore() {
     const auto directory = ::Service::FileSystem::GetSyncedSavePath(*QtCommon::vfs, *id);
     // Another program may have changed the save since: what is about to be replaced has to be
     // known, and offered for export.
+    std::shared_ptr<void> hold;
     const auto recorded = RunTask(
         this, tr("Loading local saves..."), {}, [] {},
-        [&] { return manager->RecordSave(key, directory); });
+        [&] {
+            // Recording the current save must not push the chosen one out.
+            hold = manager->Hold(key, chosen);
+            return manager->RecordSave(key, directory);
+        });
     if (recorded != Status::Success && recorded != Status::Unchanged &&
         recorded != Status::EmptySave) {
         QMessageBox::warning(this, windowTitle(),
@@ -291,7 +380,7 @@ void HistoryDialog::Restore() {
     QMessageBox question{
         QMessageBox::Question, windowTitle(),
         tr("Restore this version?\n%1\n\nIt will replace the current save on all synchronized "
-           "computers. The current save remains available in the history.")
+           "computers. The current save remains in the history, within the retention limit.")
             .arg(Text::Version(version, service.GetDevice())),
         QMessageBox::Yes | QMessageBox::No, this};
     question.setTextFormat(Qt::PlainText);

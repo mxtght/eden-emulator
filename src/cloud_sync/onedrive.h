@@ -64,14 +64,15 @@ private:
     std::chrono::steady_clock::time_point expires{};
 };
 
-/// Client of Microsoft Graph, which only knows how to list, read and add.
+/// Client of Microsoft Graph.
 class OneDriveClient {
 public:
     OneDriveClient(HttpTransport& transport, std::shared_ptr<OneDriveAccount> account);
 
-    /// path is relative to the directory root, whose identifier is given.
+    /// path is relative to the directory root, whose identifier is given. Without replace, a file
+    /// that is already there is left alone.
     [[nodiscard]] CloudStatus Upload(std::string_view root, std::string_view path,
-                                     std::string_view data);
+                                     std::string_view data, bool replace = false);
     [[nodiscard]] CloudStatus Download(std::string_view root, std::string_view path,
                                        std::uint64_t max_size, std::string* out_data);
 
@@ -79,9 +80,18 @@ public:
         std::string id;
         std::string name;
         bool is_directory{};
+        /// An empty directory.
+        bool is_empty{};
+        std::uint64_t size{};
+        /// Changes when the file is stored again.
+        std::string tag;
     };
     [[nodiscard]] CloudStatus List(std::string_view root, std::string_view path,
                                    std::vector<Entry>* out_entries);
+    /// Leaves the file alone when its tag is another one.
+    [[nodiscard]] CloudStatus Remove(std::string_view id, std::string_view tag);
+    /// Size of everything inside a directory.
+    [[nodiscard]] CloudStatus Measure(std::string_view root, std::uint64_t* out_size);
     [[nodiscard]] CloudStatus CreateDirectory(std::string_view root, std::string_view path,
                                               std::string_view name);
 
@@ -89,7 +99,7 @@ private:
     [[nodiscard]] CloudStatus Call(HttpRequest request, HttpResponse* out);
     [[nodiscard]] std::optional<HttpResponse> Send(const HttpRequest& request);
     [[nodiscard]] CloudStatus UploadInParts(std::string_view root, std::string_view path,
-                                            std::string_view data);
+                                            std::string_view data, bool replace);
     [[nodiscard]] CloudStatus EnsureDirectories(std::string_view root, std::string_view path);
     /// Tells a missing object from an Eden folder the user deleted.
     [[nodiscard]] CloudStatus ExplainMissing(std::string_view root);
@@ -111,6 +121,15 @@ public:
                                   std::string* out_data) override;
     [[nodiscard]] CloudStatus List(std::string_view directory,
                                    std::vector<std::string>* out_names) override;
+    [[nodiscard]] CloudStatus Renew(std::string_view name, std::string_view data) override;
+    [[nodiscard]] CloudStatus ListObjects(std::string_view directory,
+                                          std::vector<CloudObject>* out_objects) override;
+    [[nodiscard]] CloudStatus Remove(const CloudObject& object) override;
+    [[nodiscard]] CloudStatus MeasureUsage(std::uint64_t* out_size) override;
+    [[nodiscard]] CloudStatus ListInside(std::string_view directory,
+                                         const std::vector<std::string>& names,
+                                         std::vector<std::vector<CloudObject>>* out_objects,
+                                         std::size_t* out_others) override;
 
 private:
     std::mutex mutex;

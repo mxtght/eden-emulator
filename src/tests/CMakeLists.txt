@@ -5,6 +5,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 add_executable(tests
+    cloud_sync/cloud_cleaner.cpp
     cloud_sync/cloud_folder.cpp
     cloud_sync/cloud_transfer.cpp
     cloud_sync/directory_util.cpp
@@ -14,9 +15,11 @@ add_executable(tests
     cloud_sync/platform.cpp
     cloud_sync/real_service.cpp
     cloud_sync/restorer.cpp
+    cloud_sync/retention.cpp
     cloud_sync/service.cpp
     cloud_sync/services.cpp
     cloud_sync/sync_manager.cpp
+    cloud_sync/sync_manager_limits.cpp
     cloud_sync/temporary_save.h
     cloud_sync/version.cpp
     cloud_sync/version_store.cpp

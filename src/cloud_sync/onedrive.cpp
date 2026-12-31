@@ -289,20 +289,21 @@ CloudStatus OneDriveClient::EnsureDirectories(std::string_view root, std::string
 }
 
 CloudStatus OneDriveClient::Upload(std::string_view root, std::string_view path,
-                                   std::string_view data) {
+                                   std::string_view data, bool replace) {
     auto status = EnsureDirectories(root, path);
     if (status == CloudStatus::Success) {
         if (data.size() > PartSize) {
-            status = UploadInParts(root, path, data);
+            status = UploadInParts(root, path, data, replace);
         } else {
             HttpResponse response;
-            status = Call(
-                {.method = "PUT",
-                 .url = ItemUrl(root, path, "content") + "?@microsoft.graph.conflictBehavior=fail",
-                 .headers = {{"Content-Type", "application/octet-stream"}},
-                 .body = std::string{data}},
-                &response);
-            if (AlreadyExists(response)) {
+            status =
+                Call({.method = "PUT",
+                      .url = ItemUrl(root, path, "content") +
+                             "?@microsoft.graph.conflictBehavior=" + (replace ? "replace" : "fail"),
+                      .headers = {{"Content-Type", "application/octet-stream"}},
+                      .body = std::string{data}},
+                     &response);
+            if (!replace && AlreadyExists(response)) {
                 return CloudStatus::Success;
             }
             if (status == CloudStatus::Success) {
@@ -323,15 +324,16 @@ CloudStatus OneDriveClient::Upload(std::string_view root, std::string_view path,
 }
 
 CloudStatus OneDriveClient::UploadInParts(std::string_view root, std::string_view path,
-                                          std::string_view data) {
+                                          std::string_view data, bool replace) {
     HttpResponse response;
     const auto status =
         Call({.method = "POST",
               .url = ItemUrl(root, path, "createUploadSession"),
               .headers = {{"Content-Type", std::string{Json}}},
-              .body = "{\"item\":{\"@microsoft.graph.conflictBehavior\":\"fail\"}}"},
+              .body = std::format("{{\"item\":{{\"@microsoft.graph.conflictBehavior\":\"{}\"}}}}",
+                                  replace ? "replace" : "fail")},
              &response);
-    if (AlreadyExists(response)) {
+    if (!replace && AlreadyExists(response)) {
         return CloudStatus::Success;
     }
     if (status != CloudStatus::Success) {
@@ -354,7 +356,7 @@ CloudStatus OneDriveClient::UploadInParts(std::string_view root, std::string_vie
         if (!answer) {
             return CloudStatus::Unavailable;
         }
-        if (AlreadyExists(*answer)) {
+        if (!replace && AlreadyExists(*answer)) {
             return CloudStatus::Success;
         }
         const bool last = start + part.size() == data.size();
@@ -409,7 +411,7 @@ CloudStatus OneDriveClient::List(std::string_view root, std::string_view path,
                                  std::vector<Entry>* out_entries) {
     out_entries->clear();
     std::set<std::string> visited;
-    auto url = ItemUrl(root, path, "children") + "?$select=id,name,folder&$top=200";
+    auto url = ItemUrl(root, path, "children") + "?$select=id,name,folder,size,eTag&$top=200";
     while (visited.insert(url).second) {
         HttpResponse response;
         const auto status = Call({.method = "GET", .url = url}, &response);
@@ -431,7 +433,12 @@ CloudStatus OneDriveClient::List(std::string_view root, std::string_view path,
             if (!id || !name) {
                 return CloudStatus::Unavailable;
             }
-            out_entries->push_back({std::move(*id), std::move(*name), item["folder"].IsObject()});
+            out_entries->push_back({.id = std::move(*id),
+                                    .name = std::move(*name),
+                                    .is_directory = item["folder"].IsObject(),
+                                    .is_empty = item["folder"]["childCount"].Unsigned() == 0,
+                                    .size = item["size"].Unsigned().value_or(0),
+                                    .tag = item["eTag"].String().value_or("")});
         }
         const auto next = json.Root()["@odata.nextLink"].String();
         if (!next) {
@@ -440,6 +447,36 @@ CloudStatus OneDriveClient::List(std::string_view root, std::string_view path,
         url = *next;
     }
     return CloudStatus::Unavailable;
+}
+
+CloudStatus OneDriveClient::Remove(std::string_view id, std::string_view tag) {
+    if (id.empty() || tag.empty()) {
+        // Nothing would protect a newer copy.
+        return CloudStatus::Rejected;
+    }
+    HttpResponse response;
+    const auto status = Call({.method = "DELETE",
+                              .url = ItemUrl(id, {}, {}),
+                              .headers = {{"If-Match", std::string{tag}}}},
+                             &response);
+    // Stored again meanwhile, or already removed.
+    return response.status == 412 || response.status == 404 ? CloudStatus::Success : status;
+}
+
+CloudStatus OneDriveClient::Measure(std::string_view root, std::uint64_t* out_size) {
+    HttpResponse response;
+    const auto status =
+        Call({.method = "GET", .url = ItemUrl(root, {}, {}) + "?$select=size"}, &response);
+    if (status != CloudStatus::Success) {
+        return status == CloudStatus::NotFound ? CloudStatus::Rejected : status;
+    }
+    const JsonDocument json{response.body};
+    const auto size = json.Root()["size"].Unsigned();
+    if (!size) {
+        return CloudStatus::Unavailable;
+    }
+    *out_size = *size;
+    return CloudStatus::Success;
 }
 
 OneDriveProvider::OneDriveProvider(HttpTransport& transport,
@@ -472,6 +509,77 @@ CloudStatus OneDriveProvider::List(std::string_view directory,
         }
     }
     return CloudStatus::Success;
+}
+
+CloudStatus OneDriveProvider::Renew(std::string_view name, std::string_view data) {
+    std::scoped_lock lock{mutex};
+    return client.Upload(root, name, data, true);
+}
+
+CloudStatus OneDriveProvider::ListObjects(std::string_view directory,
+                                          std::vector<CloudObject>* out_objects) {
+    std::scoped_lock lock{mutex};
+    std::vector<OneDriveClient::Entry> entries;
+    if (const auto status = client.List(root, directory, &entries);
+        status != CloudStatus::Success) {
+        return status;
+    }
+    out_objects->clear();
+    for (auto& entry : entries) {
+        if (!entry.is_directory) {
+            out_objects->push_back({.name = std::move(entry.name),
+                                    .copy = std::format("{}\n{}", entry.id, entry.tag),
+                                    .size = entry.size});
+        }
+    }
+    return CloudStatus::Success;
+}
+
+CloudStatus OneDriveProvider::Remove(const CloudObject& object) {
+    std::scoped_lock lock{mutex};
+    const std::string_view copy{object.copy};
+    const auto separator = copy.find('\n');
+    return separator == std::string_view::npos
+               ? CloudStatus::Rejected
+               : client.Remove(copy.substr(0, separator), copy.substr(separator + 1));
+}
+
+CloudStatus OneDriveProvider::ListInside(std::string_view directory,
+                                         const std::vector<std::string>& names,
+                                         std::vector<std::vector<CloudObject>>* out_objects,
+                                         std::size_t* out_others) {
+    std::vector<OneDriveClient::Entry> entries;
+    {
+        std::scoped_lock lock{mutex};
+        if (const auto status = client.List(root, directory, &entries);
+            status != CloudStatus::Success) {
+            return status;
+        }
+    }
+    out_objects->assign(names.size(), {});
+    *out_others = 0;
+    for (const auto& entry : entries) {
+        if (!entry.is_directory || entry.is_empty) {
+            continue;
+        }
+        const auto name = std::ranges::find(names, entry.name);
+        if (name == names.end()) {
+            ++*out_others;
+            continue;
+        }
+        // One at a time: an upload may be waiting for its turn.
+        const auto status = ListObjects(std::format("{}/{}", directory, entry.name),
+                                        &(*out_objects)[name - names.begin()]);
+        if (status != CloudStatus::Success) {
+            return status;
+        }
+    }
+    return CloudStatus::Success;
+}
+
+CloudStatus OneDriveProvider::MeasureUsage(std::uint64_t* out_size) {
+    std::scoped_lock lock{mutex};
+    return client.Measure(root, out_size);
 }
 
 OneDriveBrowser::OneDriveBrowser(HttpTransport& transport, std::shared_ptr<OneDriveAccount> account)

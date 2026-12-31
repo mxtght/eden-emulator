@@ -9,12 +9,15 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <shared_mutex>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
 #include "cloud_sync/file_util.h"
+#include "cloud_sync/retention.h"
 #include "cloud_sync/version.h"
 
 namespace CloudSync {
@@ -28,13 +31,17 @@ struct ReceiptGuard {
     std::mutex mutex;
     /// What was read of the marks of each save, see ReceiptMark.
     std::map<std::string, std::string, std::less<>> marks;
+    /// Shared by who adds files that no version refers to yet, exclusive for who removes those.
+    std::shared_mutex files;
 };
 
-/// Append-only storage of save versions. It has no way to delete one, on purpose.
+/// Storage of save versions. Only Prune removes some, and it keeps their descriptions.
 ///
 ///   blobs/<2 first characters>/<hash>   file contents, shared between versions
 ///   saves/<save key>/versions/<hash>    serialized versions
 ///   saves/<save key>/history/<hash>     remote versions whose files were not downloaded
+///   saves/<save key>/pruned/<hash>      versions whose files were removed
+///   saves/<save key>/packs/<hash>       many of the previous ones together, as in the cloud
 ///   saves/<save key>/sent/<cloud folder>/<hash>  receipts: this version is in that folder
 ///   saves/<save key>/marks/<cloud folder>  receipts only count with this mark
 ///   saves/<save key>/head               version the save directory was last known to hold
@@ -74,6 +81,28 @@ public:
     [[nodiscard]] Status AddHistory(std::string_view save_key, const Hash& id,
                                     std::string_view text);
 
+    /// Keeps a pack, which then stands for the separate descriptions of the same versions.
+    [[nodiscard]] Status AddPack(std::string_view save_key, const Hash& hash,
+                                 std::string_view text);
+    [[nodiscard]] std::vector<Hash> ListPacks(std::string_view save_key) const;
+    /// Serialized versions by identifier. Empty when the pack is not here, or damaged.
+    [[nodiscard]] std::unordered_map<Hash, std::string> ReadPack(std::string_view save_key,
+                                                                 const Hash& hash) const;
+    /// For a pack that brings nothing another one does not have.
+    void RemovePack(std::string_view save_key, const Hash& hash);
+
+    /// Removes versions, but not what is known of them. Nothing may be using them. Their files stay
+    /// until RemoveUnusedBlobs.
+    [[nodiscard]] Status Prune(std::string_view save_key, const std::vector<Hash>& versions);
+    /// Serialized versions whose files were removed here, and that no pack of this cloud folder
+    /// holds.
+    [[nodiscard]] std::unordered_map<Hash, std::string> ReadPruned(std::string_view save_key) const;
+    /// Whether a pack holds this version, and a known one replaces it: it is no longer offered, nor
+    /// sent. A pack that names the current save, or a side of a conflict, is wrong or forged.
+    [[nodiscard]] bool IsArchived(std::string_view save_key, const Hash& id) const;
+    /// guard->files must be held exclusively.
+    [[nodiscard]] Status RemoveUnusedBlobs();
+
     /// Reads a version back, checking its hash. It may come from the history.
     [[nodiscard]] std::optional<Version> LoadVersion(std::string_view save_key,
                                                      const Hash& id) const;
@@ -85,6 +114,8 @@ public:
 
     /// Complete versions only.
     [[nodiscard]] std::vector<Hash> ListVersions(std::string_view save_key) const;
+    /// Also those whose files are not here, but only in the cloud. Not the archived ones.
+    [[nodiscard]] std::vector<Hash> ListKnown(std::string_view save_key) const;
 
     /// Changes each time receipts are forgotten. To be read before relying on any of them. Empty
     /// when it cannot be read: no receipt counts then.
@@ -102,7 +133,7 @@ public:
     /// Complete versions without a receipt. Parents always come before their children.
     [[nodiscard]] std::vector<Hash> ListPending(std::string_view save_key) const;
 
-    /// Complete versions no other version descends from. More than one means that there is a
+    /// Complete versions no other complete one descends from. More than one means that there is a
     /// conflict.
     [[nodiscard]] std::vector<Hash> ListHeads(std::string_view save_key) const;
 
@@ -116,6 +147,8 @@ public:
                                  std::optional<Hash>* out_head) const;
     [[nodiscard]] Status SetHead(std::string_view save_key, const std::filesystem::path& directory,
                                  const Hash& id);
+    /// Those of every directory. Nothing when one of them cannot be read.
+    [[nodiscard]] std::optional<std::unordered_set<Hash>> ListDirectoryHeads() const;
     /// What comes next in this directory does not descend from what it held.
     [[nodiscard]] Status ForgetHead(const std::filesystem::path& directory);
 
@@ -123,6 +156,8 @@ private:
     std::filesystem::path BlobPath(const Hash& hash) const;
     std::filesystem::path SavePath(std::string_view save_key) const;
     std::filesystem::path SentPath(std::string_view save_key) const;
+    /// Packs belong to a cloud folder: another one may still offer the same versions.
+    std::filesystem::path PacksPath(std::string_view save_key) const;
     std::filesystem::path MarkPath(std::string_view save_key) const;
     /// guard->mutex must be held.
     std::optional<std::string> ReadMark(std::string_view save_key) const;
@@ -134,6 +169,32 @@ private:
     std::shared_ptr<ReceiptGuard> guard;
     /// Blobs whose contents were already checked, to read each of them only once per session.
     std::unordered_set<Hash> verified;
+
+    using Packs = std::map<Hash, std::unordered_map<Hash, std::string>>;
+    /// Reads the packs that another instance added.
+    Packs& LoadPacks(std::string_view save_key) const;
+    /// Whether a known version directly descends from this one.
+    [[nodiscard]] bool IsReplaced(std::string_view save_key, const Hash& id) const;
+    [[nodiscard]] const std::string* FindInPacks(std::string_view save_key, const Hash& id) const;
+    /// Also in the packs of the other cloud folders.
+    [[nodiscard]] const std::string* FindDescription(std::string_view save_key,
+                                                     const Hash& id) const;
+    /// What a directory of a save holds, sorted.
+    [[nodiscard]] std::vector<Hash> ListHashes(std::string_view save_key,
+                                               const std::filesystem::path& directory) const;
+
+    /// Packs are read once: finding a version among thousands must not read the disk each time.
+    mutable std::map<std::string, Packs, std::less<>> packs;
+
+    /// What the packs of the other cloud folders describe. They no longer change.
+    mutable std::map<std::string, std::unordered_map<Hash, std::string>, std::less<>> foreign;
+
+    struct Descent {
+        /// Descriptions already read, and the versions they come from. Neither ever changes.
+        std::unordered_set<Hash> read;
+        std::unordered_set<Hash> replaced;
+    };
+    mutable std::map<std::string, Descent, std::less<>> descents;
 };
 
 } // namespace CloudSync

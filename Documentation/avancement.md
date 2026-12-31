@@ -51,5 +51,6 @@
 
 ## Blocages
 
-- Bug d'Eden : plantage au lancement d'un jeu si son cache graphique vient d'une nightly du 9 novembre au 25 décembre. Renommer le dossier du jeu dans `cache/shader/` ([journal](journal/2026-12-31_0155_plantage-cache-graphique.md)).
+- Bug d'Eden : plantage au lancement d'un jeu si son cache graphique vient d'une nightly du 9 novembre au 25 décembre. Contournement confirmé : renommer le dossier du jeu dans `cache/shader/` ([journal](journal/2026-12-31_0155_plantage-cache-graphique.md)).
+- Essai réel : 24 sauvegardes d'une longue partie envoyées en 1,8 à 4,0 s, aucune en attente. Arrêt brutal d'Eden (`abort()`) plus de quatre heures après la dernière sauvegarde, cause inconnue, aucune version perdue ([journal](journal/2026-12-31_1445_essai-partie-reelle.md)). Essais à reprendre à l'étape 4 (sans Internet).
 Aucun.

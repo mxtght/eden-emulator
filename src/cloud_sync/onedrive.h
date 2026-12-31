@@ -126,6 +126,10 @@ public:
                                           std::vector<CloudObject>* out_objects) override;
     [[nodiscard]] CloudStatus Remove(const CloudObject& object) override;
     [[nodiscard]] CloudStatus MeasureUsage(std::uint64_t* out_size) override;
+    /// Up to five minutes were seen.
+    [[nodiscard]] std::chrono::milliseconds MeasureDelay() const override {
+        return std::chrono::minutes{10};
+    }
     [[nodiscard]] CloudStatus ListInside(std::string_view directory,
                                          const std::vector<std::string>& names,
                                          std::vector<std::vector<CloudObject>>* out_objects,

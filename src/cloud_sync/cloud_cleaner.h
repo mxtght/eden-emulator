@@ -44,6 +44,9 @@ public:
         std::size_t saves{};
         std::size_t archived{};
         std::size_t removed{};
+        /// Bytes, as far as this computer knows.
+        std::uint64_t added{};
+        std::uint64_t freed{};
     };
 
     /// Archives and removes what is due. Stops early, at a safe point, once should_stop returns

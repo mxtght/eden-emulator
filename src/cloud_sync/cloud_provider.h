@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -72,6 +73,11 @@ public:
 
     /// What the whole folder takes on the service, all computers and all saves together.
     [[nodiscard]] virtual CloudStatus MeasureUsage(std::uint64_t* out_size) = 0;
+
+    /// How long a change may take to show in MeasureUsage.
+    [[nodiscard]] virtual std::chrono::milliseconds MeasureDelay() const {
+        return {};
+    }
 };
 
 } // namespace CloudSync

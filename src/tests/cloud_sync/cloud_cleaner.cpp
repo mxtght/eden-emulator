@@ -1178,12 +1178,20 @@ TEST_CASE("CloudSync: limits are only sent once they are written down",
         REQUIRE(cloud.objects.size() == sent + (other_changed ? 1 : 0));
         REQUIRE(one->HasUnsent());
         REQUIRE_FALSE(one->IsSettled());
+        REQUIRE(one->Get().unsaved);
+        // This one was refused, and the user knows.
+        REQUIRE_FALSE(one->Set({.keep = 20}) == Status::Success);
+        REQUIRE(one->Get().limits.keep == 10);
         release();
         REQUIRE(one->Synchronize(busy) == CloudStatus::Success);
         REQUIRE(one->IsSettled());
+        REQUIRE_FALSE(one->Get().unsaved);
         REQUIRE(two.Synchronize(cloud) == CloudStatus::Success);
         REQUIRE(two.Get().limits.keep == 10);
         REQUIRE(two.Get().limits.quota_enabled == other_changed);
+        hold();
+        REQUIRE_FALSE(one->Set({.keep = 20}) == Status::Success);
+        REQUIRE_FALSE(one->Get().unsaved);
     }
     SECTION("Held while it is sent") {
         const bool released = GENERATE(false, true);

@@ -25,7 +25,6 @@
 - Essais réels : Backblaze réussi avec le moteur seul, sans et avec chiffrement ([journal](journal/2026-12-30_1540_relecture-834fce5d4c.md)). OneDrive réussi aussi, avec chiffrement ([journal](journal/2026-12-30_1605_onedrive-et-fenetres.md)). Restent, avec le propriétaire : un vrai jeu qui sauvegarde pendant la partie ; l'écran de connexion Microsoft vu depuis un autre compte.
 - Prévenir le propriétaire quand la clé et le bucket d'essai ne servent plus : il les supprimera lui-même.
 - Corriger `qt_review_lint.py --diff` sous Windows, avec un test, ou garder la commande de remplacement.
-- Avant la prochaine version candidate : afficher un message quand un réglage ne peut pas être enregistré ni envoyé, et suspendre alors le nettoyage du PC. Avec un test.
 - Étape 6 : essais réels avec le propriétaire, puis validation et fusion vers `main`.
 - Prochain lot d'outillage : liste à la fin du [journal de la version candidate](journal/2026-12-30_2215_version-candidate.md).
 
@@ -45,7 +44,8 @@
 - Réglage le plus récent caché par le service : un PC qui ne l'a jamais vu applique le précédent.
 - Version cachée par le service pendant plus de 10 minutes : un PC qui ne l'a jamais vue dans le cloud ne peut pas le savoir, et peut supprimer un fichier qu'elle partage avec une ancienne version.
 - Version cachée durablement par le service : le PC qui la possède la renvoie à chaque relevé, et la place utilisée augmente.
-- Fichier de réglages impossible à écrire : le réglage choisi n'est pas envoyé et aucun message ne le dit. Le PC applique l'ancienne limite, y compris aux versions non envoyées, même en ligne. Le cloud n'est pas nettoyé pendant ce temps.
+- Fichier de réglages impossible à écrire : le réglage choisi n'est pas envoyé et le nettoyage est suspendu, avec un message. Si Eden est relancé hors ligne dans cet état, l'ancienne limite s'applique sur le PC, y compris aux versions non envoyées.
+- OneDrive n'actualise la taille d'un dossier qu'après 2 à 5 minutes. Eden compte ses propres envois et suppressions, puis vérifie 10 minutes après le dernier changement. Ce qu'un autre PC envoie pendant ce temps peut apparaître en retard.
 - Réglage choisi hors ligne : envoyé plus tard, il l'emporte sur le même réglage changé entre-temps sur un autre PC, et peut réduire le nombre de versions.
 - Description d'une version abîmée sur un PC et absente du cloud : ce PC ne nettoie plus le cloud, et l'indique. Les autres PC continuent.
 - Réglages changés sur deux PC à une seconde d'écart : un seul des deux choix est gardé. Un envoi de réglages resté en route puis arrivé après un choix égal fait sur un autre PC peut aussi reprendre le dessus.

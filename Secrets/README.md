@@ -14,6 +14,7 @@
 | Données personnelles à protéger | `donnees-personnelles.txt` | Termes refusés dans tout ce qui est publié, un par ligne | Aucun (local) | Manuelle : noms, e-mails et entreprise du propriétaire | - |
 | Accès d'essai Backblaze | `.env` | Essais réels de Backblaze B2, bucket d'essai seulement | Backblaze B2 | Manuelle : créer une clé limitée au bucket d'essai, Read and Write, avec Allow List All Bucket Names | - |
 | Accès d'essai OneDrive | `acces-onedrive-essai/credentials.bin` | Copie de l'accès des essais réels de OneDrive, compte neutre ; son `settings.json` est à côté. Lisible seulement par la session Windows qui l'a créé | OneDrive | Manuelle : se reconnecter au compte neutre depuis un Eden d'essai | - |
+| Accès OneDrive du propriétaire | `acces-onedrive-proprietaire/credentials.bin` | Essais réels de OneDrive, autorisés par le propriétaire, uniquement dans un sous-dossier neuf du dossier de sauvegarde choisi ; son `settings.json` est à côté. Lisible seulement par la session Windows qui l'a créé | OneDrive | Manuelle : se reconnecter depuis Eden, puis recopier les deux fichiers | - |
 
 ## Exception : connexion GitHub
 

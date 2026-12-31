@@ -17,3 +17,4 @@
 - **Vérifications** : tests du moteur réussis avec clang-cl et avec le compilateur du zip ; textes réussis ; Backblaze réel réussi ; libellé vu à l'écran dans un Eden d'essai.
 - **Doutes** : message du réglage non enregistré non vu à l'écran. Deux vrais PC en même temps non essayés.
 - **Suite** : relectures, validation officielle, nouveau zip.
+- **Libellé** : commit séparé, dans `src/yuzu/cloud_sync/`.

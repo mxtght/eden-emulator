@@ -194,6 +194,39 @@ CloudStatus EncryptedProvider::Put(std::string_view name, std::string_view data)
     return provider.Put(*hidden, *sealed);
 }
 
+CloudStatus EncryptedProvider::Renew(std::string_view name, std::string_view data) {
+    const auto hidden = HideName(name);
+    const auto sealed = Seal(keys.ContentKey(), data, name);
+    if (!hidden || !sealed) {
+        return CloudStatus::Rejected;
+    }
+    return provider.Renew(*hidden, *sealed);
+}
+
+CloudStatus EncryptedProvider::ListObjects(std::string_view directory,
+                                           std::vector<CloudObject>* out_objects) {
+    const auto hidden = HideDirectory(directory);
+    if (!hidden) {
+        return CloudStatus::Rejected;
+    }
+    const auto status = provider.ListObjects(*hidden, out_objects);
+    if (status == CloudStatus::Success) {
+        for (auto& object : *out_objects) {
+            // As in List.
+            object.name = keys.DecryptName(directory, object.name).value_or(object.name);
+        }
+    }
+    return status;
+}
+
+CloudStatus EncryptedProvider::Remove(const CloudObject& object) {
+    return provider.Remove(object);
+}
+
+CloudStatus EncryptedProvider::MeasureUsage(std::uint64_t* out_size) {
+    return provider.MeasureUsage(out_size);
+}
+
 CloudStatus EncryptedProvider::Get(std::string_view name, std::uint64_t max_size,
                                    std::string* out_data) {
     const auto hidden = HideName(name);

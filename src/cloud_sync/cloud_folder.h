@@ -65,6 +65,11 @@ public:
                                   std::string* out_data) override;
     [[nodiscard]] CloudStatus List(std::string_view directory,
                                    std::vector<std::string>* out_names) override;
+    [[nodiscard]] CloudStatus Renew(std::string_view name, std::string_view data) override;
+    [[nodiscard]] CloudStatus ListObjects(std::string_view directory,
+                                          std::vector<CloudObject>* out_objects) override;
+    [[nodiscard]] CloudStatus Remove(const CloudObject& object) override;
+    [[nodiscard]] CloudStatus MeasureUsage(std::uint64_t* out_size) override;
 
 private:
     [[nodiscard]] std::optional<std::string> HideDirectory(std::string_view directory) const;

@@ -279,22 +279,17 @@ TEST_CASE("CloudSync: a file held for an instant by an antivirus", "[cloud_sync]
         });
     };
     /// Holds a file while a version is sent.
-    struct HoldingCloud final : CloudProvider {
+    Test::FakeCloud inner;
+    struct HoldingCloud final : Test::WrappedCloud {
+        using WrappedCloud::WrappedCloud;
         CloudStatus Put(std::string_view name, std::string_view data) override {
             if (on_version && name.starts_with("saves/")) {
                 std::exchange(on_version, nullptr)();
             }
             return cloud.Put(name, data);
         }
-        CloudStatus Get(std::string_view name, std::uint64_t max_size, std::string* data) override {
-            return cloud.Get(name, max_size, data);
-        }
-        CloudStatus List(std::string_view directory, std::vector<std::string>* names) override {
-            return cloud.List(directory, names);
-        }
-        Test::FakeCloud cloud;
         std::function<void()> on_version;
-    } cloud;
+    } cloud{inner};
     const std::string key = "device-0100000000001000";
     Test::TemporarySave save;
     const SyncOptions options{.root = save.root / "sync",
@@ -334,21 +329,21 @@ TEST_CASE("CloudSync: a file held for an instant by an antivirus", "[cloud_sync]
         REQUIRE(manager.WaitForUploads(10s));
         // The most recent version and a file it shares with the first one.
         {
-            std::scoped_lock lock{cloud.cloud.mutex};
+            std::scoped_lock lock{inner.mutex};
             for (const auto& id : store.ListVersions(key)) {
                 if (id != first) {
-                    REQUIRE(cloud.cloud.objects.erase("saves/" + key + "/" + id) == 1);
+                    REQUIRE(inner.objects.erase("saves/" + key + "/" + id) == 1);
                 }
             }
-            REQUIRE(cloud.cloud.objects.erase(lost) == 1);
+            REQUIRE(inner.objects.erase(lost) == 1);
         }
         held = hold(receipt, 1s);
         REQUIRE(manager.PrepareLaunch(key, save.Save()).action == LaunchAction::Play);
         REQUIRE(manager.WaitForUploads(10s));
         held.get();
         REQUIRE(manager.WaitForUploads(10s));
-        std::scoped_lock lock{cloud.cloud.mutex};
-        REQUIRE(cloud.cloud.objects.contains(lost));
+        std::scoped_lock lock{inner.mutex};
+        REQUIRE(inner.objects.contains(lost));
     }
     SECTION("Uploads do not stop there") {
         cloud.on_version = [&] { held = hold(receipt, 300ms); };

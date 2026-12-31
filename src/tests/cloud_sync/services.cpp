@@ -77,6 +77,80 @@ struct Service {
 
 } // Anonymous namespace
 
+TEST_CASE("CloudSync: services remove one copy only", "[cloud_sync][cloud_perte]") {
+    const bool onedrive = GENERATE(false, true);
+    const bool encrypted = GENERATE(false, true);
+    INFO("OneDrive: " << onedrive << ", encrypted: " << encrypted);
+    Service service{onedrive};
+    if (!onedrive) {
+        service.fake_backblaze->capabilities += R"(,"deleteFiles")";
+    }
+    service.SetPageSize(2);
+    std::optional<EncryptedProvider> wrapped;
+    if (encrypted) {
+        const auto keys = FolderKeys::Derive(std::string(32, 'k'));
+        REQUIRE(keys);
+        wrapped.emplace(*service.provider, *keys);
+    }
+    CloudProvider& cloud = encrypted ? *wrapped : *service.provider;
+    std::string data;
+    std::vector<CloudObject> before;
+    REQUIRE(cloud.ListObjects("blobs", &before) == CloudStatus::Success);
+    REQUIRE(before.empty());
+    for (const std::string name : {"a", "b", "c", "d", "e"}) {
+        REQUIRE(cloud.Put("blobs/" + name, name + name) == CloudStatus::Success);
+    }
+    REQUIRE(cloud.Put("saves/x/y", "0123456789") == CloudStatus::Success);
+    REQUIRE(cloud.ListObjects("blobs", &before) == CloudStatus::Success);
+    REQUIRE(before.size() == 5);
+    std::ranges::sort(before, {}, &CloudObject::name);
+    REQUIRE(before[0].name == "a");
+
+    std::uint64_t usage{};
+    std::uint64_t expected{};
+    for (const auto& [name, stored] : service.fake->files) {
+        expected += stored.size();
+    }
+    REQUIRE(cloud.MeasureUsage(&usage) == CloudStatus::Success);
+    REQUIRE(usage == expected);
+
+    REQUIRE(cloud.Remove(before[1]) == CloudStatus::Success);
+    REQUIRE(cloud.Get("blobs/b", 100, &data) == CloudStatus::NotFound);
+    // Another computer was faster.
+    REQUIRE(cloud.Remove(before[1]) == CloudStatus::Success);
+
+    SECTION("What was stored again stays") {
+        REQUIRE(cloud.Renew("blobs/a", "aa") == CloudStatus::Success);
+        REQUIRE(cloud.Remove(before[0]) == CloudStatus::Success);
+        REQUIRE(cloud.Get("blobs/a", 100, &data) == CloudStatus::Success);
+        REQUIRE(data == "aa");
+    }
+    SECTION("The others stay") {
+        std::vector<CloudObject> after;
+        REQUIRE(cloud.ListObjects("blobs", &after) == CloudStatus::Success);
+        REQUIRE(after.size() == 4);
+        REQUIRE(cloud.Get("saves/x/y", 100, &data) == CloudStatus::Success);
+    }
+    SECTION("A refusal is reported") {
+        if (!onedrive) {
+            service.fake_backblaze->capabilities = R"("listFiles","readFiles","writeFiles")";
+            REQUIRE(cloud.Remove(before[2]) == CloudStatus::Rejected);
+            REQUIRE(cloud.Get("blobs/c", 100, &data) == CloudStatus::Success);
+        }
+    }
+}
+
+TEST_CASE("CloudSync: large files are stored again too", "[cloud_sync][cloud_perte]") {
+    Service service{true};
+    const std::string large(11 * 1024 * 1024, 'x');
+    std::vector<CloudObject> before;
+    REQUIRE(service.provider->Put("blobs/a", large) == CloudStatus::Success);
+    REQUIRE(service.provider->ListObjects("blobs", &before) == CloudStatus::Success);
+    REQUIRE(service.provider->Renew("blobs/a", large) == CloudStatus::Success);
+    REQUIRE(service.provider->Remove(before.at(0)) == CloudStatus::Success);
+    REQUIRE(service.fake->files.contains("Eden/blobs/a"));
+}
+
 TEST_CASE("CloudSync: services store and give back", "[cloud_sync][cloud_restauration]") {
     const bool onedrive = GENERATE(false, true);
     INFO("OneDrive: " << onedrive);

@@ -58,9 +58,42 @@ std::map<std::string, std::string> ReadAll(const std::filesystem::path& director
     return files;
 }
 
+/// Only removes what it has just stored.
+void CheckRemoval(CloudProvider& cloud) {
+    std::uint64_t before{};
+    REQUIRE(cloud.MeasureUsage(&before) == CloudStatus::Success);
+    const std::string old_data(1000, 'a');
+    REQUIRE(cloud.Put("blobs/essai-1", old_data) == CloudStatus::Success);
+    REQUIRE(cloud.Put("blobs/essai-2", old_data) == CloudStatus::Success);
+    std::vector<CloudObject> objects;
+    REQUIRE(cloud.ListObjects("blobs", &objects) == CloudStatus::Success);
+    REQUIRE(objects.size() == 2);
+    std::ranges::sort(objects, {}, &CloudObject::name);
+    REQUIRE(objects[0].name == "essai-1");
+    REQUIRE(objects[0].size >= 1000);
+    std::uint64_t full{};
+    REQUIRE(cloud.MeasureUsage(&full) == CloudStatus::Success);
+    REQUIRE(full == before + objects[0].size + objects[1].size);
+
+    std::string data;
+    REQUIRE(cloud.Remove(objects[1]) == CloudStatus::Success);
+    REQUIRE(cloud.Remove(objects[1]) == CloudStatus::Success);
+    REQUIRE(cloud.Get("blobs/essai-2", 1000, &data) == CloudStatus::NotFound);
+    // Stored again after the listing: it must outlive the removal of the older copy.
+    REQUIRE(cloud.Renew("blobs/essai-1", old_data) == CloudStatus::Success);
+    REQUIRE(cloud.Remove(objects[0]) == CloudStatus::Success);
+    REQUIRE(cloud.Get("blobs/essai-1", 1000, &data) == CloudStatus::Success);
+    REQUIRE(data == old_data);
+    REQUIRE(cloud.ListObjects("blobs", &objects) == CloudStatus::Success);
+    REQUIRE(objects.size() == 1);
+    REQUIRE(cloud.Remove(objects[0]) == CloudStatus::Success);
+    REQUIRE(cloud.MeasureUsage(&full) == CloudStatus::Success);
+    REQUIRE(full == before);
+}
+
 } // Anonymous namespace
 
-/// Never runs by itself: needs a key limited to a bucket made for tests. Nothing is deleted there.
+/// Never runs by itself: needs a key limited to a bucket made for tests.
 TEST_CASE("CloudSync: a real Backblaze bucket gives back identical files", "[.][cloud_sync_real]") {
     const auto id = ReadEnvironment("EDEN_ESSAI_B2_KEY_ID");
     const auto secret = ReadEnvironment("EDEN_ESSAI_B2_APPLICATION_KEY");
@@ -103,6 +136,7 @@ TEST_CASE("CloudSync: a real Backblaze bucket gives back identical files", "[.][
         hidden = std::make_unique<EncryptedProvider>(raw, *keys);
     }
     CloudProvider& cloud = encrypted ? *hidden : raw;
+    CheckRemoval(cloud);
 
     const auto options = [&](const TemporarySave& save, std::string device) {
         return SyncOptions{.root = save.root / "sync",

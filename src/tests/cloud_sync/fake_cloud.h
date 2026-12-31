@@ -64,9 +64,10 @@ public:
             if (numbers.empty()) {
                 numbers.push_back(++last_copy);
             }
-            for (const auto number : numbers) {
+            // The most recent one first.
+            for (auto number = numbers.rbegin(); number != numbers.rend(); ++number) {
                 out_objects->push_back(
-                    {name, std::to_string(number) + ' ' + full, object->second.size()});
+                    {name, std::to_string(*number) + ' ' + full, object->second.size()});
             }
         }
         return CloudStatus::Success;

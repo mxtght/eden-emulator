@@ -632,6 +632,10 @@ public:
         Wait();
         return cloud.List(directory, out);
     }
+    CloudStatus ListObjects(std::string_view directory, std::vector<CloudObject>* out) override {
+        Wait();
+        return cloud.ListObjects(directory, out);
+    }
 
     std::atomic<bool> held{};
     std::atomic<bool> waiting{};

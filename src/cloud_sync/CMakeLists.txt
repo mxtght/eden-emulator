@@ -5,6 +5,8 @@ add_library(cloud_sync STATIC
     backblaze.cpp
     backblaze.h
     cloud_browser.h
+    cloud_cleaner.cpp
+    cloud_cleaner.h
     cloud_folder.cpp
     cloud_folder.h
     cloud_provider.h
@@ -33,8 +35,12 @@ add_library(cloud_sync STATIC
     restorer.h
     retention.cpp
     retention.h
+    safety_clock.cpp
+    safety_clock.h
     service.cpp
     service.h
+    shared_limits.cpp
+    shared_limits.h
     snapshot.cpp
     snapshot.h
     status.h

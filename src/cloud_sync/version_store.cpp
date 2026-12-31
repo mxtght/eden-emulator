@@ -267,14 +267,15 @@ bool VersionStore::HasReceipt(std::string_view save_key, const Hash& id) const {
 
 std::size_t VersionStore::CountPending(std::string_view save_key) const {
     const auto versions = ListVersions(save_key);
-    return static_cast<std::size_t>(
-        std::ranges::count_if(versions, [&](const Hash& id) { return !HasReceipt(save_key, id); }));
+    return static_cast<std::size_t>(std::ranges::count_if(versions, [&](const Hash& id) {
+        return !HasReceipt(save_key, id) && !IsArchived(save_key, id);
+    }));
 }
 
 std::vector<Hash> VersionStore::ListPending(std::string_view save_key) const {
     ParentsOf waiting;
     for (const auto& id : ListVersions(save_key)) {
-        if (!HasReceipt(save_key, id)) {
+        if (!HasReceipt(save_key, id) && !IsArchived(save_key, id)) {
             const auto version = LoadVersion(save_key, id);
             waiting.emplace(id, version ? version->parents : std::vector<Hash>{});
         }

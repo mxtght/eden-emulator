@@ -151,7 +151,9 @@ std::optional<Pack> ParsePack(std::string_view save_key, std::string_view text) 
         }
         pack.versions.emplace(std::move(*id), version);
     }
-    return pack.versions.empty() ? std::nullopt : std::optional{std::move(pack)};
+    // Two texts for the same pack would let two of them remove each other.
+    return pack.versions.empty() || Serialize(pack) != text ? std::nullopt
+                                                            : std::optional{std::move(pack)};
 }
 
 std::vector<Pack> SplitIntoPacks(std::unordered_map<Hash, std::string> versions) {

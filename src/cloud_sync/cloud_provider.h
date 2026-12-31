@@ -54,7 +54,7 @@ public:
     /// Same as Put, but always makes a new copy: those listed before may be about to be removed.
     [[nodiscard]] virtual CloudStatus Renew(std::string_view name, std::string_view data) = 0;
 
-    /// Same as List, with every copy of each object.
+    /// Same as List, with every copy of each object, the most recent one first.
     [[nodiscard]] virtual CloudStatus ListObjects(std::string_view directory,
                                                   std::vector<CloudObject>* out_objects) = 0;
 

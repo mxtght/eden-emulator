@@ -140,7 +140,7 @@ TEST_CASE("CloudSync: pruning keeps the ancestry and the files in use",
     REQUIRE(store.VerifyVersion(SaveKey, ids[3]) == Status::Success);
     const VersionLoader load = [&](const Hash& id) { return store.LoadVersion(SaveKey, id); };
     REQUIRE(Compare(ids[0], ids[3], load) == Relation::RemoteNewer);
-    REQUIRE(store.HasUnsentPruned(SaveKey));
+    REQUIRE_FALSE(store.IsArchived(SaveKey, ids[0]));
 
     SECTION("A pack replaces the separate descriptions") {
         const auto text = Serialize(SplitIntoPacks(store.ReadPruned(SaveKey)).at(0));
@@ -148,10 +148,12 @@ TEST_CASE("CloudSync: pruning keeps the ancestry and the files in use",
         REQUIRE(store.AddPack(SaveKey, hash, "other") == Status::Corrupted);
         REQUIRE(store.AddPack(SaveKey, hash, text) == Status::Success);
         REQUIRE(store.ReadPruned(SaveKey).empty());
-        REQUIRE(store.HasUnsentPruned(SaveKey));
+        REQUIRE(store.IsArchived(SaveKey, ids[0]));
+        REQUIRE_FALSE(store.IsArchived(SaveKey, ids[2]));
+        REQUIRE_FALSE(store.HasReceipt(SaveKey, hash));
         REQUIRE(store.AddReceipt(SaveKey, hash, store.ReceiptMark(SaveKey).value()) ==
                 Status::Success);
-        REQUIRE_FALSE(store.HasUnsentPruned(SaveKey));
+        REQUIRE(store.HasReceipt(SaveKey, hash));
 
         const VersionStore other{save.StoreRoot(), "cloud"};
         REQUIRE(Compare(ids[0], ids[3], [&](const Hash& id) {

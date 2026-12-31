@@ -129,10 +129,12 @@ std::unordered_map<Hash, std::string> VersionStore::ReadPruned(std::string_view 
     return found;
 }
 
-bool VersionStore::HasUnsentPruned(std::string_view save_key) const {
-    return std::ranges::any_of(ListPacks(save_key),
-                               [&](const Hash& hash) { return !HasReceipt(save_key, hash); }) ||
-           !ReadPruned(save_key).empty();
+bool VersionStore::IsArchived(std::string_view save_key, const Hash& id) const {
+    if (!IsSaveKey(save_key)) {
+        return false;
+    }
+    LoadPacks(save_key);
+    return FindInPacks(save_key, id) != nullptr;
 }
 
 Status VersionStore::RemoveUnusedBlobs() {

@@ -96,8 +96,8 @@ public:
     [[nodiscard]] Status Prune(std::string_view save_key, const std::vector<Hash>& versions);
     /// Serialized versions whose files were removed here, and that no pack holds.
     [[nodiscard]] std::unordered_map<Hash, std::string> ReadPruned(std::string_view save_key) const;
-    /// Whether the descriptions of removed versions wait to be sent.
-    [[nodiscard]] bool HasUnsentPruned(std::string_view save_key) const;
+    /// Whether a pack holds this version: it is no longer offered, nor sent.
+    [[nodiscard]] bool IsArchived(std::string_view save_key, const Hash& id) const;
     /// guard->files must be held exclusively.
     [[nodiscard]] Status RemoveUnusedBlobs();
 

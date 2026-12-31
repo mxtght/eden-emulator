@@ -51,4 +51,5 @@
 
 ## Blocages
 
+- Bug d'Eden : plantage au lancement d'un jeu si son cache graphique vient d'une nightly du 9 novembre au 25 décembre. Renommer le dossier du jeu dans `cache/shader/` ([journal](journal/2026-12-31_0155_plantage-cache-graphique.md)).
 Aucun.

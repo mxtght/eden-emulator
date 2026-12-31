@@ -14,6 +14,7 @@ add_executable(tests
     cloud_sync/platform.cpp
     cloud_sync/real_service.cpp
     cloud_sync/restorer.cpp
+    cloud_sync/retention.cpp
     cloud_sync/service.cpp
     cloud_sync/services.cpp
     cloud_sync/sync_manager.cpp

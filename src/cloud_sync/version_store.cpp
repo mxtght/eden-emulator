@@ -150,14 +150,23 @@ std::optional<Version> VersionStore::LoadVersion(std::string_view save_key, cons
     if (!IsSaveKey(save_key) || !IsHash(id)) {
         return std::nullopt;
     }
-    for (const auto* directory : {"versions", "history"}) {
+    const auto packed = [&]() -> std::optional<Version> {
+        const auto* text = FindInPacks(save_key, id);
+        return text ? ParseVersion(*text) : std::nullopt;
+    };
+    if (auto version = packed()) {
+        return version;
+    }
+    for (const auto* directory : {"versions", "pruned", "history"}) {
         const auto text = ReadSmallFile(SavePath(save_key) / directory / id, MaxVersionSize);
         if (text && HashBytes(*text) == id) {
             auto version = ParseVersion(*text);
             return version && version->save_key == save_key ? version : std::nullopt;
         }
     }
-    return std::nullopt;
+    // Another instance may have packed it meanwhile.
+    LoadPacks(save_key);
+    return packed();
 }
 
 Status VersionStore::VerifyVersion(std::string_view save_key, const Hash& id) const {
@@ -274,33 +283,15 @@ std::vector<Hash> VersionStore::ListPending(std::string_view save_key) const {
 }
 
 std::vector<Hash> VersionStore::ListVersions(std::string_view save_key) const {
-    std::vector<Hash> versions;
-    if (!IsSaveKey(save_key)) {
-        return versions;
-    }
-    if (const auto entries = ListDirectory(SavePath(save_key) / "versions")) {
-        for (const auto& entry : *entries) {
-            // Skips the temporary files a crash may leave behind.
-            if (auto name = PathToUtf8(entry.filename()); IsHash(name)) {
-                versions.push_back(std::move(name));
-            }
-        }
-    }
-    std::ranges::sort(versions);
-    return versions;
+    return ListHashes(save_key, "versions");
 }
 
 std::vector<Hash> VersionStore::ListHeads(std::string_view save_key) const {
-    std::vector<Hash> heads;
-    std::unordered_set<Hash> replaced;
-    for (const auto& id : ListVersions(save_key)) {
-        if (const auto version = LoadVersion(save_key, id)) {
-            heads.push_back(id);
-            replaced.insert(version->parents.begin(), version->parents.end());
-        }
-    }
-    std::erase_if(heads, [&replaced](const Hash& id) { return replaced.contains(id); });
-    return heads;
+    auto versions = ListVersions(save_key);
+    const auto load = [&](const Hash& id) { return LoadVersion(save_key, id); };
+    std::erase_if(versions, [&](const Hash& id) { return !load(id); });
+    // Also through the versions that were removed: what they replaced is still older.
+    return Ancestry{versions, load}.Heads();
 }
 
 fs::path VersionStore::HeadPath(const fs::path& directory) const {

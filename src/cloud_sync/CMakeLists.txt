@@ -23,12 +23,16 @@ add_library(cloud_sync STATIC
     http_windows.cpp
     json.cpp
     json.h
+    limits.cpp
+    limits.h
     onedrive.cpp
     onedrive.h
     platform.cpp
     platform.h
     restorer.cpp
     restorer.h
+    retention.cpp
+    retention.h
     service.cpp
     service.h
     snapshot.cpp
@@ -40,6 +44,7 @@ add_library(cloud_sync STATIC
     version.h
     version_store.cpp
     version_store.h
+    version_store_pruning.cpp
 )
 
 create_target_directory_groups(cloud_sync)

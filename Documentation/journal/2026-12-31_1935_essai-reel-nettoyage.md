@@ -8,3 +8,9 @@
 - **Artefacts** : aucun. Les dossiers « Essai é … » restent dans le bucket d'essai.
 - **Doutes** : OneDrive réel non essayé, deux vrais PC en même temps non plus.
 - **Suite** : essai des fenêtres à l'écran.
+
+## Avec le compilateur du zip (917bf913eb)
+
+- Suite de synchronisation : 145 tests réussis en quatre parties, dont celui qui s'arrêtait.
+- Vrai Backblaze : réussi, 250 vérifications, avec et sans chiffrement.
+- Relectures du code, de la sécurité et de l'interface demandées sur ce commit.

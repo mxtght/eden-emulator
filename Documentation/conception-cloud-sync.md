@@ -88,6 +88,8 @@ La place est la somme des tailles relevées dans le dossier Eden, tous PC et tou
 
 `src/yuzu/cloud_sync/` : menu « Outils », état dans la barre du bas, fenêtres de connexion, de choix au lancement et d'historique. Traduction française à part (`translations/`), car `dist/languages` est généré par Eden.
 
+Réglages dans la fenêtre de synchronisation (`StorageSettings`, repris dans `QuotaDialog`). Après la connexion, ou une fois au lancement si le dossier n'a pas de réglages, Eden demande s'il faut un quota ; « Non » est enregistré, annuler repose la question au lancement suivant. Rappel et dépassement : un message par niveau et par session, à nouveau si les réglages changent, jamais pendant un jeu. Barre du bas : place utilisée, jaune au rappel, rouge au dépassement.
+
 À la première connexion, toutes les sauvegardes du PC sont enregistrées et envoyées, sans attendre que chaque jeu soit lancé.
 
 ## Cycle de vie

@@ -18,6 +18,7 @@
 
 - Étape 5 terminée : première version candidate dans `cloud-sync-test` ([journal](journal/2026-12-30_2215_version-candidate.md)). Avant elle, vingt-six versions ont été refusées en relecture (`ff5b8864ec`, `99fb354152`, puis `41f9fe2818`, `992bae068d`, `8a0053ae8d` et `b62464ba91` pour les seuls hooks, enfin `1450491d4d`, `d076ff3af6`, `1ad26ee579`, `eac18b3de8`, `00263fadde`, `85e08c7d09`, `dffff88fb9`, `834fce5d4c`, `26bcde8469`, `19beafa74b`, `95f85d3289`, `965d6b17c7`, `6807cb97a8`, `6b3e7ba614`, `27de80af77`, `98a1cac7db`, `f1508be8b1`, `857674ddc7`, `3e81604ead` et `43be68aab4`) ; les défauts sont corrigés avec un test chacun, sauf ceux des fenêtres, essayés à la main, et le lien vers un autre disque, non essayé ([journal](journal/2026-12-30_0744_corrections-premiere-relecture.md)). La validation recommence depuis le début.
 - Distribution : installateur abandonné à la demande du propriétaire. Remplacé par des zips identiques à ceux d'Eden, stable et nightly, pour Windows amd64 v3 ([décision](journal/2026-12-30_2310_distribution-comme-eden.md)). Les zips restent en local, seul le code est publié. Nightly prête : `scripts/creer_zip.py nightly`, zip essayé sur un Windows 11 neuf ([journal](journal/2026-12-30_2305_zip-nightly.md)). Relues, validées et corrigées : [corrections pour MinGW](journal/2026-12-30_2351_chemins-mingw.md), [puis de la reprise](journal/2026-12-31_0110_reprise-partie-neuve.md). Zip à essayer : `8920a37afc`. Zip `e27c4bb38c` remplacé : [Backblaze inutilisable](journal/2026-12-31_0102_backblaze-ouverture-bucket.md). Restent : essais avec le propriétaire, portage sur `v0.2.1`, zip stable.
+- Rétention (10 versions par sauvegarde), quota, rappel et place utilisée, validés par le propriétaire le 31 décembre ([demande](journal/2026-12-31_1745_retention-quota-decision.md)). Développés et essayés : [moteur](journal/2026-12-31_1925_raccordement-retention-quota.md), [vrai Backblaze](journal/2026-12-31_1935_essai-reel-nettoyage.md), [fenêtres](journal/2026-12-31_1920_interface-retention-quota.md), sur la branche locale `agent/relecture-3`. Restent : relectures, validation officielle, publication sur `cloud-sync-dev`, nouveau zip.
 
 ## À faire
 
@@ -38,7 +39,8 @@
 - Si une sauvegarde disparaît puis qu'une partie neuve est jouée alors que Cloud Sync est arrêté, Eden ne peut pas le savoir : la partie neuve est prise pour la suite. L'ancienne reste dans l'historique.
 - Une sauvegarde de compte sans utilisateur et une sauvegarde de console du même jeu ont le même nom dans le cloud. Eden les range aussi dans le même dossier, sauf si un autre outil a créé les deux.
 - Deux profils ou deux programmes dont les sauvegardes sont dans le même dossier : la question peut revenir à chaque partie.
-- Un historique très long rend la première récupération lente, car chaque version est un fichier à télécharger.
+- Rétention : l'historique montre aussitôt 10 versions, mais la place du cloud n'est libérée qu'environ 10 minutes plus tard, Eden ouvert.
+- Tous les PC doivent utiliser une version d'Eden avec la rétention : la `8920a37afc` prendrait les archives pour des versions abîmées.
 - « Garder cette version » crée d'abord la nouvelle version, puis remplace la sauvegarde : si le remplacement échoue, la version reste dans l'historique, part aussi vers les autres PC, et le choix est proposé à nouveau.
 - Si le dossier de données d'Eden est remplacé à la main par une ancienne copie, ses sauvegardes sont prises pour les plus récentes. Les versions précédentes restent dans l'historique.
 - Quelqu'un qui entre dans le compte cloud peut y ajouter des versions et remplir le disque du PC : 16 Mio par version et 2 Gio par fichier, sans limite de nombre. « Passer » arrête le téléchargement.
@@ -51,7 +53,7 @@
 
 ## Blocages
 
+Aucun. À savoir :
+
 - Bug d'Eden : plantage au lancement d'un jeu si son cache graphique vient d'une nightly du 9 novembre au 25 décembre. Contournement confirmé : renommer le dossier du jeu dans `cache/shader/` ([journal](journal/2026-12-31_0155_plantage-cache-graphique.md)).
 - Essai réel : 24 sauvegardes d'une longue partie envoyées en 1,8 à 4,0 s, aucune en attente. Arrêt brutal d'Eden (`abort()`) plus de quatre heures après la dernière sauvegarde, cause inconnue, aucune version perdue ([journal](journal/2026-12-31_1445_essai-partie-reelle.md)). Essais à reprendre à l'étape 4 (sans Internet).
-- En cours : rétention (10 versions par jeu), quota, rappel et place utilisée, demandés et validés par le propriétaire le 31 décembre ([demande](journal/2026-12-31_1745_retention-quota-decision.md)). Fait : stockage local, services, nettoyage du cloud. Reste : raccordement à `SyncManager`, blocage de l'envoi, fenêtre, traduction, essais, relectures, nouveau zip.
-Aucun.

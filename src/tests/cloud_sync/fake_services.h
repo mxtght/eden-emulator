@@ -167,6 +167,10 @@ protected:
             "https://api1.backblazeb2.com/b2api/v4/b2_list_file_names?";
         if (url.starts_with(List)) {
             const auto query = url.substr(List.size());
+            if (query.ends_with('=') || query.contains("=&")) {
+                // The real service refuses empty values.
+                return {.status = 400};
+            }
             const auto prefix = Field(query, "prefix");
             std::map<std::string, bool> entries;
             for (const auto& [name, data] : files) {

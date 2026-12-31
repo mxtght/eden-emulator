@@ -78,6 +78,8 @@ TEST_CASE("CloudSync: a real Backblaze bucket gives back identical files", "[.][
     const auto bucket = std::ranges::find(buckets, *bucket_name, &CloudDirectory::name);
     const bool found = bucket != buckets.end();
     REQUIRE(found);
+    std::vector<CloudDirectory> folders;
+    REQUIRE(browser.ListDirectories(bucket->id, &folders) == CloudStatus::Success);
     std::random_device random;
     CloudDirectory directory;
     REQUIRE(browser.CreateDirectory(bucket->id, std::format("Essai é {:08x}", random()),

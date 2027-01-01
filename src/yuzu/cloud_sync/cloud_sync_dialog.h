@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -50,6 +51,8 @@ private:
     /// Those of the cloud: applying replaces them.
     bool unreadable{};
     CloudSync::Limits shown;
+    /// Whose settings these are.
+    std::weak_ptr<CloudSync::SyncManager> source;
 };
 
 /// Every version of every save.

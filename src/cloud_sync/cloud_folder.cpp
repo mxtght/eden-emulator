@@ -248,6 +248,10 @@ CloudStatus EncryptedProvider::ListInside(std::string_view directory,
     return status;
 }
 
+std::chrono::milliseconds EncryptedProvider::MeasureDelay() const {
+    return provider.MeasureDelay();
+}
+
 CloudStatus EncryptedProvider::MeasureUsage(std::uint64_t* out_size) {
     return provider.MeasureUsage(out_size);
 }

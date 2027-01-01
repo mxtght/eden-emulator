@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <iostream>
 #include <map>
 #include <memory>
@@ -22,6 +23,10 @@
 
 #include "cloud_sync/backblaze.h"
 #include "cloud_sync/cloud_folder.h"
+#include "cloud_sync/file_util.h"
+#include "cloud_sync/json.h"
+#include "cloud_sync/onedrive.h"
+#include "cloud_sync/platform.h"
 #include "cloud_sync/service.h"
 #include "cloud_sync/sync_manager.h"
 #include "tests/cloud_sync/temporary_save.h"
@@ -61,22 +66,43 @@ std::map<std::string, std::string> ReadAll(const std::filesystem::path& director
     return files;
 }
 
+/// OneDrive only updates the size of a folder some time after a change.
+bool MeasuresSoon(CloudProvider& cloud, const std::function<bool(std::uint64_t)>& expected) {
+    const auto start = std::chrono::steady_clock::now();
+    std::uint64_t size{};
+    while (std::chrono::steady_clock::now() - start < 600s) {
+        if (cloud.MeasureUsage(&size) == CloudStatus::Success && expected(size)) {
+            std::cout << std::format("size known after {}\n",
+                                     std::chrono::duration_cast<std::chrono::milliseconds>(
+                                         std::chrono::steady_clock::now() - start));
+            return true;
+        }
+        std::this_thread::sleep_for(2s);
+    }
+    std::cout << std::format("last size: {}\n", size);
+    return false;
+}
+
 /// Only removes what it has just stored.
 void CheckRemoval(CloudProvider& cloud) {
+    // The folder always holds its own description.
     std::uint64_t before{};
-    REQUIRE(cloud.MeasureUsage(&before) == CloudStatus::Success);
+    REQUIRE(MeasuresSoon(cloud, [&](std::uint64_t size) {
+        before = size;
+        return size != 0;
+    }));
     const std::string old_data(1000, 'a');
     REQUIRE(cloud.Put("blobs/essai-1", old_data) == CloudStatus::Success);
     REQUIRE(cloud.Put("blobs/essai-2", old_data) == CloudStatus::Success);
     std::vector<CloudObject> objects;
     REQUIRE(cloud.ListObjects("blobs", &objects) == CloudStatus::Success);
+    std::erase_if(objects, [](const CloudObject& object) { return object.name == "essai-0"; });
     REQUIRE(objects.size() == 2);
     std::ranges::sort(objects, {}, &CloudObject::name);
     REQUIRE(objects[0].name == "essai-1");
     REQUIRE(objects[0].size >= 1000);
-    std::uint64_t full{};
-    REQUIRE(cloud.MeasureUsage(&full) == CloudStatus::Success);
-    REQUIRE(full == before + objects[0].size + objects[1].size);
+    const auto expected = before + objects[0].size + objects[1].size;
+    REQUIRE(MeasuresSoon(cloud, [&](std::uint64_t size) { return size == expected; }));
 
     std::string data;
     REQUIRE(cloud.Remove(objects[1]) == CloudStatus::Success);
@@ -88,16 +114,16 @@ void CheckRemoval(CloudProvider& cloud) {
     REQUIRE(cloud.Get("blobs/essai-1", 1000, &data) == CloudStatus::Success);
     REQUIRE(data == old_data);
     REQUIRE(cloud.ListObjects("blobs", &objects) == CloudStatus::Success);
+    std::erase_if(objects, [](const CloudObject& object) { return object.name == "essai-0"; });
     REQUIRE(objects.size() == 1);
     REQUIRE(cloud.Remove(objects[0]) == CloudStatus::Success);
-    REQUIRE(cloud.MeasureUsage(&full) == CloudStatus::Success);
-    REQUIRE(full == before);
+    REQUIRE(MeasuresSoon(cloud, [&](std::uint64_t size) { return size == before; }));
 }
 
-std::size_t CountBlobs(CloudProvider& cloud) {
+std::vector<CloudObject> ListBlobs(CloudProvider& cloud) {
     std::vector<CloudObject> objects;
     REQUIRE(cloud.ListObjects("blobs", &objects) == CloudStatus::Success);
-    return objects.size();
+    return objects;
 }
 
 /// The whole cleanup, on a folder made for this trial. Only the clock is fake: the files are kept
@@ -105,9 +131,7 @@ std::size_t CountBlobs(CloudProvider& cloud) {
 void CheckCleaning(CloudProvider& cloud, const std::string& folder) {
     constexpr std::string_view Key = "account-0-0100000000001234";
     constexpr Limits Chosen{.keep = 3, .quota_enabled = true};
-    const auto blobs_before = CountBlobs(cloud);
-    std::uint64_t size_before{};
-    REQUIRE(cloud.MeasureUsage(&size_before) == CloudStatus::Success);
+    const auto blobs_before = ListBlobs(cloud).size();
     std::atomic<int> minutes{100};
     const auto options = [&](const TemporarySave& save, const char* device) {
         SyncOptions result;
@@ -122,8 +146,8 @@ void CheckCleaning(CloudProvider& cloud, const std::string& folder) {
         result.safety_clock = [&minutes] { return std::chrono::minutes{minutes.load()}; };
         return result;
     };
-    const auto eventually = [](const auto& condition) {
-        const auto end = std::chrono::steady_clock::now() + 90s;
+    const auto eventually = [&](const auto& condition) {
+        const auto end = std::chrono::steady_clock::now() + 90s + 2 * cloud.MeasureDelay();
         while (std::chrono::steady_clock::now() < end) {
             if (condition()) {
                 return true;
@@ -141,18 +165,35 @@ void CheckCleaning(CloudProvider& cloud, const std::string& folder) {
             REQUIRE(one.RecordSave(Key, first.Save()) == Status::Success);
             REQUIRE(one.WaitForUploads(60s));
         }
+        // The files are kept for ten minutes. Not faster than a whole survey: one that seems to
+        // last for minutes gives up.
+        const auto pause = cloud.MeasureDelay().count() != 0 ? 40s : 0s;
+        auto next = std::chrono::steady_clock::now();
+        std::optional<CleaningState> seen;
         REQUIRE(eventually([&] {
-            minutes += 11;
-            return CountBlobs(cloud) == blobs_before + 3;
+            if (std::chrono::steady_clock::now() >= next) {
+                minutes += 11;
+                next = std::chrono::steady_clock::now() + pause;
+            }
+            const auto cleaning = one.GetState().cleaning;
+            if (seen != cleaning) {
+                seen = cleaning;
+                std::cout << std::format("cleaning state: {}\n", static_cast<int>(cleaning));
+            }
+            return cleaning == CleaningState::Normal && ListBlobs(cloud).size() == blobs_before + 3;
         }));
-        REQUIRE(one.GetState().cleaning == CleaningState::Normal);
         const bool applied = one.GetState().limits.limits == Chosen;
         REQUIRE(applied);
-        // Six versions of 100 kB were sent, three are left.
+        // The three versions that are left, and what describes them.
+        std::uint64_t files{};
+        for (const auto& blob : ListBlobs(cloud)) {
+            files += blob.size;
+        }
         std::uint64_t size{};
-        REQUIRE(cloud.MeasureUsage(&size) == CloudStatus::Success);
-        REQUIRE(size > size_before + 300'000);
-        REQUIRE(size < size_before + 400'000);
+        REQUIRE(MeasuresSoon(cloud, [&](std::uint64_t measured) {
+            size = measured;
+            return size > files && size < files + 50'000;
+        }));
         REQUIRE(eventually([&] { return one.GetState().usage == size; }));
     }
     // Another computer gets the settings and the versions that are left, whole.
@@ -176,35 +217,9 @@ void CheckCleaning(CloudProvider& cloud, const std::string& folder) {
     REQUIRE(two.WaitForUploads(60s));
 }
 
-} // Anonymous namespace
-
-/// Never runs by itself: needs a key limited to a bucket made for tests.
-TEST_CASE("CloudSync: a real Backblaze bucket gives back identical files", "[.][cloud_sync_real]") {
-    const auto id = ReadEnvironment("EDEN_ESSAI_B2_KEY_ID");
-    const auto secret = ReadEnvironment("EDEN_ESSAI_B2_APPLICATION_KEY");
-    const auto bucket_name = ReadEnvironment("EDEN_ESSAI_B2_BUCKET");
-    if (!id || !secret || !bucket_name) {
-        SKIP("no key");
-    }
-    // Compared outside of REQUIRE from now on: a failure must not print any of them.
-    const BackblazeKey key{*id, *secret};
-    const bool encrypted = GENERATE(false, true);
-    const auto transport = CreateHttpTransport();
-    BackblazeBrowser browser{*transport, key};
-    std::vector<CloudDirectory> buckets;
-    REQUIRE(browser.ListDirectories("", &buckets) == CloudStatus::Success);
-    const auto bucket = std::ranges::find(buckets, *bucket_name, &CloudDirectory::name);
-    const bool found = bucket != buckets.end();
-    REQUIRE(found);
-    std::vector<CloudDirectory> folders;
-    REQUIRE(browser.ListDirectories(bucket->id, &folders) == CloudStatus::Success);
+/// Everything a folder goes through, from its creation. It must be a new one.
+void CheckFolder(CloudProvider& raw, bool encrypted, bool check_removal = true) {
     std::random_device random;
-    CloudDirectory directory;
-    REQUIRE(browser.CreateDirectory(bucket->id, std::format("Essai é {:08x}", random()),
-                                    &directory) == CloudStatus::Success);
-
-    const auto open = [&] { return BackblazeProvider{*transport, key, directory.id}; };
-    auto raw = open();
     const auto password =
         encrypted ? std::optional<std::string>{"essai-mdp-1"} : std::optional<std::string>{};
     FolderInfo info;
@@ -221,7 +236,9 @@ TEST_CASE("CloudSync: a real Backblaze bucket gives back identical files", "[.][
         hidden = std::make_unique<EncryptedProvider>(raw, *keys);
     }
     CloudProvider& cloud = encrypted ? *hidden : raw;
-    CheckRemoval(cloud);
+    if (check_removal) {
+        CheckRemoval(cloud);
+    }
 
     const auto options = [&](const TemporarySave& save, std::string device) {
         return SyncOptions{.root = save.root / "sync",
@@ -293,6 +310,37 @@ TEST_CASE("CloudSync: a real Backblaze bucket gives back identical files", "[.][
     REQUIRE(older);
     REQUIRE(two.WaitForUploads(60s));
     CheckCleaning(cloud, info.id);
+}
+
+} // Anonymous namespace
+
+/// Never runs by itself: needs a key limited to a bucket made for tests.
+TEST_CASE("CloudSync: a real Backblaze bucket gives back identical files", "[.][cloud_sync_real]") {
+    const auto id = ReadEnvironment("EDEN_ESSAI_B2_KEY_ID");
+    const auto secret = ReadEnvironment("EDEN_ESSAI_B2_APPLICATION_KEY");
+    const auto bucket_name = ReadEnvironment("EDEN_ESSAI_B2_BUCKET");
+    if (!id || !secret || !bucket_name) {
+        SKIP("no key");
+    }
+    // Compared outside of REQUIRE from now on: a failure must not print any of them.
+    const BackblazeKey key{*id, *secret};
+    const bool encrypted = GENERATE(false, true);
+    const auto transport = CreateHttpTransport();
+    BackblazeBrowser browser{*transport, key};
+    std::vector<CloudDirectory> buckets;
+    REQUIRE(browser.ListDirectories("", &buckets) == CloudStatus::Success);
+    const auto bucket = std::ranges::find(buckets, *bucket_name, &CloudDirectory::name);
+    const bool found = bucket != buckets.end();
+    REQUIRE(found);
+    std::vector<CloudDirectory> folders;
+    REQUIRE(browser.ListDirectories(bucket->id, &folders) == CloudStatus::Success);
+    std::random_device random;
+    CloudDirectory directory;
+    REQUIRE(browser.CreateDirectory(bucket->id, std::format("Essai é {:08x}", random()),
+                                    &directory) == CloudStatus::Success);
+
+    BackblazeProvider cloud{*transport, key, directory.id};
+    CheckFolder(cloud, encrypted);
 }
 
 /// Never runs by itself either: needs the data of a trial Eden, connected to an account made for
@@ -373,4 +421,89 @@ TEST_CASE("CloudSync: a real OneDrive gives back identical files", "[.][cloud_sy
     REQUIRE(older);
     REQUIRE(two->WaitForUploads(60s));
     REQUIRE(service.HasSavedCredentials());
+}
+
+/// Never runs by itself either: needs a saved connection. Everything happens in a new folder inside
+/// the one that was chosen, which is left as it was.
+TEST_CASE("CloudSync: a real OneDrive folder can be shared and cleaned", "[.][cloud_sync_real]") {
+    const auto path = ReadEnvironment("EDEN_ESSAI_ONEDRIVE_DOSSIER");
+    if (!path) {
+        SKIP("no account");
+    }
+    // Nothing secret may reach a REQUIRE: a failure would print it.
+    const auto root = Utf8ToPath(*path);
+    const JsonDocument settings{ReadSmallFile(root / "settings.json", 65536).value_or("")};
+    const auto parent = settings.Root()["directory"].String();
+    const auto shown =
+        UnprotectForUser(ReadSmallFile(root / "credentials.bin", 65536).value_or(""));
+    const JsonDocument secrets{shown.value_or("")};
+    const auto token = secrets.Root()["refresh_token"].String();
+    const bool readable = parent && !parent->empty() && token && !token->empty();
+    REQUIRE(readable);
+    auto saved = *shown;
+    auto last = *token;
+    std::atomic<bool> kept{true};
+    const auto account = std::make_shared<OneDriveAccount>(*token, [&](const std::string& next) {
+        // As the emulator does: the previous one may stop working.
+        const auto old = JsonString(last);
+        const auto position = saved.find(old);
+        if (position == std::string::npos) {
+            kept = false;
+            return;
+        }
+        saved.replace(position, old.size(), JsonString(next));
+        last = next;
+        const auto hidden = ProtectForUser(saved);
+        kept = hidden && WriteFileAtomic(root / "credentials.bin", *hidden) == Status::Success;
+    });
+    const auto transport = CreateHttpTransport();
+    OneDriveBrowser browser{*transport, account};
+    OneDriveClient client{*transport, account};
+    // Not a generator: they take long, and can be run at the same time.
+    bool encrypted = false;
+    bool only_removal = false;
+    SECTION("plain") {}
+    SECTION("encrypted") {
+        encrypted = true;
+    }
+    SECTION("removal") {
+        only_removal = true;
+    }
+    std::random_device random;
+    const auto name = std::format("Essai é {:08x}", random());
+    // Whatever happens. Goes to the recycle bin of the account. The name was made up right above.
+    bool removed = false;
+    const auto remove = [&](const std::string* made_up) {
+        const auto find = [&](std::vector<OneDriveClient::Entry>& entries) {
+            const auto status = client.List(*parent, {}, &entries);
+            return std::pair{status == CloudStatus::Success,
+                             std::ranges::find(entries, *made_up, &OneDriveClient::Entry::name)};
+        };
+        std::vector<OneDriveClient::Entry> entries;
+        // Its tag changes if the service is still busy with it.
+        for (int i = 0; i < 5 && !removed; ++i) {
+            const auto [listed, made] = find(entries);
+            removed = listed && made == entries.end();
+            if (listed && !removed) {
+                static_cast<void>(client.Remove(made->id, made->tag));
+            }
+        }
+        if (!removed) {
+            std::cout << "left there: " << *made_up << '\n';
+        }
+    };
+    {
+        const std::unique_ptr<const std::string, decltype(remove)> cleanup{&name, remove};
+        CloudDirectory directory;
+        REQUIRE(browser.CreateDirectory(*parent, name, &directory) == CloudStatus::Success);
+        OneDriveProvider cloud{*transport, account, directory.id};
+        if (only_removal) {
+            REQUIRE(cloud.Put("blobs/essai-0", "description") == CloudStatus::Success);
+            CheckRemoval(cloud);
+        } else {
+            CheckFolder(cloud, encrypted, false);
+        }
+    }
+    REQUIRE(removed);
+    REQUIRE(kept);
 }

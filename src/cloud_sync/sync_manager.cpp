@@ -273,10 +273,18 @@ void SyncManager::UploadLoop(std::stop_token stop) {
     CloudCleaner cleaner{upload_store, uploads, transfer, options.safety_clock};
     auto retry_delay = options.first_retry;
     bool checked = !options.check_folder;
+    bool answered = false;
     bool limits_checked = false;
     std::uint64_t limits_seen{};
     std::optional<std::uint64_t> usage;
     SteadyClock::time_point next_measure{};
+    // Until then, the service may not count the last changes yet: those of this computer are
+    // counted here instead.
+    const auto measure_delay = uploads.MeasureDelay();
+    auto measure_settled = SteadyClock::now() + measure_delay;
+    bool measure_late = measure_delay.count() != 0;
+    // What was removed from here lately, and may still be counted.
+    std::vector<std::pair<SteadyClock::time_point, std::uint64_t>> freed;
     SteadyClock::time_point last_clean{};
     auto clean_delay = options.clean_delay;
     // Something may be left from last time.
@@ -314,6 +322,7 @@ void SyncManager::UploadLoop(std::stop_token stop) {
             // look like a success.
             total.cloud = options.check_folder(false);
             checked = total.cloud == CloudStatus::Success;
+            answered = answered || checked;
         }
         if (total.cloud == CloudStatus::Success && (!limits_checked || !limits.IsSettled())) {
             total.cloud = limits.Synchronize(uploads);
@@ -321,12 +330,25 @@ void SyncManager::UploadLoop(std::stop_token stop) {
         }
         const auto shared = limits.Get();
         // Also without network. Not before knowing what the other computers want to keep.
-        const bool settled = shared.known && !shared.unreadable;
+        const bool settled = shared.known && !shared.unreadable && !shared.unsaved;
         const bool pruned = !settled || PruneLocal();
         if (total.cloud == CloudStatus::Success && SteadyClock::now() >= next_measure) {
             // Not knowing the size is no reason not to send.
             if (std::uint64_t size{}; uploads.MeasureUsage(&size) == CloudStatus::Success) {
-                usage = size;
+                const auto now = SteadyClock::now();
+                if (!usage || now >= measure_settled) {
+                    usage = size;
+                    measure_late = measure_late && now < measure_settled;
+                } else {
+                    // This computer never stops sending: what the others sent still has to count.
+                    std::erase_if(freed, [&](const auto& removal) {
+                        return removal.first + measure_delay <= now;
+                    });
+                    for (const auto& removal : freed) {
+                        size -= std::min(size, removal.second);
+                    }
+                    usage = std::max(*usage, size);
+                }
             }
             next_measure = SteadyClock::now() + options.clean_delay;
         }
@@ -348,6 +370,13 @@ void SyncManager::UploadLoop(std::stop_token stop) {
         if (usage) {
             *usage += total.bytes;
         }
+        const auto changed = [&] {
+            measure_settled = SteadyClock::now() + measure_delay;
+            measure_late = measure_delay.count() != 0;
+        };
+        if (total.bytes != 0) {
+            changed();
+        }
         if (total.bytes != 0 && !next_clean) {
             next_clean = last_clean + clean_delay;
         }
@@ -355,6 +384,8 @@ void SyncManager::UploadLoop(std::stop_token stop) {
         std::unique_lock lock{state_mutex};
         state.pending = pending;
         state.cloud = total.cloud;
+        answered = answered || usage || total.cloud == CloudStatus::Success;
+        state.answered = answered;
         // They may have changed during the uploads.
         state.limits = limits.Get();
         state.usage = usage;
@@ -397,8 +428,18 @@ void SyncManager::UploadLoop(std::stop_token stop) {
                 }
             }
             std::uint64_t size{};
-            const bool measured = (result.archived != 0 || result.removed != 0) &&
-                                  uploads.MeasureUsage(&size) == CloudStatus::Success;
+            bool measured = false;
+            if (result.archived != 0 || result.removed != 0) {
+                changed();
+                if (measure_delay.count() == 0) {
+                    measured = uploads.MeasureUsage(&size) == CloudStatus::Success;
+                } else if (usage) {
+                    size = *usage + result.added;
+                    size -= std::min(size, result.freed);
+                    freed.emplace_back(SteadyClock::now(), result.freed);
+                    measured = true;
+                }
+            }
             for (const auto& save_key : result.missing) {
                 // Sends again what this computer still has.
                 CloudTransfer::RemoteState remote;
@@ -440,7 +481,10 @@ void SyncManager::UploadLoop(std::stop_token stop) {
         auto wake = next_clean.value_or(SteadyClock::time_point::max());
         if (blocked) {
             // Space may have been made from another computer.
-            wake = std::min(wake, next_measure);
+            wake = std::min(wake, std::max(next_measure, measure_settled));
+        }
+        if (measure_late) {
+            wake = std::min(wake, std::max(next_measure, measure_settled));
         }
         // Something may still be waiting without any error, when a file could not
         // be read.

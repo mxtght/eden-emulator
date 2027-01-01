@@ -223,11 +223,25 @@ bool Controller::IsEnabled() const {
     return service->GetStatus() != ServiceStatus::Disabled;
 }
 
+bool Controller::IsConnected() const {
+    const auto manager = service->GetManager();
+    if (!manager) {
+        return false;
+    }
+    const auto state = manager->GetState();
+    return state.cloud != CloudStatus::Rejected || state.answered;
+}
+
 QString Controller::StorageProblem(const SyncState& state) {
     if (state.limits.unreadable) {
         return tr("The shared settings cannot be read: they are corrupted or come from a more "
                   "recent version of Eden. Old versions are no longer deleted. Apply the settings "
                   "again to replace them.");
+    }
+    if (state.limits.unsaved) {
+        return tr("The storage settings cannot be saved on this computer or shared with the "
+                  "others. Some old versions are no longer deleted. Check the available disk "
+                  "space.");
     }
     if (state.cleaning == CleaningState::Refused) {
         return tr("Old versions cannot be deleted from the cloud. The access key must allow files "
@@ -343,11 +357,16 @@ void Controller::Update() {
         const auto manager = service->GetManager();
         const auto state = manager ? manager->GetState() : SyncState{};
         // Nothing to do for these two.
-        const bool is_information = !state.limits.unreadable &&
+        const bool is_information = !state.limits.unreadable && !state.limits.unsaved &&
                                     state.cleaning != CleaningState::Refused &&
                                     text == StorageProblem(state);
+        // Something more serious may have to be told first.
+        const bool not_connected =
+            !IsConnected() && (manager ? text == Text::Describe(CloudStatus::Rejected)
+                                       : service->GetStatus() == ServiceStatus::ConnectAgain);
         auto short_text =
-            state.uploads_blocked ? tr("Cloud: uploads suspended")
+            not_connected           ? tr("Cloud: not connected")
+            : state.uploads_blocked ? tr("Cloud: uploads suspended")
             : attention ? (is_information ? tr("Cloud: warning") : tr("Cloud: action needed"))
             : state.cloud == CloudStatus::Unavailable
                 ? tr("Cloud: offline, %1 pending").arg(state.pending)
@@ -360,10 +379,17 @@ void Controller::Update() {
             short_text += QStringLiteral(" (%1)").arg(Text::Size(*state.usage));
         }
         label->setText(short_text);
-        label->setToolTip(level == QuotaLevel::Normal
-                              ? text
-                              : text + QLatin1Char('\n') + Text::Quota(limits, *state.usage));
-        label->setStyleSheet(attention || level == QuotaLevel::Exceeded
+        auto tool_tip = text;
+        if (level != QuotaLevel::Normal) {
+            tool_tip += QLatin1Char('\n') + Text::Quota(limits, *state.usage);
+        }
+        if (not_connected && state.pending != 0) {
+            tool_tip +=
+                QLatin1Char('\n') + tr("Versions waiting to be uploaded: %1").arg(state.pending);
+        }
+        label->setToolTip(tool_tip);
+        label->setStyleSheet(not_connected ? QStringLiteral("color: #d0a000;")
+                             : attention || level == QuotaLevel::Exceeded
                                  ? QStringLiteral("color: #d04040; font-weight: bold;")
                              : level == QuotaLevel::Reminder
                                  ? QStringLiteral("color: #d0a000; font-weight: bold;")

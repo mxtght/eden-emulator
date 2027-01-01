@@ -88,6 +88,7 @@ CloudStatus CloudCleaner::Archive(Save& save, std::size_t keep, Result& result) 
             // Without it, the pack is merely sent again.
             static_cast<void>(store.AddReceipt(save.key, *hash, *mark));
         }
+        result.added += text.size();
         save.remote.packs.push_back(*hash);
     }
     std::erase_if(save.remote.versions,
@@ -345,6 +346,7 @@ CloudCleaner::Result CloudCleaner::Run(std::size_t keep, const std::function<boo
         }
         useless_since.erase(object.copy);
         ++result.removed;
+        result.freed += object.size;
     }
     result.waiting = !useless_since.empty();
     return result;

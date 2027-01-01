@@ -48,8 +48,7 @@ CloudSyncDialog::CloudSyncDialog(QWidget* parent, Controller& controller_)
     storage_layout->addWidget(settings);
     storage_layout->addWidget(apply, 0, Qt::AlignRight);
     auto* actions = new QHBoxLayout;
-    for (auto* button : {connect_button, retry, history, disconnect_button}) {
-        button->setAutoDefault(false);
+    for (auto* button : {retry, history, disconnect_button}) {
         actions->addWidget(button);
     }
     auto* close = new QDialogButtonBox(QDialogButtonBox::Close);
@@ -65,7 +64,11 @@ CloudSyncDialog::CloudSyncDialog(QWidget* parent, Controller& controller_)
     texts->addStretch();
     layout->addWidget(new ScrollingPage(texts, 460));
     layout->addLayout(actions);
-    layout->addWidget(close);
+    // Four buttons side by side would not fit on a small screen with a large font.
+    auto* bottom = new QHBoxLayout;
+    bottom->addWidget(connect_button);
+    bottom->addWidget(close, 1);
+    layout->addLayout(bottom);
 
     connect(close, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(&controller, &Controller::Changed, this, &CloudSyncDialog::Refresh);
@@ -141,7 +144,7 @@ void CloudSyncDialog::Refresh() {
     const auto connection = service.GetConnection();
     const bool playing = controller.IsGameRunning();
     state->setText(controller.StateText());
-    connect_button->setVisible(!manager);
+    connect_button->setVisible(!controller.IsConnected());
     disconnect_button->setVisible(controller.IsEnabled());
     retry->setVisible(manager != nullptr);
     history->setVisible(manager != nullptr);
@@ -150,6 +153,14 @@ void CloudSyncDialog::Refresh() {
     disconnect_button->setEnabled(!playing);
     connect_button->setToolTip(playing ? tr("Unavailable while a game is running.") : QString{});
     disconnect_button->setToolTip(connect_button->toolTip());
+
+    if (source.lock() != manager) {
+        // Another connection may have other settings: what was typed was not meant for it.
+        source = manager;
+        edited = false;
+        shown = {};
+        settings->Load(shown);
+    }
 
     QStringList lines;
     if (manager && connection) {
@@ -197,11 +208,6 @@ void CloudSyncDialog::Refresh() {
         // Nothing can be read from the cloud yet: applying could undo what others chose.
         settings->setEnabled(current.limits.known || unreadable);
         apply->setEnabled(settings->isEnabled() && (edited || unreadable));
-    } else {
-        // The next connection may have other settings.
-        edited = false;
-        shown = {};
-        settings->Load(shown);
     }
     details->setText(lines.join(QLatin1Char('\n')));
 }

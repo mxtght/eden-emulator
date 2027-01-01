@@ -300,6 +300,10 @@ Utiliser ce dossier ?</translation>
         <translation>Les réglages communs sont illisibles : ils sont corrompus ou proviennent d'une version plus récente d'Eden. Les anciennes versions ne sont plus supprimées. Appliquer à nouveau les réglages pour les remplacer.</translation>
     </message>
     <message>
+        <source>The storage settings cannot be saved on this computer or shared with the others. Some old versions are no longer deleted. Check the available disk space.</source>
+        <translation>Les réglages de stockage ne peuvent pas être enregistrés sur cet ordinateur ni partagés avec les autres. Certaines anciennes versions ne sont plus supprimées. Vérifier l'espace disque disponible.</translation>
+    </message>
+    <message>
         <source>Old versions cannot be deleted from the cloud. The access key must allow files to be deleted.</source>
         <translation>Les anciennes versions ne peuvent pas être supprimées du cloud. La clé d'accès doit autoriser la suppression de fichiers.</translation>
     </message>
@@ -356,6 +360,10 @@ Utiliser ce dossier ?</translation>
         <translation>Toutes les sauvegardes sont synchronisées.</translation>
     </message>
     <message>
+        <source>Cloud: not connected</source>
+        <translation>Cloud : Non connecté</translation>
+    </message>
+    <message>
         <source>Cloud: uploads suspended</source>
         <translation>Cloud : envoi suspendu</translation>
     </message>
@@ -382,6 +390,10 @@ Utiliser ce dossier ?</translation>
     <message>
         <source>Cloud: up to date</source>
         <translation>Cloud : à jour</translation>
+    </message>
+    <message>
+        <source>Versions waiting to be uploaded: %1</source>
+        <translation>Versions en attente d'envoi : %1</translation>
     </message>
     <message>
         <source>Cloud Save Sync</source>

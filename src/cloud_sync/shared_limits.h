@@ -24,6 +24,9 @@ struct SharedLimitsState {
     /// The latest choice cannot be read, or cannot be replaced: nothing may be removed, since more
     /// versions may have to be kept. Choosing again is the way out.
     bool unreadable{};
+    /// They could not be written down on this computer. A choice made here is not sent, and what
+    /// the other computers want to keep may not apply yet.
+    bool unsaved{};
 
     bool operator==(const SharedLimitsState&) const = default;
 };
@@ -93,6 +96,8 @@ private:
     std::vector<Attempt> attempts;
     /// The file is late.
     bool unsaved{};
+    /// The last attempt to write it failed, except when the user was told at once.
+    bool failing{};
     /// Increases at each Set, to notice those made during a Synchronize.
     std::uint64_t changes{};
 };

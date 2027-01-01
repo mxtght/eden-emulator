@@ -250,6 +250,9 @@ public:
     CloudStatus MeasureUsage(std::uint64_t* out_size) override {
         return cloud.MeasureUsage(out_size);
     }
+    std::chrono::milliseconds MeasureDelay() const override {
+        return cloud.MeasureDelay();
+    }
 
 protected:
     CloudProvider& cloud;

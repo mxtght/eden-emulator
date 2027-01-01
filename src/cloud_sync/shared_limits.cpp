@@ -102,6 +102,7 @@ Status SharedLimits::Save(const Stored& stored) {
         Apply(stored);
         unsaved = false;
     }
+    failing = status != Status::Success;
     return status;
 }
 
@@ -122,7 +123,9 @@ void SharedLimits::SaveFromCloud(const Stored& stored) {
 
 SharedLimitsState SharedLimits::Get() const {
     std::scoped_lock lock{mutex};
-    return state;
+    auto result = state;
+    result.unsaved = failing;
+    return result;
 }
 
 Status SharedLimits::SetLocked(const Limits& limits) {
@@ -131,6 +134,7 @@ Status SharedLimits::SetLocked(const Limits& limits) {
     }
     const bool unsent = state.defined && name.empty();
     const auto unreadable = state.unreadable;
+    const bool was_failing = failing;
     const auto status = Save({.name = {},
                               .limits = limits,
                               .base_name = unsent ? base_name : name,
@@ -140,6 +144,9 @@ Status SharedLimits::SetLocked(const Limits& limits) {
         // Until it is sent.
         state.unreadable = unreadable;
         ++changes;
+    } else {
+        // Refused as a whole: nothing waits because of it.
+        failing = was_failing;
     }
     return status;
 }
